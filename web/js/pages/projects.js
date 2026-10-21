@@ -1,0 +1,71 @@
+// 프로젝트 목록 · 새 프로젝트
+import { api } from "../api.js";
+import { $, fmtDate, fmtNum, html, modal, mount, toast } from "../ui.js";
+
+export async function render(main) {
+  const projects = await api.get("/projects");
+  mount(main, html`
+    <div class="page-head">
+      <div>
+        <h1>프로젝트</h1>
+        <p class="sub">전임자 업무 폴더 하나를 프로젝트 하나로 다룹니다. 폴더를 올리면 문서를 추출해 검색과 개인정보 점검을 할 수 있습니다.</p>
+      </div>
+      <div class="actions"><button class="btn primary" id="new-project">새 프로젝트</button></div>
+    </div>
+    <div class="notice" style="margin-bottom:16px">
+      <b>진행 순서</b> — ① 자료 투입: 업무 폴더를 통째로 올리기 → ② 검색: 의미·키워드로 찾기 → ③ 개인정보: 탐지 결과 검토 후 비식별본 내려받기
+    </div>
+    ${projects.length ? html`<div class="grid-3">${projects.map(card)}</div>`
+      : html`<div class="card empty">아직 프로젝트가 없습니다. [새 프로젝트]를 눌러 시작하세요.</div>`}
+  `);
+  main.querySelectorAll("[data-pid]").forEach((el) => {
+    el.onclick = () => (location.hash = `#/p/${el.dataset.pid}`);
+    el.onkeydown = (e) => { if (e.key === "Enter") el.click(); };
+  });
+  $("#new-project").onclick = () => createDialog();
+}
+
+function card(p) {
+  const s = p.stats;
+  return html`
+    <div class="card project-card" data-pid="${p.id}" tabindex="0" role="link">
+      <div class="row">
+        <span class="name">${p.name}</span>
+        ${p.is_demo ? html`<span class="badge info">데모</span>` : ""}
+        ${p.job ? html`<span class="badge info">처리 중</span>` : ""}
+      </div>
+      ${p.description ? html`<p class="muted small">${p.description}</p>` : ""}
+      <div class="row small">
+        <span>문서 <b>${fmtNum(s.documents)}</b></span><span class="faint">·</span>
+        <span>청크 <b>${fmtNum(s.chunks)}</b></span><span class="faint">·</span>
+        <span>벡터 <b>${fmtNum(s.vectors)}</b></span><span class="faint">·</span>
+        <span>개인정보 <b>${fmtNum(s.pii)}</b>건</span>
+      </div>
+      <div class="tiny faint">만든 날 ${fmtDate(p.created_at)}</div>
+    </div>`;
+}
+
+function createDialog() {
+  modal("새 프로젝트", (body, close) => {
+    mount(body, html`
+      <form id="np-form" class="stack">
+        <div class="field"><label for="np-name">이름</label>
+          <input class="input" id="np-name" required maxlength="200" placeholder="예: 2026 디지털교육 업무 인수인계"></div>
+        <div class="field"><label for="np-desc">설명(선택)</label>
+          <textarea class="input" id="np-desc" rows="3" placeholder="부서·업무·전임자 등"></textarea></div>
+        <div class="foot"><button type="button" class="btn" id="np-cancel">취소</button><button class="btn primary">만들기</button></div>
+      </form>`);
+    $("#np-cancel", body).onclick = close;
+    $("#np-name", body).focus();
+    $("#np-form", body).onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const p = await api.post("/projects", { name: $("#np-name", body).value, description: $("#np-desc", body).value });
+        close();
+        location.hash = `#/p/${p.id}`;
+      } catch (err) {
+        toast(err.message, true);
+      }
+    };
+  });
+}

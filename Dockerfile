@@ -1,33 +1,38 @@
-# ── 1단계: 화면(React) 빌드 ──
-FROM node:22-alpine AS web
-WORKDIR /web
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY frontend/ ./
-RUN npm run build
+# Baton-less 컨테이너 이미지 — 화면(web/)은 빌드가 필요 없어 파이썬 단계 하나로 끝난다.
+#   docker compose up -d --build        (PostgreSQL+pgvector 컨테이너와 함께 실행)
+#   Cloud Run 등: 이 이미지 + DATABASE_URL(pgvector 확장이 있는 PostgreSQL)
+FROM python:3.12-slim
 
-# ── 2단계: 앱 실행 (FastAPI 가 API 와 화면을 함께 제공) ──
-FROM python:3.11-slim
+COPY --from=ghcr.io/astral-sh/uv:0.13.4 /uv /usr/local/bin/uv
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/srv/baton/.venv \
+    DATA_DIR=/data \
+    APP_HOST=0.0.0.0
 WORKDIR /srv/baton
 
-COPY backend/requirements.txt backend/requirements-local-embed.txt backend/
-RUN pip install -r backend/requirements.txt
-# 선택: GPU 없는 서버에서 로컬(CPU) 임베딩을 쓰려면  docker compose build --build-arg LOCAL_EMBED=true
-ARG LOCAL_EMBED=false
-RUN if [ "$LOCAL_EMBED" = "true" ]; then pip install -r backend/requirements-local-embed.txt; fi
+# 의존성 먼저 설치(소스가 바뀌어도 이 층은 다시 쓰인다). 컨테이너는 외부 DB 를 쓰므로 내장 DB(pgserver)는 뺀다.
+COPY pyproject.toml uv.lock .python-version README.md ./
+RUN uv sync --frozen --no-dev --no-install-project --no-install-package pgserver
 
+COPY app ./app
+COPY web ./web
 COPY config.yaml ./
-COPY backend/app backend/app
-COPY demo demo
-COPY --from=web /web/dist frontend/dist
+COPY docs/roadmap.yaml ./docs/roadmap.yaml
+COPY demo ./demo
+RUN uv sync --frozen --no-dev --no-install-package pgserver
 
+# 임베딩 모델을 이미지에 넣어 두면 첫 실행 때 내려받지 않는다(폐쇄망·Cloud Run 시작 시간 단축).
+# 빼려면: docker compose build --build-arg PRELOAD_MODEL=
+ARG PRELOAD_MODEL=e5-small
 RUN useradd --create-home --uid 10001 baton && mkdir -p /data && chown -R baton /data
 USER baton
-WORKDIR /srv/baton/backend
+RUN if [ -n "$PRELOAD_MODEL" ]; then /srv/baton/.venv/bin/baton download-model "$PRELOAD_MODEL"; fi
+
 EXPOSE 8000
-HEALTHCHECK --interval=15s --timeout=3s --start-period=30s CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health').status==200 else 1)"
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+HEALTHCHECK --interval=15s --timeout=3s --start-period=40s \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health').status==200 else 1)"
+CMD ["/srv/baton/.venv/bin/baton"]

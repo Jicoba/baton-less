@@ -1,0 +1,56 @@
+[project]
+name = "baton-less"
+version = "0.2.0"
+description = "공공기관 업무 인수인계 도우미 — 자료 폴더 투입·추출·벡터 검색·개인정보 비식별화"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    # 웹·API
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "python-multipart>=0.0.12",
+    "pydantic>=2.9",
+    "pyyaml>=6.0",
+    "httpx>=0.27",
+    # DB: PostgreSQL + pgvector
+    "sqlalchemy>=2.0.36",
+    "psycopg[binary]>=3.2",
+    "pgvector>=0.3.6",
+    # 내장 PostgreSQL(pgvector 포함). Docker·외부 DB 를 쓰면 필요 없다(휠이 없는 플랫폼은 건너뜀).
+    "pgserver>=0.1.4 ; (sys_platform == 'win32' and platform_machine == 'AMD64') or sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64')",
+    # 문서 추출
+    "olefile>=0.47",
+    "pdfplumber>=0.11",
+    "openpyxl>=3.1",
+    "xlrd>=2.0",
+    "python-docx>=1.1",
+    "charset-normalizer>=3.4",
+    # 임베딩(CPU, ONNX)
+    "numpy>=1.26",
+    "onnxruntime>=1.19",
+    "tokenizers>=0.20",
+]
+
+[project.scripts]
+baton = "app.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "reportlab>=4.2",     # 모의데이터·테스트용 PDF 생성
+    "python-hwpx>=6.0",   # 모의데이터용 HWPX 생성
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.uv]
+link-mode = "copy"   # uv 캐시와 프로젝트가 다른 드라이브에 있어도 경고 없이 설치

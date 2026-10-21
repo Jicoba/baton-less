@@ -1,4 +1,0 @@
-# 선택 설치: 로컬(CPU) 임베딩 — config.yaml 의 embedding 프로필 'local-e5-small' 에서 사용
---extra-index-url https://download.pytorch.org/whl/cpu
-torch>=2.2
-sentence-transformers>=3.0

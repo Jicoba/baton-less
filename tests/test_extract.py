@@ -1,0 +1,127 @@
+"""[1단계] 형식별 추출기."""
+from pathlib import Path
+
+from app.extract import extract
+from app.extract.base import table_to_segments
+from tests import fixtures
+
+MOCK = Path(__file__).resolve().parents[1] / "demo" / "mock_data" / "가온시_디지털교육_업무폴더"
+
+
+def _run(path: Path):
+    return extract(path.read_bytes(), path.name)
+
+
+def _texts(ex):
+    return [s.text for s in ex.result.segments]
+
+
+def test_hwp_binary_paragraphs_and_tables():
+    """한컴오피스로 저장한 실제 HWP 5.0 모의 파일: 문단·표·머리행."""
+    ex = _run(MOCK / "01_계획" / "2026_디지털역량팀_업무분장_및_비상연락망.hwp")
+    assert not ex.error, ex.error
+    assert ex.format == "hwp" and ex.result.meta["hwp_version"].startswith("5.")
+    texts = _texts(ex)
+    assert texts[0] == "2026년 디지털역량팀 업무분장 및 비상연락망"
+    assert "성명: 김도윤 | 휴대전화: 010-0398-2264 | 이메일: kim.dy@gaon.example.kr | 비고: 11월 인사이동 예정" in texts
+    labels = {s.label for s in ex.result.segments}
+    assert {"문단 1", "표 1 머리행", "표 2 3행"} <= labels
+
+
+def test_hwp_misnamed_hwpx_is_sniffed(tmp_path):
+    p = fixtures.make_hwpx(tmp_path / "실은HWPX.hwp", ["확장자만 hwp 인 문서"])
+    ex = _run(p)
+    assert ex.format == "hwpx" and not ex.error
+
+
+def test_hwpx_paragraphs_and_table(tmp_path):
+    p = fixtures.make_hwpx(tmp_path / "계획.hwpx", ["2026년 교육 추진계획", "신청 마감은 2월 27일까지"],
+                           table=[["구분", "일정"], ["상반기", "3월"], ["하반기", "9월"]])
+    ex = _run(p)
+    assert not ex.error
+    texts = _texts(ex)
+    assert texts[0] == "2026년 교육 추진계획"
+    assert "상반기: 3월" in texts  # 2열 항목형 표
+    labels = [s.label for s in ex.result.segments]
+    assert labels[0] == "문단 1" and any(lb.startswith("표 1") for lb in labels)
+
+
+def test_docx_heading_paragraph_table(tmp_path):
+    ex = _run(fixtures.make_docx(tmp_path / "계획.docx"))
+    assert not ex.error
+    segs = ex.result.segments
+    assert segs[0].kind == "heading"
+    assert any(s.text == "구분: 상반기 | 일정: 3월 중 | 담당: 김민수 주무관" for s in segs)
+    assert any(s.label == "표 1 2행" for s in segs)
+
+
+def test_xlsx_header_detection_and_cell_range(tmp_path):
+    ex = _run(fixtures.make_xlsx(tmp_path / "연락처.xlsx"))
+    assert not ex.error
+    row = next(s for s in ex.result.segments if "박지훈" in s.text)
+    assert row.text == "기관: ○○교육원 | 성명: 박지훈 | 직위: 팀장 | 전화: 044-201-1234 | 이메일: park@example.go.kr"
+    assert row.label == "연락처!A4:E4"
+    budget = next(s for s in ex.result.segments if "강사료" in s.text)
+    assert "예산(원): 12000000" in budget.text and budget.loc["sheet"] == "예산"
+
+
+def test_pdf_pages(tmp_path):
+    ex = _run(fixtures.make_pdf(tmp_path / "회의록.pdf"))
+    assert not ex.error, ex.error
+    segs = ex.result.segments
+    assert any("회신 대기" in s.text and s.label == "1쪽" for s in segs)
+    assert any("11월 5일" in s.text and s.label == "2쪽" for s in segs)
+
+
+def test_txt_cp949_and_list_items(tmp_path):
+    p = tmp_path / "인수인계_메모.txt"
+    p.write_text("업무 메모\n\n- [ ] 3월 교육 강사 섭외\n- 대강당은 시설팀 최유진 주무관과 협의\n\n일반 문단입니다.\n이어지는 줄",
+                 encoding="cp949")
+    ex = _run(p)
+    assert not ex.error
+    texts = _texts(ex)
+    assert "- [ ] 3월 교육 강사 섭외" in texts
+    assert "일반 문단입니다.\n이어지는 줄" in texts
+    assert ex.result.segments[1].label == "3행"
+
+
+def test_csv_rows_with_sheet_range(tmp_path):
+    p = tmp_path / "일정.csv"
+    p.write_text("일자,행사,장소\n2026-03-10,상반기 교육,대강당\n", encoding="utf-8-sig")
+    ex = _run(p)
+    assert not ex.error
+    row = next(s for s in ex.result.segments if "상반기" in s.text)
+    assert row.text == "일자: 2026-03-10 | 행사: 상반기 교육 | 장소: 대강당"
+    assert row.label == "일정!A2:C2"
+
+
+def test_eml_with_attachment(tmp_path):
+    xlsx = fixtures.make_xlsx(tmp_path / "a.xlsx")
+    ex = _run(fixtures.make_eml(tmp_path / "회신.eml", attachment=xlsx))
+    assert not ex.error
+    segs = ex.result.segments
+    assert segs[0].kind == "email_header" and "박지훈" in segs[0].text
+    assert any("10월 31일까지 회신" in s.text for s in segs)
+    att = [s for s in segs if s.loc.get("attachment")]
+    assert att and att[0].label.startswith("첨부(연락처.xlsx)")
+
+
+def test_unsupported_and_broken(tmp_path):
+    assert "지원하지 않는" in extract(b"PNG", "그림.png").error
+    assert extract(b"not a zip", "broken.hwpx").error
+    assert extract(b"not ole", "broken.hwp").error
+
+
+def test_table_caption_row():
+    segs = table_to_segments([["금주 진행업무", "", ""], ["업무내용", "완결여부", "비고"], ["교육 공고", "완료", ""]], {}, "표 1")
+    assert segs[0].text == "금주 진행업무"
+    assert segs[-1].text == "[금주 진행업무] 업무내용: 교육 공고 | 완결여부: 완료"
+
+
+def test_all_mock_files_extract_or_explain():
+    """모의데이터 폴더의 모든 파일이 추출되거나, 실패 사유를 사람이 읽을 수 있게 돌려준다."""
+    files = [p for p in MOCK.rglob("*") if p.is_file()]
+    assert len(files) >= 17
+    for p in files:
+        ex = _run(p)
+        assert ex.result.segments or ex.error, p

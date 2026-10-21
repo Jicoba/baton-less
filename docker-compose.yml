@@ -1,6 +1,7 @@
-# Baton-less 실행 구성
+# Baton-less 컨테이너 실행 (Windows·macOS·Linux 공통, Docker 만 있으면 됨)
 #   docker compose up -d --build   →  http://localhost:8000
-# GPU 없이 동작합니다. 로컬 모델(Ollama)은 PC 에 별도 설치하고 .env 의 OLLAMA_BASE_URL 로 연결합니다.
+#   docker compose down            (자료까지 지우려면 docker compose down -v)
+# GPU 없이 동작합니다. PC 에 설치한 Ollama 를 쓰려면 .env 에 EMBED_ACTIVE=ollama-bge-m3 를 넣으세요.
 name: baton-less
 
 services:
@@ -11,10 +12,8 @@ services:
       POSTGRES_USER: baton
       POSTGRES_PASSWORD: ${DB_PASSWORD:-baton}
       POSTGRES_DB: baton
-    ports:
-      - "${DB_PORT:-5433}:5432"   # 개발용 노출 (운영 시 제거 가능)
     volumes:
-      - db_data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U baton -d baton"]
       interval: 5s
@@ -31,20 +30,15 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql+psycopg://baton:${DB_PASSWORD:-baton}@db:5432/baton
-      STORAGE_DIR: /data/storage
-      OUTPUT_DIR: /data/outputs
-      FOLDER_ROOT: /data/inbox
+      DATABASE_URL: postgresql://baton:${DB_PASSWORD:-baton}@db:5432/baton
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
       - "${APP_PORT:-8000}:8000"
     volumes:
-      - app_data:/data
-      # 서버 폴더 커넥터: 원본 업무 폴더를 읽기 전용(:ro)으로 연결합니다. 기본값은 동봉 모의데이터입니다.
-      - ${INBOX_DIR:-./demo/mock_data}:/data/inbox:ro
+      - models:/data/models
 
 volumes:
-  db_data:
-  app_data:
+  pgdata:
+  models:
