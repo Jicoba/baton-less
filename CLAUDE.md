@@ -55,13 +55,16 @@
 - 사용자 원본은 읽기 전용. 올린 원본은 DB 에 한 번 저장한 뒤 수정하지 않는다. 산출물은 내려받기로만.
 - 외부 서비스(상용 LLM·임베딩 API)로는 개인정보를 가린(가명처리한) 글만 보낸다.
 - 커밋·푸시는 사용자가 요청할 때만. 강제 푸시 금지.
+- 공공 GitLab 은 푸시할 때 **보안 검사**(Gitleaks·Semgrep·OSV-Scanner·Trivy·Syft)를 돌려 하나라도 실패하면 거부한다(올리는 끝 커밋의 파일 기준).
+  XML 은 `defusedxml` 로 읽고, 알려진 취약점이 있는 의존성 버전을 쓰지 않으며, 비밀값처럼 보이는 문자열을 넣지 않는다.
 
 ## 6. 구현 방식
 
 - **단계별로 만든다.** 단계표 원본은 `docs/roadmap.yaml`(관리자 화면 `/#/admin` 이 읽음).
   기능을 끝내면 `status: done`·`done:` 날짜를 고치고, 가능하면 `app/roadmap.py` 의 `CHECKS` 에 자가 점검을 추가해 `check:` 로 연결한다.
 - 현재 완료: S0 기반 · S1 투입·추출·벡터화 · S2 검색 · S3 개인정보. 다음: S4 초안·출처 → S5 검토·승인 → S6 LLM 계층 → S7 선택 기능 → S8 배포·제출.
-- 4~7단계의 초기 구현은 git 태그 `prototype-v0` 에 있다(`git show prototype-v0:backend/app/handover/generate.py` 등). 그대로 붙이지 말고 현재 구조에 맞게 다시 검토해 옮긴다.
+- 4~7단계의 초기 구현은 시제품 커밋 `06f8e18`(로컬 태그 `prototype-v0`)에 있다(`git show 06f8e18:backend/app/handover/generate.py` 등).
+  그대로 붙이지 말고 현재 구조에 맞게 다시 검토해 옮긴다. 태그는 예전 의존성 때문에 GitLab 보안 검사에 걸려 원격에 올리지 않는다.
 - 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `ingest.py`, `embed.py`, `search.py`, `pii/`), API 는 `app/api/`, 화면은 `web/`(빌드 없음).
 
 ## 7. 기술 구성과 명령

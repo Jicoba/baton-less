@@ -36,6 +36,7 @@ stages:
         title: GitLab 연동 (비공개 저장소, 토큰은 .env 에만)
         status: done
         done: 2026-10-21
+        note: 푸시 때 서버 보안 검사 5종(Gitleaks·Semgrep·OSV-Scanner·Trivy·Syft) 통과
       - id: S0-7
         title: 데모 모드 (합성 모의데이터 + 미리 만든 색인)
         status: done
