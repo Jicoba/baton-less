@@ -25,6 +25,7 @@ dependencies = [
     "xlrd>=2.0",
     "python-docx>=1.1",
     "charset-normalizer>=3.4",
+    "defusedxml>=0.7.1",  # 올린 HWPX 의 XML 을 안전하게 읽기(XXE 차단)
     # 임베딩(CPU, ONNX)
     "numpy>=1.26",
     "onnxruntime>=1.19",

@@ -46,6 +46,17 @@ def test_hwpx_paragraphs_and_table(tmp_path):
     assert labels[0] == "문단 1" and any(lb.startswith("표 1") for lb in labels)
 
 
+def test_hwpx_rejects_xml_entity_attack(tmp_path):
+    """올린 HWPX 안의 엔티티 정의(XML 폭탄·외부 개체)는 읽지 않고 사유를 돌려준다."""
+    import zipfile
+    p = tmp_path / "bomb.hwpx"
+    bomb = '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;">]><x>&b;</x>'
+    with zipfile.ZipFile(p, "w") as zf:
+        zf.writestr("Contents/section0.xml", bomb)
+    ex = _run(p)
+    assert ex.error and "허용하지 않는" in ex.error
+
+
 def test_docx_heading_paragraph_table(tmp_path):
     ex = _run(fixtures.make_docx(tmp_path / "계획.docx"))
     assert not ex.error

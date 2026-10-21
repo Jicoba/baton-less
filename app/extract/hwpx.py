@@ -1,12 +1,20 @@
-"""HWPX(OWPML) 추출: ZIP 안의 Contents/section*.xml 을 문서 순서대로 읽는다."""
+"""HWPX(OWPML) 추출: ZIP 안의 Contents/section*.xml 을 문서 순서대로 읽는다.
+
+올린 파일은 믿을 수 없는 입력이므로 XML 은 defusedxml 로 읽는다(외부 개체·엔티티 폭탄 차단).
+"""
 from __future__ import annotations
 
 import io
 import re
 import zipfile
-from xml.etree import ElementTree as ET
+from typing import Any
+
+from defusedxml import DefusedXmlException
+from defusedxml import ElementTree as ET
 
 from .base import ExtractError, ExtractResult, Segment, clean_text, fill_merged, table_to_segments
+
+Element = Any  # xml.etree.ElementTree.Element
 
 _SECTION_RE = re.compile(r"Contents/section(\d+)\.xml$")
 
@@ -15,7 +23,7 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def _t_text(t: ET.Element) -> str:
+def _t_text(t: Element) -> str:
     """<hp:t> 안의 글자. 탭·줄바꿈 요소는 공백·줄바꿈으로 바꾼다."""
     out = [t.text or ""]
     for ch in t:
@@ -37,7 +45,7 @@ class _Walker:
         self.para_no = 0
         self.table_no = 0
 
-    def walk(self, el: ET.Element, in_note: bool = False) -> None:
+    def walk(self, el: Element, in_note: bool = False) -> None:
         name = _local(el.tag)
         if name == "tbl":
             self._table(el)
@@ -48,9 +56,9 @@ class _Walker:
         for ch in el:
             self.walk(ch, in_note)
 
-    def _paragraph(self, p: ET.Element, in_note: bool) -> None:
+    def _paragraph(self, p: Element, in_note: bool) -> None:
         texts: list[str] = []
-        nested: list[ET.Element] = []
+        nested: list[Element] = []
         for run in p:
             if _local(run.tag) != "run":
                 continue
@@ -90,7 +98,7 @@ class _Walker:
                             self.walk(sp, is_note)
                         break
 
-    def _table(self, tbl: ET.Element) -> None:
+    def _table(self, tbl: Element) -> None:
         self.table_no += 1
         table_no = self.table_no
         cells: list[tuple[int, int, int, int, str]] = []
@@ -161,6 +169,8 @@ def extract_hwpx(data: bytes) -> ExtractResult:
                 root = ET.fromstring(zf.read(name))
             except ET.ParseError as e:
                 raise ExtractError(f"{name} 을(를) 해석할 수 없습니다: {e}") from e
+            except DefusedXmlException as e:
+                raise ExtractError(f"{name} 에 허용하지 않는 XML 구성(외부 개체·엔티티 정의)이 있어 읽지 않았습니다.") from e
             walker = _Walker(sec_no)
             walker.para_no = para_offset
             walker.table_no = table_offset
