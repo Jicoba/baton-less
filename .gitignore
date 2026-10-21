@@ -1,0 +1,48 @@
+# ── 저장소에 올리지 않는 개인 자료 (기본사항 정리.md 설계 원칙 8) ──
+gitignore file/
+
+# ── 비밀값 ──
+.env
+*.key
+*.pem
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# ── Node / 프론트엔드 ──
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# ── 실행 중 생성되는 데이터 (원본 사본·추출 결과·산출물) ──
+# 최상위 폴더만 무시한다(demo/mock_data 안의 'outputs' 는 처리 제외 시험용으로 저장소에 포함).
+/storage/
+/outputs/
+/backend/storage/
+/backend/outputs/
+*.log
+
+# ── 모델 가중치 ──
+/models/
+*.gguf
+*.safetensors
+*.onnx
+
+# ── OS / IDE ──
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+
+# ── 개인 작업 메모(저장소에 올리지 않음, 내용은 CLAUDE.md 에 정리) ──
+/기본사항 정리.md

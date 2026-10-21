@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8.0
+reportlab>=4.0
+python-hwpx>=6.0   # 모의데이터(HWPX) 생성용

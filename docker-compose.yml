@@ -1,0 +1,50 @@
+# Baton-less 실행 구성
+#   docker compose up -d --build   →  http://localhost:8000
+# GPU 없이 동작합니다. 로컬 모델(Ollama)은 PC 에 별도 설치하고 .env 의 OLLAMA_BASE_URL 로 연결합니다.
+name: baton-less
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: baton
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-baton}
+      POSTGRES_DB: baton
+    ports:
+      - "${DB_PORT:-5433}:5432"   # 개발용 노출 (운영 시 제거 가능)
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U baton -d baton"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://baton:${DB_PASSWORD:-baton}@db:5432/baton
+      STORAGE_DIR: /data/storage
+      OUTPUT_DIR: /data/outputs
+      FOLDER_ROOT: /data/inbox
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    volumes:
+      - app_data:/data
+      # 서버 폴더 커넥터: 원본 업무 폴더를 읽기 전용(:ro)으로 연결합니다. 기본값은 동봉 모의데이터입니다.
+      - ${INBOX_DIR:-./demo/mock_data}:/data/inbox:ro
+
+volumes:
+  db_data:
+  app_data:

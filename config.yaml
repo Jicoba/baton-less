@@ -1,0 +1,154 @@
+# ─────────────────────────────────────────────────────────────
+# Baton-less 설정 파일 — 모델·임베딩·개인정보·인수인계 템플릿을 이 파일 한 곳에서 바꿉니다.
+#  · 값 안의 ${변수명:-기본값} 은 환경변수(.env)로 치환됩니다.
+#  · API 키는 이 파일에 적지 말고 .env 에 넣으세요(api_key_env 로 이름만 지정).
+#  · 화면(설정 메뉴)에서 활성 프로필을 바꾸면 DB에 저장된 값이 이 파일보다 우선합니다.
+# ─────────────────────────────────────────────────────────────
+
+app:
+  name: Baton-less
+  storage_dir: ${STORAGE_DIR:-./storage}        # 원본 사본·추출 캐시 (읽기 전용 취급)
+  output_dir: ${OUTPUT_DIR:-./outputs}          # 내보낸 인수인계서 등 산출물
+  max_upload_mb: 300                            # 한 번에 올릴 수 있는 총 용량
+  max_file_mb: 50                               # 파일 1개 최대 크기
+  access_code: ${APP_ACCESS_CODE:-}             # 비워 두면 접근 코드 없이 사용
+  ai_calls_per_hour: ${AI_CALLS_PER_HOUR:-120}  # 공개 URL 운영 시 AI 호출 상한
+  load_demo_on_startup: ${LOAD_DEMO:-true}      # 첫 기동 시 데모 프로젝트 불러오기
+  folder_connector_root: ${FOLDER_ROOT:-./demo/mock_data}  # 서버 폴더 커넥터가 읽을 수 있는 최상위 경로
+
+database:
+  url: ${DATABASE_URL:-postgresql+psycopg://baton:baton@localhost:5433/baton}
+
+# ── LLM ──────────────────────────────────────────────────────
+# provider: anthropic | openai_compat | ollama | none
+#  · openai_compat 하나로 OpenAI, vLLM, LM Studio, 공통기반(OpenAI 호환) 엔드포인트를 연결합니다.
+#  · ollama 는 컨텍스트 길이(num_ctx)를 지정하기 위해 Ollama 네이티브 API(/api/chat)로 연결합니다.
+#  · external: true 인 프로필로 보낼 때는 개인정보를 가명처리한 뒤 전송합니다.
+llm:
+  active: ${LLM_ACTIVE:-rules}
+  fallback: [rules]          # 활성 프로필 호출이 실패하면 순서대로 시도
+  timeout_sec: 300
+  profiles:
+    claude:
+      label: Claude Opus 5.5 (Anthropic API)
+      provider: anthropic
+      model: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      api_key_env: ANTHROPIC_API_KEY
+      effort: ${ANTHROPIC_EFFORT:-medium}      # low | medium | high | xhigh | max
+      server_fallback: true                     # 안전 분류기 거절 시 서버 측 대체 모델로 재시도
+      external: true
+    openai:
+      label: OpenAI API
+      provider: openai_compat
+      base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      model: ${OPENAI_MODEL:-gpt-5-mini}
+      api_key_env: OPENAI_API_KEY
+      json_mode: json_object
+      external: true
+    ollama-gemma:
+      label: Gemma 4 12B (Ollama, 공통기반)
+      provider: ollama
+      base_url: ${OLLAMA_BASE_URL:-http://localhost:11434}
+      model: ${OLLAMA_GEMMA_MODEL:-gemma4:12b-it-qat}
+      json_mode: json_schema
+      num_ctx: 16384
+      external: false
+    ollama-exaone:
+      label: EXAONE 3.5 7.8B (Ollama, 공통기반)
+      provider: ollama
+      base_url: ${OLLAMA_BASE_URL:-http://localhost:11434}
+      model: ${OLLAMA_EXAONE_MODEL:-exaone3.5:7.8b}
+      json_mode: json_schema
+      num_ctx: 16384
+      external: false
+    rules:
+      label: AI 미사용 (규칙 기반)
+      provider: none
+
+# ── 임베딩 ────────────────────────────────────────────────────
+# provider: openai_compat | local | none
+#  · none 이면 한국어 bi-gram 키워드 검색만 사용합니다.
+#  · local 은 sentence-transformers 를 별도 설치해야 합니다(requirements-local-embed.txt).
+embedding:
+  active: ${EMBED_ACTIVE:-none}
+  batch_size: 32
+  profiles:
+    ollama-bge-m3:
+      label: bge-m3 (Ollama)
+      provider: openai_compat
+      base_url: ${OLLAMA_BASE_URL:-http://localhost:11434}/v1
+      model: bge-m3
+      dim: 1024
+    openai-small:
+      label: OpenAI text-embedding-3-small
+      provider: openai_compat
+      base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      model: text-embedding-3-small
+      api_key_env: OPENAI_API_KEY
+      dim: 1536
+    local-e5-small:
+      label: multilingual-e5-small (CPU)
+      provider: local
+      model: intfloat/multilingual-e5-small
+      dim: 384
+      query_prefix: "query: "
+      passage_prefix: "passage: "
+    none:
+      label: 임베딩 미사용 (키워드 검색)
+      provider: none
+
+# ── 개인정보 ──────────────────────────────────────────────────
+pii:
+  # 외부(상용) LLM 전송 시 처리: pseudonymize(가명 토큰, 응답에서 복원) | mask(복원 없음) | none
+  external_llm: pseudonymize
+  # 내부(로컬) LLM 전송 시 처리
+  local_llm: none
+  # 가명 토큰을 응답에서 원래 값으로 되돌려도 되는 유형 (그 외 유형은 마스킹 상태 유지)
+  restorable_types: [PERSON, PHONE, MOBILE, EMAIL]
+  # 탐지할 유형 (기관 정책에 맞게 조정)
+  enabled_types: [RRN, FRN, MOBILE, PHONE, EMAIL, CARD, ACCOUNT, PASSPORT, DRIVER, BIZNO, CAR, IP, PERSON, ADDRESS]
+
+# ── 투입 ──────────────────────────────────────────────────────
+ingest:
+  extensions: [hwp, hwpx, pdf, xlsx, xlsm, xls, csv, docx, txt, md, eml]
+  exclude_dirs: [output, outputs, result, results, 인수인계서_생성본, .git, node_modules, __MACOSX]
+  exclude_files: ["~$*", ".~lock*", "Thumbs.db", ".DS_Store", "desktop.ini"]
+  max_chars_per_file: 300000
+
+# ── 색인·검색 ─────────────────────────────────────────────────
+index:
+  chunk_chars: 700
+  evidence_per_section: 12
+  max_evidence_chars: 14000
+
+# ── 인수인계서 템플릿 (기관별로 섹션·검색어를 조정) ─────────────
+handover:
+  sections:
+    - key: overview
+      title: 업무 개요
+      guide: 담당 업무의 목적·범위·추진 근거·예산 규모를 요약합니다.
+      queries: [사업 개요, 추진 목적, 추진 근거, 담당 업무, 예산, 사업 기간, 주요 내용]
+    - key: schedule
+      title: 연간 업무 일정
+      guide: 월별·시기별로 해야 할 일과 반복 업무, 마감 기한을 정리합니다.
+      queries: [일정, 추진 일정, 마감, 기한, 매년, 분기, 월별, 정기, 제출]
+    - key: issues
+      title: 진행 중 현안
+      guide: 현재 진행 중이거나 결정·회신을 기다리는 일, 다음 조치와 기한을 정리합니다.
+      queries: [진행 중, 검토 중, 회신 대기, 미완료, 협의 필요, 보완, 예정, 현안, 조치 필요]
+    - key: roles
+      title: R&R (역할과 책임)
+      guide: 업무별 담당 주체(우리 부서·협업 부서·외부 기관)와 역할을 정리합니다.
+      queries: [담당, 역할, 협조, 주관, 소관, 협업, 업무 분장]
+    - key: contacts
+      title: 연락망
+      guide: 협의할 사람·기관과 연락처, 무엇을 협의하는지 정리합니다.
+      queries: [담당자, 연락처, 전화, 이메일, 협의, 문의, 주무관, 팀장]
+    - key: documents
+      title: 주요 문서와 자료 위치
+      guide: 업무에 꼭 필요한 문서와 위치, 용도를 정리합니다.
+      queries: [계획, 결과보고, 회의록, 지침, 양식, 서식, 대장]
+    - key: tips
+      title: 유의사항과 노하우
+      guide: 개인 메모·경험에서 나온 주의점과 요령을 정리합니다. 개인 메모에서 온 내용은 그 사실을 밝힙니다.
+      queries: [주의, 유의, 팁, 노하우, 메모, 참고, 꼭, 반드시, 실수]

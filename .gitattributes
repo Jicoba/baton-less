@@ -1,0 +1,13 @@
+* text=auto eol=lf
+*.hwp binary
+*.hwpx binary
+*.pdf binary
+*.xls binary
+*.xlsx binary
+*.docx binary
+*.png binary
+*.zip binary
+*.gz binary
+*.eml -text
+# 모의데이터는 실제 업무 파일처럼 바이트 그대로 보관한다(CRLF·인코딩 포함).
+demo/mock_data/** -text
