@@ -502,7 +502,7 @@ def main() -> None:
     write_xlsx(OUT / "02_추진" / "강사_섭외_현황.xlsx", instructors_xlsx(),
                {"강사 섭외 현황": [18, 10, 14, 15, 28, 10, 30], "강사료 지급정보": [10, 16, 8, 26, 10, 12]})
     pdf.write(OUT / "02_추진" / "하반기_교육생_모집_공고.pdf", recruit_pdf())
-    (OUT / "02_추진" / "상반기_만족도조사_결과.csv").write_text(survey_csv(), encoding="utf-8-sig")
+    (OUT / "02_추진" / "상반기_만족도조사_결과.csv").write_text(survey_csv(), encoding="utf-8-sig", newline="\r\n")  # 윈도에서 만든 파일처럼 CRLF
     pdf.write(OUT / "03_회의" / "20260825_2차_교육운영위원회_회의록.pdf", committee_pdf())
     write_docx(OUT / "03_회의" / "20261014_위탁운영사_간담회_결과.docx", vendor_meeting_docx())
 
@@ -515,8 +515,8 @@ def main() -> None:
     write_report_request_eml(OUT / "04_메일" / "[요청] 2026 공무원 AI교육 성과보고 제출.eml")
     pdf.write(OUT / "05_참고자료" / "가온시_공무원_교육훈련_운영지침(발췌).pdf", guideline_pdf())
     (OUT / "개인메모").mkdir(parents=True, exist_ok=True)
-    (OUT / "개인메모" / "인수인계_메모_김도윤.txt").write_text(MEMO_TXT, encoding="utf-8")
-    (OUT / "개인메모" / "업무_TODO.md").write_text(TODO_MD, encoding="utf-8")
+    (OUT / "개인메모" / "인수인계_메모_김도윤.txt").write_text(MEMO_TXT, encoding="utf-8", newline="\r\n")
+    (OUT / "개인메모" / "업무_TODO.md").write_text(TODO_MD, encoding="utf-8", newline="\r\n")
     # 처리 제외·미지원 시험용
     write_png(OUT / "99_기타" / "교육_포스터_시안.png")
     (OUT / "99_기타" / "~$교육_결과보고.docx").write_bytes(b"temporary lock file")

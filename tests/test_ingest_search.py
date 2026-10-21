@@ -52,6 +52,20 @@ def test_short_caption_joins_following_table():
     assert groups == [[0], [1, 2, 3]]
 
 
+def test_demo_snapshot_matches_mock_files():
+    """데모 스냅샷은 파일 SHA-256 이 같을 때만 쓰인다. 모의데이터나 줄끝(CRLF)이 바뀌면 스냅샷을 다시 만들어야 한다."""
+    import gzip
+    import hashlib
+    import json
+
+    from app.demo import MOCK_DIR, SNAPSHOT
+
+    snap = {d["rel_path"]: d["sha256"] for d in json.loads(gzip.decompress(SNAPSHOT.read_bytes()))["documents"]}
+    assert len(snap) == 15
+    for rel, digest in snap.items():
+        assert hashlib.sha256((MOCK_DIR / rel).read_bytes()).hexdigest() == digest, f"스냅샷과 다름: {rel}"
+
+
 def test_korean_bigram_tokens():
     t = tokens("회신대기 중인 대관 신청")
     assert "회신대기" in t and "회신" in t and "대기" in t and "대관" in t
