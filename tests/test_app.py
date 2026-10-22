@@ -1,47 +1,11 @@
-"""전체 흐름(내장 PostgreSQL + API): 폴더 업로드 → 처리 → 검색 → 개인정보 검토 → 비식별본 내려받기 → 자가 점검."""
+"""전체 흐름(내장 PostgreSQL + API): 폴더 업로드 → 처리 → 검색 → 개인정보 검토 → 비식별본 내려받기 → 자가 점검.
+
+client·project 픽스처는 conftest.py 에 있다.
+"""
 import io
-import time
 import zipfile
-from pathlib import Path
 
-import pytest
-from fastapi.testclient import TestClient
-
-MOCK = Path(__file__).resolve().parents[1] / "demo" / "mock_data"
-
-
-@pytest.fixture(scope="module")
-def client():
-    from app.main import app
-
-    with TestClient(app) as c:
-        yield c
-
-
-def _wait(client, job_id, timeout=120):
-    end = time.time() + timeout
-    while time.time() < end:
-        job = client.get(f"/api/jobs/{job_id}").json()
-        if job["status"] in ("done", "failed"):
-            return job
-        time.sleep(0.3)
-    raise AssertionError("작업이 끝나지 않았습니다")
-
-
-@pytest.fixture(scope="module")
-def project(client):
-    pid = client.post("/api/projects", json={"name": "시험 프로젝트"}).json()["id"]
-    files = [p for p in sorted(MOCK.rglob("*")) if p.is_file()]
-    multipart = [("files", (p.name, p.read_bytes())) for p in files]
-    paths = [("paths", (None, p.relative_to(MOCK).as_posix())) for p in files]
-    r = client.post(f"/api/projects/{pid}/files", files=multipart + paths)
-    assert r.status_code == 200, r.text
-    summary = r.json()
-    assert summary["added"] == len(files) and summary["skipped"] == 3  # PNG·임시파일·outputs 폴더
-    job = client.post(f"/api/projects/{pid}/process").json()["job"]
-    final = _wait(client, job["id"])
-    assert final["status"] == "done", final
-    return pid
+from tests.conftest import MOCK
 
 
 def test_documents_processed(client, project):
@@ -49,7 +13,7 @@ def test_documents_processed(client, project):
     by_status = {}
     for d in docs:
         by_status.setdefault(d["status"], []).append(d["filename"])
-    assert len(by_status["done"]) == 15 and not by_status.get("failed")
+    assert len(by_status["done"]) == 16 and not by_status.get("failed")
     assert {"교육_포스터_시안.png", "~$교육_결과보고.docx", "이전_생성본.txt"} == set(by_status["skipped"])
     hwp = next(d for d in docs if d["ext"] == "hwp")
     detail = client.get(f"/api/documents/{hwp['id']}").json()
@@ -102,20 +66,36 @@ def test_pii_review_and_export(client, project):
         memo = next(n for n in names if "인수인계_메모" in n)
         assert "김도윤" not in memo  # 파일 이름의 이름도 바꾼다
         everything = b"".join(zf.read(n) for n in names if n.endswith((".txt", ".csv")))
+        # 한글·워드 비식별본은 HWPX(압축 안의 XML), PDF 는 글자 층이 없는 그림 PDF
+        hwpx_names = [n for n in names if n.endswith(".hwpx")]
+        assert len(hwpx_names) == 6 and any(n.endswith("업무분장_및_비상연락망_비식별.hwpx") for n in hwpx_names)
+        for n in hwpx_names:
+            with zipfile.ZipFile(io.BytesIO(zf.read(n))) as hz:
+                everything += b"".join(hz.read(x) for x in hz.namelist() if x.endswith(".xml"))
+        pdf_names = [n for n in names if n.endswith(".pdf")]
+        assert len(pdf_names) == 3
+        import pdfplumber
+        for n in pdf_names:
+            with pdfplumber.open(io.BytesIO(zf.read(n))) as pdf:
+                assert not "".join(pg.extract_text() or "" for pg in pdf.pages).strip(), n
         import openpyxl
         wb = openpyxl.load_workbook(io.BytesIO(zf.read(xlsx)))
         cells = " ".join(str(c.value) for ws in wb.worksheets for row in ws.iter_rows() for c in row if c.value)
     for secret in ("900101", "010-0398-2264", "김도윤", "박지훈"):
         assert secret.encode() not in everything, secret
+    assert "[인물".encode() in everything
     assert "윤가람" not in cells and "[인물" in cells
 
 
 def test_admin_roadmap_and_checks(client, project):
     roadmap = client.get("/api/admin/roadmap").json()
     assert roadmap["summary"]["total"] > 20 and roadmap["stages"][0]["id"] == "S0"
+    assert roadmap["summary"]["counts"]["ready"] >= 1
     results = {c["id"]: c for c in client.post("/api/admin/checks", json={"names": []}).json()}
-    for name in ("db", "zip", "extract_hwp", "extract_hwpx", "extract_pdf", "extract_excel", "pii_detect", "pii_deid"):
+    for name in ("db", "zip", "extract_hwp", "extract_hwpx", "extract_pdf", "extract_excel", "pii_detect", "pii_deid",
+                 "pii_pdf", "hwpx_export", "embed_catalog", "catalog"):
         assert results[name]["status"] == "ok", results[name]
-    assert results["demo"]["status"] == "skip"  # 시험 환경은 데모를 불러오지 않음
+    for name in ("demo", "markdown", "search_ops", "compare"):
+        assert results[name]["status"] == "skip", results[name]  # 시험 환경은 데모를 불러오지 않음
     system = client.get("/api/admin/system").json()
     assert system["database"]["pgvector"]

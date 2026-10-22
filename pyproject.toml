@@ -1,7 +1,7 @@
 [project]
 name = "baton-less"
 version = "0.2.0"
-description = "공공기관 업무 인수인계 도우미 — 자료 폴더 투입·추출·벡터 검색·개인정보 비식별화"
+description = "공공기관 업무 인수인계 도우미 — 자료 폴더 투입·추출·벡터 검색·개인정보 비식별화·문서 비교·내보내기"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
@@ -26,10 +26,15 @@ dependencies = [
     "python-docx>=1.1",
     "charset-normalizer>=3.4",
     "defusedxml>=0.7.1",  # 올린 HWPX 의 XML 을 안전하게 읽기(XXE 차단)
+    # 문서 생성·비식별본
+    "python-hwpx>=6.8",   # HWPX 문서 만들기(한글 비식별본·인수인계서), 모의데이터
+    "pypdfium2>=4.30",    # PDF 쪽을 그림으로 그리기(개인정보를 가린 PDF)
+    "pillow>=11.0",       # 가림 상자 그리기·그림 PDF 저장
     # 임베딩(CPU, ONNX)
     "numpy>=1.26",
     "onnxruntime>=1.19",
     "tokenizers>=0.20",
+    "psutil>=6.0",        # PC 메모리 확인(임베딩 모델 추천)·모델 메모리 실측
 ]
 
 [project.scripts]
@@ -39,7 +44,6 @@ baton = "app.__main__:main"
 dev = [
     "pytest>=8.3",
     "reportlab>=4.2",     # 모의데이터·테스트용 PDF 생성
-    "python-hwpx>=6.0",   # 모의데이터용 HWPX 생성
 ]
 
 [build-system]
@@ -55,3 +59,4 @@ addopts = "-q"
 
 [tool.uv]
 link-mode = "copy"   # uv 캐시와 프로젝트가 다른 드라이브에 있어도 경고 없이 설치
+exclude-newer = "2026-10-23T00:00:00Z"  # 이 날짜 뒤에 올라온 패키지 버전은 쓰지 않는다(공급망 공격 대비·제출 전 동결). 의존성을 올릴 때 함께 고친다

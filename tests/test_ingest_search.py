@@ -61,9 +61,12 @@ def test_demo_snapshot_matches_mock_files():
     from app.demo import MOCK_DIR, SNAPSHOT
 
     snap = {d["rel_path"]: d["sha256"] for d in json.loads(gzip.decompress(SNAPSHOT.read_bytes()))["documents"]}
-    assert len(snap) == 15
+    assert len(snap) == 16
     for rel, digest in snap.items():
         assert hashlib.sha256((MOCK_DIR / rel).read_bytes()).hexdigest() == digest, f"스냅샷과 다름: {rel}"
+    # 표 행에는 칸 값(cells)이 있어야 마크다운·HWPX·칸 단위 비교가 표를 다시 짤 수 있다(추출 규칙이 바뀌면 다시 만든다).
+    segs = [s for d in json.loads(gzip.decompress(SNAPSHOT.read_bytes()))["documents"] for s in d["segments"]]
+    assert all(isinstance(loc.get("cells"), list) for kind, _, loc, _ in segs if kind == "table_row")
 
 
 def test_korean_bigram_tokens():

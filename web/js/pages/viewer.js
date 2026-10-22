@@ -1,6 +1,12 @@
-// 원문 보기: 추출 단위(문단·표 행·시트 행)와 위치, 개인정보 강조, 비식별 보기, 놓친 개인정보 직접 지정
+// 원문 보기: 추출 단위(문단·표 행·시트 행)와 위치, 개인정보 강조, 비식별 보기, 마크다운, 놓친 개인정보 직접 지정,
+// 다른 판과 비교(신구대조), PDF 원본 해당 쪽 열기
 import { api } from "../api.js";
-import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, modal, mount, raw, toast } from "../ui.js";
+import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, modal, mount, raw, splitPath, toast } from "../ui.js";
+
+const DEID_LABEL = { pdf: "비식별 PDF", hwp: "비식별 한글(HWPX)", hwpx: "비식별 한글(HWPX)", docx: "비식별 한글(HWPX)",
+  xlsx: "비식별 엑셀", xlsm: "비식별 엑셀", csv: "비식별 CSV" };
+const DEID_HINT = { pdf: "개인정보 자리를 검게 칠하고 글자 층을 없앤 그림 PDF", hwp: "문단·표를 살린 한글 문서", hwpx: "문단·표를 살린 한글 문서",
+  docx: "문단·표를 살린 한글 문서", xlsx: "서식을 유지한 엑셀", xlsm: "서식을 유지한 엑셀", csv: "같은 형식의 CSV" };
 
 const TYPES = [["PERSON", "이름"], ["MOBILE", "휴대전화"], ["PHONE", "전화번호"], ["EMAIL", "이메일"], ["RRN", "주민등록번호"],
   ["FRN", "외국인등록번호"], ["ACCOUNT", "계좌번호"], ["CARD", "카드번호"], ["PASSPORT", "여권번호"], ["DRIVER", "운전면허번호"],
@@ -10,12 +16,38 @@ export async function render(main, { params, query, project, refreshNav }) {
   const [pid, did] = params;
   const targetSeg = query.has("seg") ? Number(query.get("seg")) : null;
   const q = query.get("q") || "";
-  let deid = query.get("deid") === "1";
+  let view = query.get("view") === "md" ? "md" : query.get("deid") === "1" ? "deid" : "raw";
+  let deid = view === "deid";
+  let mdDeid = true;
   let doc;
 
   async function load() {
+    deid = view === "deid";
     doc = await api.get(`/documents/${did}?deid=${deid}`);
     draw();
+    if (view === "md") loadMarkdown();
+  }
+
+  async function loadMarkdown() {
+    const box = $("#md-box");
+    if (!box) return;
+    mount(box, html`<div class="loading">마크다운으로 바꾸는 중…</div>`);
+    try {
+      const md = await api.get(`/documents/${did}/markdown?deid=${mdDeid}`);
+      mount(box, html`
+        <div class="row small" style="margin-bottom:10px">
+          <label class="check"><input type="checkbox" id="md-deid" ${mdDeid ? "checked" : ""}> 개인정보 가리기</label>
+          <span class="muted">표는 마크다운 표로, 쪽·시트는 소제목으로 바꿉니다. 다른 AI 도구에 넣을 때는 가린 글을 쓰세요.</span>
+          <span class="spacer"></span>
+          <button class="btn sm" id="md-copy">복사</button>
+          <a class="btn sm" href="/api/documents/${did}/markdown?deid=${mdDeid}&download_file=true">.md 내려받기</a>
+        </div>
+        <pre class="md" id="md-text">${md.markdown}</pre>`);
+      $("#md-deid").onchange = (e) => { mdDeid = e.target.checked; loadMarkdown(); };
+      $("#md-copy").onclick = async () => {
+        try { await navigator.clipboard.writeText(md.markdown); toast("복사했습니다."); } catch { toast("복사하지 못했습니다(브라우저 권한).", true); }
+      };
+    } catch (err) { mount(box, html`<div class="notice fail">${err.message}</div>`); }
   }
 
   function segText(s) {
@@ -47,6 +79,10 @@ export async function render(main, { params, query, project, refreshNav }) {
     let lastGroup = null;
     const piiTypes = {};
     doc.segments.forEach((s) => s.pii.forEach((m) => (piiTypes[m.type] = (piiTypes[m.type] || 0) + 1)));
+    const pageLink = (g) => {
+      const m = doc.ext === "pdf" && /^(\d+)쪽$/.exec(g);
+      return m ? html` <a class="tiny" href="/api/documents/${did}/original?inline=true#page=${m[1]}" target="_blank" rel="noopener">원본 ${m[1]}쪽 열기 ↗</a>` : "";
+    };
     mount(main, html`
       <div class="page-head">
         <div style="min-width:0">
@@ -62,13 +98,17 @@ export async function render(main, { params, query, project, refreshNav }) {
         </div>
         <div class="actions">
           <div class="tabs" id="view-tabs">
-            <button class="${deid ? "" : "on"}" data-v="0">원문</button>
-            <button class="${deid ? "on" : ""}" data-v="1">비식별 보기</button>
+            <button class="${view === "raw" ? "on" : ""}" data-v="raw">원문</button>
+            <button class="${view === "deid" ? "on" : ""}" data-v="deid">비식별 보기</button>
+            <button class="${view === "md" ? "on" : ""}" data-v="md">마크다운</button>
           </div>
+          <button class="btn" id="compare-btn">다른 판과 비교</button>
+          ${doc.ext === "pdf" ? html`<a class="btn" href="/api/documents/${did}/original?inline=true" target="_blank" rel="noopener">원본 PDF 열기 ↗</a>` : ""}
           <a class="btn" href="/api/documents/${did}/original">원본 내려받기</a>
-          <a class="btn" href="/api/documents/${did}/deidentified">비식별본 내려받기</a>
+          <a class="btn" href="/api/documents/${did}/deidentified" title="${DEID_HINT[doc.ext] || "개인정보를 바꾼 텍스트"}">${DEID_LABEL[doc.ext] || "비식별 텍스트"} 내려받기</a>
         </div>
       </div>
+      <div id="similar-box"></div>
       ${doc.warnings.length ? html`<div class="notice warn" style="margin-bottom:12px">${doc.warnings.join(" · ")}</div>` : ""}
       <div class="card" style="margin-bottom:12px">
         <div class="row small">
@@ -78,24 +118,67 @@ export async function render(main, { params, query, project, refreshNav }) {
           <span class="muted tiny">${deid ? "프로젝트의 비식별 방식으로 바꾼 모습입니다." : "강조된 값을 누르면 '개인정보 아님'으로 뺄 수 있고, 글자를 끌어 선택하면 개인정보로 지정할 수 있습니다."}</span>
         </div>
       </div>
-      <div class="card">
+      ${view === "md" ? html`<div class="card" id="md-box"></div>` : html`<div class="card">
         <div class="segments" id="segments">
           ${doc.segments.map((s) => {
             const g = groupKey(s);
-            const brk = g && g !== lastGroup ? html`<div class="page-break">${g}</div>` : "";
+            const brk = g && g !== lastGroup ? html`<div class="page-break">${g}${pageLink(g)}</div>` : "";
             if (g) lastGroup = g;
             return html`${brk}<div class="seg ${s.kind}" id="seg-${s.ord}" data-sid="${s.id}">
               <div class="loc">${s.label}</div><div class="txt">${raw(segText(s))}</div></div>`;
           })}
         </div>
-      </div>`);
+      </div>`}`);
 
-    $$("#view-tabs button").forEach((b) => (b.onclick = () => { deid = b.dataset.v === "1"; load(); }));
-    if (!deid) bindReview();
+    $$("#view-tabs button").forEach((b) => (b.onclick = () => {
+      view = b.dataset.v;
+      const qs = new URLSearchParams(q ? { q } : {});
+      if (view === "deid") qs.set("deid", "1");
+      if (view === "md") qs.set("view", "md");
+      history.replaceState(null, "", `#/p/${pid}/doc/${did}${qs.toString() ? "?" + qs : ""}`);
+      load();
+    }));
+    $("#compare-btn").onclick = compareDialog;
+    showSimilar();
+    if (view === "raw") bindReview();
     if (targetSeg !== null) {
       const el = document.getElementById(`seg-${targetSeg}`);
       if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); }
     }
+  }
+
+  let similar = null;
+  async function showSimilar() {
+    if (similar === null) {
+      try { similar = await api.get(`/documents/${did}/similar`); } catch { similar = []; }
+    }
+    const box = $("#similar-box");
+    if (!box || !similar.length) return;
+    mount(box, html`<div class="notice" style="margin-bottom:12px">이름이 비슷한 문서가 있습니다(다른 판일 수 있음):
+      ${similar.map((d, i) => html`${i ? " · " : " "}<a href="#/p/${pid}/compare/${d.id}/${did}">${splitPath(d.rel_path)[1]}와 비교</a>`)}</div>`);
+  }
+
+  async function compareDialog() {
+    const docs = (await api.get(`/projects/${pid}/documents`)).filter((d) => d.status === "done" && d.id !== did);
+    const sims = new Set((similar || []).map((d) => d.id));
+    modal("다른 판과 비교", (body, close) => {
+      mount(body, html`
+        <form class="stack" id="cmp-form">
+          <p class="small muted">고른 문서를 '이전 판'(왼쪽), 지금 문서를 '이후 판'(오른쪽)으로 맞대어 바뀐 문단·글자·표 칸을 보여 줍니다.</p>
+          <div class="field"><label for="cmp-doc">비교할 문서</label>
+            <select class="select input" id="cmp-doc">
+              ${docs.sort((x, y) => (sims.has(y.id) - sims.has(x.id)) || x.rel_path.localeCompare(y.rel_path)).map((d) => html`<option value="${d.id}">${sims.has(d.id) ? "★ " : ""}${d.rel_path}</option>`)}
+            </select></div>
+          <label class="check"><input type="checkbox" id="cmp-deid"> 개인정보를 가리고 비교</label>
+          <div class="foot"><button type="button" class="btn" id="cmp-cancel">취소</button><button class="btn primary">비교</button></div>
+        </form>`);
+      $("#cmp-cancel", body).onclick = close;
+      $("#cmp-form", body).onsubmit = (e) => {
+        e.preventDefault();
+        close();
+        location.hash = `#/p/${pid}/compare/${$("#cmp-doc", body).value}/${did}?deid=${$("#cmp-deid", body).checked ? 1 : 0}`;
+      };
+    });
   }
 
   async function addRule(payload) {

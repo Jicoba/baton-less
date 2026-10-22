@@ -1,39 +1,93 @@
-// 관리자: 구현 단계(docs/roadmap.yaml) · 자가 점검 · 시스템 상태 · 벡터 다시 만들기 · 데모 다시 불러오기
+// 관리자: 구현 단계(docs/roadmap.yaml) · 사례 적용 · 기술 스택 · 참고 자료(DB) · 임베딩 모델 · 시스템
 import { api, waitJob } from "../api.js";
 import { $, $$, fmtNum, html, mount, progressBar, toast } from "../ui.js";
+import { renderCatalog } from "./admin_catalog.js";
+import { renderModels } from "./admin_models.js";
 
-const STATUS = { done: ["ok", "완료"], doing: ["warn", "진행 중"], todo: ["muted", "예정"] };
+export const STATUS = { done: ["ok", "구현 완료"], doing: ["warn", "구현 중"], ready: ["ready", "구현 준비"], todo: ["muted", "예정"], skip: ["skip", "채택 안 함"] };
 const CHECK = { ok: ["ok", "통과"], warn: ["warn", "확인 필요"], fail: ["fail", "실패"], skip: ["muted", "건너뜀"] };
 const OPEN_KEY = "baton.admin.open";
+const TABS = [
+  ["roadmap", "구현 단계"], ["cases", "사례 적용"], ["stack", "기술 스택"], ["refs", "참고 자료"],
+  ["models", "임베딩 모델"], ["system", "시스템"],
+];
 
-export async function render(main, { refreshNav }) {
-  const [roadmap, system] = await Promise.all([api.get("/admin/roadmap"), api.get("/admin/system")]);
+export async function render(main, { query, refreshNav }) {
+  let tab = TABS.some(([k]) => k === query.get("tab")) ? query.get("tab") : "roadmap";
+  let cleanup = null;
+  mount(main, html`
+    <div class="page-head">
+      <div>
+        <h1>관리자</h1>
+        <p class="sub">구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, 이 PC 에 맞는 임베딩 모델을 관리합니다.</p>
+      </div>
+    </div>
+    <nav class="tabbar" id="admin-tabs" role="tablist">
+      ${TABS.map(([k, l]) => html`<button role="tab" data-tab="${k}" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}">${l}</button>`)}
+    </nav>
+    <div id="admin-body"></div>`);
+
+  const views = {
+    roadmap: (box) => renderRoadmap(box),
+    cases: (box) => renderCatalog(box, "cases", { goTab: show }),
+    stack: (box) => renderCatalog(box, "stack", { goTab: show }),
+    refs: (box) => renderCatalog(box, "refs", { goTab: show }),
+    models: (box) => renderModels(box, { refreshNav }),
+    system: (box) => renderSystem(box, { refreshNav }),
+  };
+
+  async function show(next, anchor = "") {
+    tab = next;
+    history.replaceState(null, "", `#/admin?tab=${next}`);
+    $$("#admin-tabs button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.tab === next);
+      b.setAttribute("aria-selected", b.dataset.tab === next);
+      if (b.dataset.tab === next) b.scrollIntoView({ block: "nearest", inline: "nearest" });  // 좁은 화면에서 고른 탭이 보이게
+    });
+    if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
+    const box = $("#admin-body");
+    mount(box, html`<div class="loading">불러오는 중…</div>`);
+    try {
+      cleanup = (await views[next](box)) || null;
+      if (anchor) document.getElementById(anchor)?.scrollIntoView({ block: "start" });
+    } catch (err) {
+      mount(box, html`<div class="notice fail">${err.message}</div>`);
+    }
+  }
+
+  $$("#admin-tabs button").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+  await show(tab);
+  return () => { if (cleanup) cleanup(); };
+}
+
+// ───────────────────────── 구현 단계 · 자가 점검 ─────────────────────────
+
+async function renderRoadmap(box) {
+  const roadmap = await api.get("/admin/roadmap");
   let checks = {};
   let open = new Set();
   try { open = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || "[]")); } catch { /* 저장소를 못 쓰면 기본값 */ }
   if (!open.size) roadmap.stages.filter((s) => s.status !== "todo").forEach((s) => open.add(s.id));
-  let stopped = false;
 
   function draw() {
     const sum = roadmap.summary;
-    mount(main, html`
-      <div class="page-head">
-        <div>
-          <h1>관리자 · 구현 단계</h1>
-          <p class="sub">단계별 구현 현황(docs/roadmap.yaml)과 실제 기능을 돌려 보는 자가 점검, 시스템 상태를 확인합니다. 갱신일 ${roadmap.updated}</p>
-        </div>
-        <div class="actions"><button class="btn primary" id="run-checks">자가 점검 실행</button></div>
-      </div>
+    const c = sum.counts;
+    mount(box, html`
       <div class="card" style="margin-bottom:16px">
-        <div class="row"><b>전체 진행률</b><span class="muted small">${sum.done} / ${sum.total} 항목 완료</span><span class="spacer"></span><b>${sum.percent}%</b></div>
-        <div style="margin-top:8px">${progressBar(sum.percent / 100, sum.percent === 100)}</div>
+        <div class="row"><b>전체 진행률</b><span class="muted small">${sum.done} / ${sum.total} 항목 구현 완료 · 갱신일 ${roadmap.updated}</span>
+          <span class="spacer"></span><button class="btn primary sm" id="run-checks">자가 점검 실행</button></div>
+        <div class="stackbar" style="margin-top:10px">
+          ${["done", "doing", "ready", "todo"].map((k) => html`<span class="st-${k}" style="width:${(100 * c[k]) / sum.total}%" title="${STATUS[k][1]} ${c[k]}"></span>`)}
+        </div>
+        <div class="row small muted" style="margin-top:8px">
+          ${["done", "doing", "ready", "todo"].map((k) => html`<span class="legend"><i class="st-${k}"></i>${STATUS[k][1]} ${c[k]}</span>`)}
+        </div>
         <div class="chips" style="margin-top:12px">
           ${roadmap.stages.map((s) => html`<span class="badge ${STATUS[s.status][0]}">${s.id} ${s.title} ${s.done_count}/${s.total}</span>`)}
         </div>
       </div>
       ${Object.keys(checks).length ? checksCard() : ""}
-      <div class="stack" style="margin-bottom:16px">${roadmap.stages.map(stageView)}</div>
-      ${systemCard()}`);
+      <div class="stack">${roadmap.stages.map(stageView)}</div>`);
     bind();
   }
 
@@ -55,9 +109,10 @@ export async function render(main, { refreshNav }) {
           const c = it.check && checks[it.check];
           return html`<div class="stage-item">
             <span class="mark ${st}">${st === "done" ? "✓" : st === "doing" ? "…" : ""}</span>
-            <div>
+            <div style="min-width:0">
               <div>${it.title} <span class="tiny faint mono">${it.id}</span></div>
               ${it.note ? html`<div class="tiny muted">${it.note}</div>` : ""}
+              ${(it.refs || []).length ? html`<div class="chips" style="margin-top:4px">${it.refs.map((r) => html`<a class="badge outline" href="#/admin?tab=refs">${r.replace(/^ref\./, "참고: ")}</a>`)}</div>` : ""}
               ${c ? html`<div class="tiny" style="margin-top:2px"><span class="badge ${CHECK[c.status][0]}">점검 ${CHECK[c.status][1]}</span> <span class="muted">${c.message}</span></div>` : ""}
             </div>
             <div class="row">
@@ -88,48 +143,8 @@ export async function render(main, { refreshNav }) {
       </div>`;
   }
 
-  function systemCard() {
-    const e = system.embedding, d = system.database, n = system.counts;
-    const st = e.status;
-    return html`
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head"><h2>시스템</h2></div>
-          <dl class="kv">
-            <dt>버전</dt><dd>Baton-less ${system.version}</dd>
-            <dt>실행 환경</dt><dd>Python ${system.python} · ${system.platform}</dd>
-            <dt>DB</dt><dd>${d.mode === "embedded" ? "내장 PostgreSQL(pgserver)" : "외부 PostgreSQL"} ${d.postgres} · pgvector ${d.pgvector}</dd>
-            <dt>접근 코드</dt><dd>${system.access_code ? "사용 중" : "사용 안 함"}</dd>
-            <dt>자료</dt><dd>프로젝트 ${fmtNum(n.projects)} · 문서 ${fmtNum(n.documents)} · 청크 ${fmtNum(n.chunks)} · 개인정보 ${fmtNum(n.pii)}</dd>
-          </dl>
-          <hr class="sep">
-          <div class="row">
-            <button class="btn" id="reset-demo">데모 다시 불러오기</button>
-            <span class="tiny muted">데모 프로젝트를 지우고 모의데이터에서 다시 만듭니다.</span>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>임베딩(벡터화) 모델</h2></div>
-          <dl class="kv">
-            <dt>활성 프로필</dt><dd><b>${e.active}</b> — ${e.label}</dd>
-            <dt>모델</dt><dd class="mono">${e.model_id || "없음"}${e.dim ? ` · ${e.dim}차원` : ""}</dd>
-            <dt>상태</dt><dd>${st.message}${st.state === "downloading" ? html`<div style="margin-top:6px">${progressBar(st.progress)}</div>` : ""}</dd>
-            <dt>현재 모델 벡터</dt><dd>${fmtNum(n.vectors_current)} / ${fmtNum(n.chunks)} 청크</dd>
-          </dl>
-          <div id="embed-job" style="margin-top:10px"></div>
-          <hr class="sep">
-          <div class="row">
-            <button class="btn" id="reembed">빠진 벡터 계산</button>
-            <button class="btn danger" id="reembed-full">모든 벡터 다시 만들기</button>
-          </div>
-          <p class="tiny muted" style="margin-top:8px">모델 바꾸기: <code>.env</code> 의 <code>EMBED_ACTIVE</code> 를
-            ${Object.keys(e.profiles).map((k, i) => html`${i ? ", " : ""}<code>${k}</code>`)} 중 하나로 고친 뒤 다시 실행하고, [빠진 벡터 계산]을 누릅니다(프로필 정의는 config.yaml).</p>
-        </div>
-      </div>`;
-  }
-
   function bind() {
-    $$("[data-stage]").forEach((h) => {
+    $$("[data-stage]", box).forEach((h) => {
       const toggle = () => {
         const id = h.dataset.stage;
         open.has(id) ? open.delete(id) : open.add(id);
@@ -139,8 +154,8 @@ export async function render(main, { refreshNav }) {
       h.onclick = toggle;
       h.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
     });
-    $("#run-checks").onclick = async () => {
-      const btn = $("#run-checks");
+    $("#run-checks", box).onclick = async () => {
+      const btn = $("#run-checks", box);
       btn.disabled = true;
       btn.textContent = "점검 중…";
       try {
@@ -151,7 +166,54 @@ export async function render(main, { refreshNav }) {
       } catch (err) { toast(err.message, true); }
       draw();
     };
-    $("#reset-demo").onclick = async () => {
+  }
+
+  draw();
+}
+
+// ───────────────────────── 시스템 ─────────────────────────
+
+async function renderSystem(box, { refreshNav }) {
+  let system = await api.get("/admin/system");
+  let stopped = false;
+
+  function draw() {
+    const e = system.embedding, d = system.database, n = system.counts;
+    mount(box, html`
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>시스템</h2></div>
+          <dl class="kv">
+            <dt>버전</dt><dd>Baton-less ${system.version}</dd>
+            <dt>실행 환경</dt><dd>Python ${system.python} · ${system.platform}</dd>
+            <dt>DB</dt><dd>${d.mode === "embedded" ? "내장 PostgreSQL(pgserver)" : "외부 PostgreSQL"} ${d.postgres} · pgvector ${d.pgvector}</dd>
+            <dt>접근 코드</dt><dd>${system.access_code ? "사용 중" : "사용 안 함"}</dd>
+            <dt>오프라인 모드</dt><dd>${system.offline ? "켜짐(모델 내려받기·외부 API 차단)" : "꺼짐"}</dd>
+            <dt>자료</dt><dd>프로젝트 ${fmtNum(n.projects)} · 문서 ${fmtNum(n.documents)} · 청크 ${fmtNum(n.chunks)} · 개인정보 ${fmtNum(n.pii)}</dd>
+          </dl>
+          <hr class="sep">
+          <div class="row">
+            <button class="btn" id="reset-demo">데모 다시 불러오기</button>
+            <span class="tiny muted">데모 프로젝트를 지우고 모의데이터에서 다시 만듭니다.</span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>벡터(임베딩)</h2><div class="right"><a class="btn sm" href="#/admin?tab=models">모델 고르기 →</a></div></div>
+          <dl class="kv">
+            <dt>지금 모델</dt><dd><b>${e.active}</b> — ${e.label}</dd>
+            <dt>식별자</dt><dd class="mono">${e.model_id || "없음"}${e.dim ? ` · ${e.dim}차원` : ""}</dd>
+            <dt>상태</dt><dd>${e.status.message}${e.status.state === "downloading" ? html`<div style="margin-top:6px">${progressBar(e.status.progress)}</div>` : ""}</dd>
+            <dt>지금 모델 벡터</dt><dd>${fmtNum(n.vectors_current)} / ${fmtNum(n.chunks)} 청크</dd>
+          </dl>
+          <div id="embed-job" style="margin-top:10px"></div>
+          <hr class="sep">
+          <div class="row">
+            <button class="btn" id="reembed">빠진 벡터 계산</button>
+            <button class="btn danger" id="reembed-full">모든 벡터 다시 만들기</button>
+          </div>
+        </div>
+      </div>`);
+    $("#reset-demo", box).onclick = async () => {
       if (!confirm("데모 프로젝트를 지우고 다시 불러올까요? 데모에서 한 검토 기록도 지워집니다.")) return;
       try {
         await api.post("/admin/demo/reset");
@@ -160,21 +222,20 @@ export async function render(main, { refreshNav }) {
       } catch (err) { toast(err.message, true); }
     };
     const reembed = async (full) => {
-      if (full && !confirm("모든 벡터를 지우고 현재 모델로 다시 계산합니다. 계속할까요?")) return;
+      if (full && !confirm("모든 벡터를 지우고 지금 모델로 다시 계산합니다. 계속할까요?")) return;
       try {
         const { job } = await api.post(`/admin/reembed?full=${full}`);
-        const box = $("#embed-job");
         const final = await waitJob(job.id, (j) => {
           if (stopped) return false;
-          mount(box, html`<div class="job"><div class="msg">${j.message}</div>${progressBar(j.progress)}</div>`);
+          mount($("#embed-job", box), html`<div class="job"><div class="msg">${j.message}</div>${progressBar(j.progress)}</div>`);
         });
         toast(final.message || "완료", final.status === "failed");
-        Object.assign(system, await api.get("/admin/system"));
-        draw();
+        system = await api.get("/admin/system");
+        if (!stopped) draw();
       } catch (err) { toast(err.message, true); }
     };
-    $("#reembed").onclick = () => reembed(false);
-    $("#reembed-full").onclick = () => reembed(true);
+    $("#reembed", box).onclick = () => reembed(false);
+    $("#reembed-full", box).onclick = () => reembed(true);
   }
 
   draw();

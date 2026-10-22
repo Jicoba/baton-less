@@ -10,11 +10,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__
+from . import __version__, catalog
 from .api import router as api_router
 from .db import SessionLocal, init_db
-from .embed import prepare_in_background
-from .jobs import recover_interrupted
+from .embed import load_override, prepare_in_background
+from .jobs import embed_missing, recover_interrupted
 from .settings import ROOT_DIR, get_settings
 
 log = logging.getLogger("baton")
@@ -26,9 +26,11 @@ COOKIE = "baton_access"
 async def lifespan(app: FastAPI):
     settings = get_settings()
     init_db()
+    load_override()  # 관리자 화면에서 고른 임베딩 모델(데모 스냅샷 벡터를 쓸지 판단하기 전에 읽는다)
     db = SessionLocal()
     try:
         recover_interrupted(db)
+        catalog.sync(db)
         if settings.app.load_demo:
             from .demo import load_demo
             try:
@@ -37,7 +39,7 @@ async def lifespan(app: FastAPI):
                 log.exception("데모 불러오기 실패(앱은 계속 실행)")
     finally:
         db.close()
-    prepare_in_background()
+    prepare_in_background(on_ready=embed_missing)
     log.info("Baton-less %s 준비 완료", __version__)
     yield
 

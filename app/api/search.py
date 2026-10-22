@@ -27,14 +27,20 @@ def search_project(
     mask: bool = True,
     db: Session = Depends(get_db),
 ):
-    """mode: hybrid(기본) | vector | keyword · ext: 형식 필터(여러 개) · path: 폴더 경로 접두어 · mask: 개인정보 가리기"""
+    """mode: hybrid(기본) | vector | keyword · ext: 형식 필터(여러 개) · path: 폴더 경로 접두어 · mask: 개인정보 가리기
+
+    q 에 검색 연산자를 쓸 수 있다: "구문" · -빼기 · 형식:pdf(한글·엑셀·워드·메일) · 폴더:회의
+    """
     project: Project = get_project_or_404(db, pid)
     settings = get_settings()
     mode = mode or settings.search.default_mode
     if mode not in MODES:
         raise HTTPException(400, f"알 수 없는 검색 방식입니다: {mode}")
-    res = search(db, pid, q.strip(), get_embedder(), mode=mode, limit=limit or settings.search.top_k,
-                 exts=[e.lower() for e in ext if e] or None, path_prefix=path.strip())
+    try:
+        res = search(db, pid, q.strip(), get_embedder(), mode=mode, limit=limit or settings.search.top_k,
+                     exts=[e.lower() for e in ext if e] or None, path_prefix=path.strip())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     ctx = Context(db, project) if mask else None
     match_cache: dict[int, dict] = {}
     hits = []
@@ -54,4 +60,4 @@ def search_project(
             "vector_score": None if h.vector_score is None else round(h.vector_score, 4), "via": h.via,
         })
     return {"query": q, "mode": res.mode, "mode_label": MODES[res.mode], "notice": res.notice,
-            "embed_model": res.embed_model, "masked": mask, "hits": hits}
+            "embed_model": res.embed_model, "masked": mask, "operators": res.operators, "terms": res.terms, "hits": hits}

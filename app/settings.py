@@ -21,6 +21,7 @@ class AppSection(BaseModel):
     data_dir: str = "./data"
     access_code: str = ""
     load_demo: bool = True
+    offline: bool = False  # 외부 통신 차단(모델 내려받기·외부 API 사용 안 함, 폐쇄망용)
     max_upload_mb: int = 300
     max_file_mb: int = 50
 
@@ -29,32 +30,66 @@ class DatabaseSection(BaseModel):
     url: str = ""
 
 
+class EmbeddingInfo(BaseModel):
+    """관리자 화면 [임베딩 모델]에서 사용자가 모델을 고를 때 보여 주는 안내(계산에는 쓰지 않는다)."""
+    summary: str = ""
+    korean: bool = False      # 한국어 특화 모델
+    min_ram_gb: int = 8       # 권장 PC 메모리(GB): 8 | 16 | 32
+    ram_mb: int = 0           # 모델을 불러 계산할 때 더 쓰는 메모리(개발 PC 실측 기반 추정)
+    download_mb: int = 0      # 처음 쓸 때 내려받는 크기
+    quality: int = 0          # 검색 품질(상대 1~5)
+    speed: int = 0            # 계산 속도(상대 1~5)
+    license: str = ""
+    url: str = ""
+    pros: list[str] = Field(default_factory=list)
+    cons: list[str] = Field(default_factory=list)
+    bench: dict[str, Any] = Field(default_factory=dict)  # 개발 PC 실측(scripts/bench_embeddings.py)
+
+
 class EmbeddingProfile(BaseModel):
     label: str = ""
     provider: str  # onnx | openai_compat | none
+    variant: str = ""  # 같은 저장소의 다른 정밀도(fp32 등)를 구분하는 이름(벡터 식별자에 붙는다)
     # onnx
     repo: str = ""
+    revision: str = ""     # 내려받을 커밋(측정한 파일과 같은 파일을 받도록 고정, 비우면 main)
     file: str = ""
+    extra_files: list[str] = Field(default_factory=list)  # 외부 가중치(.onnx_data) 등 함께 받을 파일
+    tokenizer_file: str = "tokenizer.json"
+    output: str = ""       # 쓸 출력 이름(비우면 첫 출력). 이미 문장 벡터면 풀링을 건너뛴다
     pooling: str = "mean"  # mean | cls
     max_tokens: int = 512
     # openai_compat
     base_url: str = ""
     model: str = ""
+    query_model: str = ""  # 질의용 모델이 따로 있으면(예: Upstage)
     api_key_env: str = ""
     # 공통
     dim: int = 0
+    batch_size: int = 0    # 0 이면 embedding.batch_size
     external: bool = False  # 외부 서비스로 보내면 개인정보를 가린 글을 보낸다
     query_prefix: str = ""
     passage_prefix: str = ""
+    info: EmbeddingInfo = Field(default_factory=EmbeddingInfo)
 
     @property
     def api_key(self) -> str:
         return os.environ.get(self.api_key_env, "") if self.api_key_env else ""
 
+    @property
+    def kind(self) -> str:
+        """local(이 PC CPU) | server(Ollama 등 로컬 서버) | api(외부 상용 API) | none"""
+        if self.provider == "onnx":
+            return "local"
+        if self.provider == "openai_compat":
+            return "api" if self.external else "server"
+        return "none"
+
 
 class EmbeddingSection(BaseModel):
     active: str = "e5-small"
     batch_size: int = 16
+    bench_note: str = ""  # info.bench 를 잰 환경
     profiles: dict[str, EmbeddingProfile]
 
 

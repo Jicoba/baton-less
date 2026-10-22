@@ -117,6 +117,33 @@ class PIIRule(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class CatalogItem(Base):
+    """관리자 화면의 기술 스택(stack) · 참고 자료(ref) · 참고 사례 기능 적용 현황(feature).
+
+    기본 목록은 app/catalog.py 가 앱 시작 때 채우고 갱신한다. 화면에서 고치거나 추가한 항목은 source=user 로 남는다.
+    """
+    __tablename__ = "catalog_items"
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)  # 예: stack.fastapi · ref.kordoc · feat.kordoc.diff
+    kind: Mapped[str] = mapped_column(String(20), index=True)       # stack | ref | feature
+    parent: Mapped[str] = mapped_column(String(120), default="")     # feature → 참고 자료 id
+    category: Mapped[str] = mapped_column(String(100), default="")
+    title: Mapped[str] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(20), default="")      # feature: todo|ready|doing|done|skip · stack: using|planned|dev
+    data: Mapped[dict] = mapped_column(JSONB, default=dict)          # 설명·주소·라이선스·적용 위치 등 나머지 내용
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(String(10), default="seed")  # seed(기본 목록) | user(화면에서 추가·수정)
+    seed_hash: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class AppSetting(Base):
+    """화면에서 바꾼 운영 설정(예: 임베딩 모델 선택)과 이 PC 에서 잰 값. config.yaml 기본값 위에 덮어쓴다."""
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
 class Job(Base):
     """백그라운드 작업(자료 처리·벡터 재계산 등)의 진행 상태."""
     __tablename__ = "jobs"

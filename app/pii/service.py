@@ -142,6 +142,7 @@ class Context:
                 self.deid.replacement(PIIMatch(t, 0, len(v), v))
         self.names = sorted({v for t, v in values if t == "PERSON"}, key=len, reverse=True)
         self.others = sorted(((t, v) for t, v in values if t != "PERSON"), key=lambda tv: -len(tv[1]))
+        self.warnings: list[str] = []  # 사람이 확인해야 할 점(예: PDF 에서 찾지 못한 값)
 
     def free_text(self, text: str) -> str:
         """원문 위치 정보가 없는 글(셀 값·제목·파일 이름)을 비식별화한다."""
@@ -209,8 +210,27 @@ def deidentify_csv(data: bytes, ctx: Context) -> bytes:
     return ("﻿" + out.getvalue()).encode("utf-8")  # 엑셀에서 한글이 깨지지 않도록 BOM
 
 
+def pdf_targets(db: Session, doc: Document, ctx: Context) -> dict[int, set[str]]:
+    """PDF 쪽별로 가릴 원래 값('유지'로 정한 유형은 뺀다)."""
+    out: dict[int, set[str]] = defaultdict(set)
+    rows = db.execute(select(PIIFinding.pii_type, PIIFinding.start, PIIFinding.end, Segment.text, Segment.loc)
+                      .join(Segment, Segment.id == PIIFinding.segment_id).where(PIIFinding.document_id == doc.id)).all()
+    for pii_type, start, end, text, loc in rows:
+        page = (loc or {}).get("page")
+        if page and ctx.deid.method_for(pii_type) != "keep":
+            out[int(page)].add(text[start:end])
+    return out
+
+
 def deidentified_file(db: Session, doc: Document, ctx: Context) -> tuple[str, bytes, str]:
-    """(파일 이름, 내용, MIME). 엑셀·CSV 는 같은 형식으로, 나머지는 텍스트로 만든다. 파일 이름도 비식별화한다."""
+    """(파일 이름, 내용, MIME). 파일 이름도 비식별화한다.
+
+    엑셀·CSV 는 같은 형식, PDF 는 개인정보를 검게 칠한 그림 PDF, 한글·워드는 한글(HWPX) 문서(문단·표 유지),
+    그 밖(텍스트·메일)은 텍스트로 만든다. 확인할 점은 ctx.warnings 에 남긴다.
+    """
+    from ..export import document_blocks, to_hwpx
+    from .pdf import redact_pdf
+
     stem = ctx.path(str(PurePosixPath(doc.rel_path).with_suffix("")))
     if doc.ext in ("xlsx", "xlsm", "csv"):
         data = db.get(DocumentFile, doc.id).data
@@ -218,6 +238,17 @@ def deidentified_file(db: Session, doc: Document, ctx: Context) -> tuple[str, by
             return f"{stem}_비식별.csv", deidentify_csv(data, ctx), "text/csv"
         return (f"{stem}_비식별.xlsx", deidentify_xlsx(data, ctx),
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    if doc.ext == "pdf":
+        pdf, info = redact_pdf(db.get(DocumentFile, doc.id).data, pdf_targets(db, doc, ctx))
+        for page, value in info["missing"]:
+            hint = value[:1] + "*" * (len(value) - 1)
+            ctx.warnings.append(f"{ctx.path(doc.rel_path)} {page}쪽: '{hint}' 자리를 PDF 에서 찾지 못해 가리지 못했습니다. "
+                                "직접 확인하세요.")
+        return f"{stem}_비식별.pdf", pdf, "application/pdf"
+    if doc.ext in ("hwp", "hwpx", "docx"):
+        title = ctx.free_text(doc.title or doc.filename)
+        sub = f"원본: {ctx.path(doc.rel_path)} · 비식별 처리 {dt.date.today().isoformat()}"
+        return f"{stem}_비식별.hwpx", to_hwpx(document_blocks(db, doc, ctx), title, sub), "application/hwp+zip"
     return f"{stem}_비식별.txt", deidentified_text(db, doc, ctx).encode("utf-8"), "text/plain"
 
 
@@ -250,5 +281,8 @@ def export_project_zip(db: Session, project: Project) -> bytes:
             [["유형", "가명", "원래 값(부분 가림)"]]
             + [[r["label"], r["pseudonym"], r["masked"]] for r in ctx.deid.pseudonym_table]))
         zf.writestr("처리방식.txt", "\n".join(
-            f"{TYPE_LABELS.get(t, t)}: {METHODS.get(m, m)}" for t, m in ctx.deid.policy.items()) + "\n")
+            f"{TYPE_LABELS.get(t, t)}: {METHODS.get(m, m)}" for t, m in ctx.deid.policy.items()) + "\n"
+            + "\n※ PDF 는 개인정보 자리를 검게 칠하고 글자 층을 없앤 그림 PDF, 한글·워드는 한글(HWPX) 문서로 만듭니다.\n")
+        if ctx.warnings:
+            zf.writestr("확인필요.txt", "\n".join(ctx.warnings) + "\n")
     return buf.getvalue()

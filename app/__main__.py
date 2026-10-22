@@ -39,8 +39,10 @@ def serve(args) -> None:
 
 
 def download_model(args) -> None:
+    from . import state
     from .embed import OnnxEmbedder, get_embedder
 
+    state.disable()  # 내려받기만 하므로 DB(화면 선택·실측 기록)를 띄우지 않는다(Docker 빌드에는 DB 가 없다)
     emb = get_embedder(args.profile)
     if not isinstance(emb, OnnxEmbedder):
         print(f"'{emb.key}' 프로필은 내려받을 모델 파일이 없습니다(provider={emb.profile.provider}).")

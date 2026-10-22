@@ -1,10 +1,12 @@
 # ─────────────────────────────────────────────────────────────
 # 구현 단계표 — 관리자 화면(/#/admin)이 이 파일을 읽어 보여 줍니다.
-#  status: done(완료) | doing(진행 중) | todo(예정)
+#  status: done(구현 완료) | doing(구현 중) | ready(구현 준비: 조사·설계 끝) | todo(예정)
 #  check : 관리자 화면 [자가 점검]에서 실제로 돌려 보는 점검 이름(app/roadmap.py 의 CHECKS)
+#  refs  : 참고한 자료(관리자 [참고 자료]의 id, app/catalog.py)
 #  기능을 끝내면 status·done 날짜를 고치고, 점검을 만들 수 있으면 check 를 붙입니다.
+#  참고 사례에서 가져온 기능이면 app/catalog.py 의 기능 상태도 함께 고칩니다.
 # ─────────────────────────────────────────────────────────────
-updated: 2026-10-21
+updated: 2026-10-23
 
 stages:
   - id: S0
@@ -42,6 +44,16 @@ stages:
         status: done
         done: 2026-10-21
         check: demo
+      - id: S0-8
+        title: 관리자 — 기술 스택 · 참고 자료 · 참고 사례 기능 적용 현황 (DB 관리, 화면에서 상태·내용 수정)
+        status: done
+        done: 2026-10-23
+        check: catalog
+      - id: S0-9
+        title: 오프라인 모드 (OFFLINE=true — 모델 내려받기·외부 API 차단, 폐쇄망)
+        status: done
+        done: 2026-10-23
+        refs: [ref.kordoc, ref.docufinder]
 
   - id: S1
     title: 자료 투입·추출·벡터화
@@ -89,6 +101,27 @@ stages:
         title: 처리 진행률 · 실패 사유 표시
         status: done
         done: 2026-10-21
+      - id: S1-10
+        title: 임베딩 모델 고르기 — PC 메모리(8·16·32GB) 맞춤 추천 · 한국어 특화 모델 · 이 PC 실측 · 검색 품질 시험
+        status: done
+        done: 2026-10-23
+        check: embed_catalog
+        refs: [ref.docufinder, ref.kosimcse, ref.kure, ref.ko-retrieval-bench]
+        note: 후보 11종을 개발 PC 에서 재서 6종(CPU) + Ollama 2종 + 상용 API 2종으로 추림(scripts/bench_embeddings.py)
+      - id: S1-11
+        title: 구조 보존 마크다운 변환 (문서별 · 프로젝트 전체 ZIP, 표 칸 유지, 비식별 선택)
+        status: done
+        done: 2026-10-23
+        check: markdown
+        refs: [ref.kordoc]
+      - id: S1-12
+        title: 스캔 PDF · 이미지 OCR (PP-OCR ONNX — 임베딩과 같은 ONNX Runtime)
+        status: ready
+        refs: [ref.kordoc, ref.docufinder]
+      - id: S1-13
+        title: 공문서 항목 기호(□ ○ - 1. 가.)로 제목 계층 인식 → 청크 '제목 경로'
+        status: ready
+        refs: [ref.sdhg, ref.kordoc, ref.gov-doc-rule]
 
   - id: S2
     title: 검색
@@ -116,6 +149,27 @@ stages:
         title: 형식 · 폴더 필터, 검색 결과 개인정보 가리기
         status: done
         done: 2026-10-21
+      - id: S2-6
+        title: '검색 연산자 ("구문" · -빼기 · 형식:pdf · 폴더:회의)'
+        status: done
+        done: 2026-10-23
+        check: search_ops
+        refs: [ref.docufinder]
+      - id: S2-7
+        title: 문서 비교(신구대조) — 문단 · 표 칸 단위, 이름이 비슷한 판 추천
+        status: done
+        done: 2026-10-23
+        check: compare
+        refs: [ref.kordoc]
+      - id: S2-8
+        title: 출처에서 원본 PDF 해당 쪽 열기
+        status: done
+        done: 2026-10-23
+        refs: [ref.docufinder]
+      - id: S2-9
+        title: 재순위(한국어 리랭커)로 상위 결과 다시 정렬
+        status: ready
+        note: 사례에 없는 개선 후보(KURE-Reranker 등). CPU 속도와 이득을 재 보고 결정
 
   - id: S3
     title: 개인정보 탐지·비식별화
@@ -143,6 +197,18 @@ stages:
         title: 비식별본 내려받기 (엑셀 · CSV 는 형식 유지) + 처리 보고서
         status: done
         done: 2026-10-21
+      - id: S3-6
+        title: PDF 비식별본 — 개인정보 자리를 검게 칠하고 글자 층을 없앤 PDF
+        status: done
+        done: 2026-10-23
+        check: pii_pdf
+        refs: [ref.nothing]
+      - id: S3-7
+        title: 한글 · 워드 비식별본을 한글(HWPX) 문서로 (문단 · 표 유지)
+        status: done
+        done: 2026-10-23
+        check: hwpx_export
+        refs: [ref.kordoc, ref.python-hwpx, ref.gov-office]
 
   - id: S4
     title: 인수인계서 초안·출처 연결
@@ -172,6 +238,15 @@ stages:
       - id: S5-3
         title: 승인 · 게시 (전임자 / 후임자 화면 구분)
         status: todo
+      - id: S5-4
+        title: 표기법 · 공공언어 검사 (초안 검토 보조)
+        status: ready
+        refs: [ref.kordoc, ref.gov-doc-rule]
+      - id: S5-5
+        title: 인수인계서 HWPX 내보내기 (기관 서식 채우기 · 공문서 표기)
+        status: ready
+        refs: [ref.kordoc, ref.privacy-ws, ref.sdhg, ref.gongmun]
+        note: HWPX 생성기(app/export.py)는 S3-7 에서 먼저 씀
 
   - id: S6
     title: LLM 연결 계층 (모델 교체)
@@ -212,6 +287,14 @@ stages:
       - id: S7-6
         title: 문서시스템 API 연계 구조 (모의 커넥터)
         status: todo
+      - id: S7-7
+        title: MCP 서버 (외부 AI 도구에서 인수인계 자료를 출처와 함께 검색)
+        status: ready
+        refs: [ref.kordoc]
+      - id: S7-8
+        title: 인수인계 완료 보고(기안문) 초안
+        status: ready
+        refs: [ref.gongmun, ref.gov-doc-rule]
 
   - id: S8
     title: 배포·제출

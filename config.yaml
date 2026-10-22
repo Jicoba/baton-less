@@ -12,6 +12,7 @@ app:
   data_dir: ${DATA_DIR:-./data}            # 내장 DB·임베딩 모델 보관 위치(지우면 초기화)
   access_code: ${APP_ACCESS_CODE:-}        # 공개 URL 로 운영할 때만 지정(비우면 코드 없이 사용)
   load_demo: ${LOAD_DEMO:-true}            # 첫 실행 때 데모 프로젝트(합성 모의데이터)를 불러옴
+  offline: ${OFFLINE:-false}               # true: 외부 통신 차단(모델 내려받기·외부 API 안 씀, 폐쇄망용)
   max_upload_mb: 300                       # 한 번에 올릴 수 있는 총 용량
   max_file_mb: 50                          # 파일 1개 최대 크기
 
@@ -22,38 +23,185 @@ database:
 
 # ── 임베딩(벡터화) ────────────────────────────────────────────
 # provider
-#  · onnx          : 이 PC의 CPU 로 계산(GPU 불필요). 처음 쓸 때 모델 파일을 data/models 에 내려받습니다.
-#  · openai_compat : OpenAI 호환 /embeddings API (Ollama, OpenAI, vLLM 등)
+#  · onnx          : 이 PC의 CPU 로 계산(GPU 불필요). 처음 쓸 때 모델 파일을 data/models 에 내려받습니다(revision 커밋 고정).
+#  · openai_compat : OpenAI 호환 /embeddings API (Ollama, OpenAI, Upstage, vLLM 등)
 #  · none          : 벡터화하지 않고 키워드 검색만 사용
-# 프로필을 바꾸면 관리자 화면의 [벡터 다시 만들기]로 기존 자료를 새 모델로 다시 계산합니다.
+# 관리자 화면 [임베딩 모델]에서 이 PC 의 메모리(RAM)에 맞는 모델을 골라 바꿀 수 있습니다(화면 선택이 active 보다 우선).
+# info 는 화면 안내용입니다. ram_mb(계산 중 최대 추가 메모리)·bench 는 scripts/bench_embeddings.py 로 잰 값입니다.
+#  · demo: 데모 자료 질문 18개(app/embed_eval.py) · public: 공공문서 50건·질문 44개(사례5 Docufinder 검색 품질 회귀셋)
+#  · h1/h3: 1위·3위 안 적중률, mrr: 평균 역순위, rate: 초당 청크
 embedding:
   active: ${EMBED_ACTIVE:-e5-small}
   batch_size: 16
+  bench_note: "개발 PC(AMD Ryzen 6코어 12스레드, RAM 32GB, Windows 11) CPU 실측, 2026-10-22"
   profiles:
     e5-small:
-      label: multilingual-e5-small (CPU, 118MB)
+      label: multilingual-e5-small
       provider: onnx
       repo: Xenova/multilingual-e5-small
+      revision: 761b726dd34fb83930e26aab4e9ac3899aa1fa78
       file: onnx/model_quantized.onnx
       pooling: mean
       dim: 384
       max_tokens: 512
       query_prefix: "query: "
       passage_prefix: "passage: "
+      info:
+        summary: 다국어 소형 · 기본값(가장 가볍고 빠름)
+        min_ram_gb: 8
+        ram_mb: 720
+        download_mb: 135
+        quality: 2
+        speed: 5
+        license: MIT
+        url: https://huggingface.co/intfloat/multilingual-e5-small
+        pros: [가장 빠름(초당 53청크), 내려받기 135MB, 영문이 섞인 자료도 무난]
+        cons: [한국어 구어체 질문 적중률이 낮은 편(데모 1위 50%)]
+        bench: {rate: 53.1, demo_h1: 0.50, demo_h3: 0.89, demo_mrr: 0.69, public_h1: 0.96, public_h3: 0.98, public_mrr: 0.97}
+    kosimcse:
+      label: KoSimCSE-roberta (한국어)
+      provider: onnx
+      repo: Chrisryugj/kosimcse-roberta-multitask-onnx
+      revision: eb5b64b56935d5161bd46e94bd0dc8e3703dff3b
+      file: model_int8.onnx
+      pooling: mean
+      dim: 768
+      max_tokens: 512
+      info:
+        summary: 한국어 특화 소형 · 사례5 Docufinder 가 쓰는 모델(작성자 변환본)
+        korean: true
+        min_ram_gb: 8
+        ram_mb: 520
+        download_mb: 112
+        quality: 3
+        speed: 4
+        license: CC-BY-SA-4.0(원 모델)
+        url: https://huggingface.co/BM-K/KoSimCSE-roberta-multitask
+        pros: [메모리를 가장 적게 씀(최대 +0.5GB), 짧은 한국어 질문에 강함(데모 1위 89%)]
+        cons: [긴 공문서 찾기는 약한 편(공공문서 1위 77%)]
+        bench: {rate: 26.8, demo_h1: 0.89, demo_h3: 0.94, demo_mrr: 0.92, public_h1: 0.77, public_h3: 0.86, public_mrr: 0.82}
+    e5-small-ko:
+      label: multilingual-e5-small-ko-v2 (한국어)
+      provider: onnx
+      repo: pos090011/multilingual-e5-small-ko-v2-onnx
+      revision: f57824feb605e636706fa0e215efa4a20997a163
+      file: onnx/model.onnx
+      pooling: mean
+      dim: 384
+      max_tokens: 512
+      query_prefix: "query: "
+      passage_prefix: "passage: "
+      info:
+        summary: e5-small 을 한국어 검색으로 더 학습한 모델 — 8GB PC 추천
+        korean: true
+        min_ram_gb: 8
+        ram_mb: 1100
+        download_mb: 490
+        quality: 4
+        speed: 4
+        license: Apache-2.0
+        url: https://huggingface.co/dragonkue/multilingual-e5-small-ko-v2
+        pros: [8GB PC 에서 쓸 수 있는 한국어 특화 모델, 데모·공공문서 모두 고르게 좋음(1위 78%·96%)]
+        cons: [내려받기 490MB(양자화하지 않은 원본), e5-small 보다 메모리 1.5배]
+        bench: {rate: 29.5, demo_h1: 0.78, demo_h3: 0.94, demo_mrr: 0.87, public_h1: 0.96, public_h3: 0.98, public_mrr: 0.97}
+    gemma-embed:
+      label: EmbeddingGemma-300m
+      provider: onnx
+      repo: onnx-community/embeddinggemma-300m-ONNX
+      revision: 5090578d9565bb06545b4552f76e6bc2c93e4a66
+      file: onnx/model_quantized.onnx
+      extra_files: [onnx/model_quantized.onnx_data]
+      output: sentence_embedding
+      dim: 768
+      max_tokens: 1024
+      query_prefix: "task: search result | query: "
+      passage_prefix: "title: none | text: "
+      info:
+        summary: Gemma 계열 임베딩(공통기반 모델 Gemma 와 같은 계열)
+        min_ram_gb: 16
+        ram_mb: 1570
+        download_mb: 330
+        quality: 3
+        speed: 1
+        license: Gemma 이용약관
+        url: https://huggingface.co/google/embeddinggemma-300m
+        pros: [Gemma 계열(공통기반 모델과 같은 계열), 긴 입력·100여 개 언어]
+        cons: [CPU 에서 느림(초당 7청크), 계산 중 메모리가 큼(최대 +1.6GB)]
+        bench: {rate: 6.7, demo_h1: 0.78, demo_h3: 0.89, demo_mrr: 0.85, public_h1: 0.89, public_h3: 0.96, public_mrr: 0.93}
     bge-m3:
-      label: bge-m3 (CPU, 570MB)
+      label: bge-m3
       provider: onnx
       repo: Xenova/bge-m3
+      revision: 4de13258303883538bd53b696b452bf8099f0858
       file: onnx/model_quantized.onnx
       pooling: cls
       dim: 1024
       max_tokens: 1024
+      info:
+        summary: 다국어 대형 · 긴 문서·영문 자료에 강함
+        min_ram_gb: 16
+        ram_mb: 1290
+        download_mb: 587
+        quality: 4
+        speed: 2
+        license: MIT
+        url: https://huggingface.co/BAAI/bge-m3
+        pros: [다국어·긴 문서에 강함, 공공문서 3위 안 100%]
+        cons: [느림(초당 8청크), 메모리 +1.3GB(16GB 이상 권장)]
+        bench: {rate: 8.0, demo_h1: 0.78, demo_h3: 0.94, demo_mrr: 0.87, public_h1: 0.93, public_h3: 1.0, public_mrr: 0.96}
+    kure-v1:
+      label: KURE-v1 (한국어)
+      provider: onnx
+      repo: LaraAI-Labs/KURE-v1-onnx-int8
+      revision: dbe4aab58463d0b4f52547b9e7958e733c4758e9
+      file: model.onnx
+      pooling: cls
+      dim: 1024
+      max_tokens: 1024
+      info:
+        summary: bge-m3 를 한국어 검색으로 더 학습한 모델(고려대 NLP) — 16GB 이상 PC 추천
+        korean: true
+        min_ram_gb: 16
+        ram_mb: 1320
+        download_mb: 586
+        quality: 5
+        speed: 2
+        license: MIT
+        url: https://huggingface.co/nlpai-lab/KURE-v1
+        pros: [잰 모델 가운데 검색 품질 최고(데모 1위 89%·공공문서 98%), 한국어 공문서·질문 모두 강함]
+        cons: [느림(초당 8청크), 메모리 +1.3GB(16GB 이상 권장)]
+        bench: {rate: 8.3, demo_h1: 0.89, demo_h3: 0.94, demo_mrr: 0.93, public_h1: 0.98, public_h3: 1.0, public_mrr: 0.98}
     ollama-bge-m3:
-      label: bge-m3 (Ollama, GPU 권장)
+      label: bge-m3 (Ollama)
       provider: openai_compat
       base_url: ${OLLAMA_BASE_URL:-http://localhost:11434}/v1
       model: bge-m3
       dim: 1024
+      info:
+        summary: PC 에 설치한 Ollama 로 계산(GPU 가 있으면 빠름)
+        min_ram_gb: 16
+        quality: 4
+        speed: 4
+        license: MIT
+        url: https://ollama.com/library/bge-m3
+        pros: [GPU 가 있으면 빠름, 모델을 Ollama 가 관리]
+        cons: [Ollama 설치와 `ollama pull bge-m3` 필요]
+    ollama-qwen3:
+      label: Qwen3-Embedding-0.6B (Ollama)
+      provider: openai_compat
+      base_url: ${OLLAMA_BASE_URL:-http://localhost:11434}/v1
+      model: qwen3-embedding:0.6b
+      dim: 1024
+      query_prefix: "Instruct: Given a search query, retrieve relevant passages that answer the query\nQuery:"
+      info:
+        summary: LLM 기반 다국어 임베딩 — GPU 가 있는 PC 용
+        min_ram_gb: 16
+        quality: 4
+        speed: 3
+        license: Apache-2.0
+        url: https://ollama.com/library/qwen3-embedding
+        pros: [최신 LLM 기반 다국어 임베딩, GPU 에서 실용적인 속도]
+        cons: [CPU 만으로는 매우 느림(ONNX 시험 초당 2.4청크·최대 +3GB), "Ollama 와 `ollama pull qwen3-embedding:0.6b` 필요"]
     openai-small:
       label: OpenAI text-embedding-3-small
       provider: openai_compat
@@ -62,9 +210,41 @@ embedding:
       api_key_env: OPENAI_API_KEY
       dim: 1536
       external: true        # 외부 전송 시 개인정보를 가린 글만 보냄
+      info:
+        summary: 상용 API · PC 메모리를 거의 쓰지 않음
+        quality: 4
+        speed: 4
+        license: OpenAI 이용약관
+        url: https://platform.openai.com/docs/guides/embeddings
+        pros: [PC 메모리 거의 안 씀, 설치·내려받기 없음]
+        cons: [API 키·인터넷·사용료 필요, 개인정보를 가려서 보내 품질이 조금 떨어질 수 있음]
+    upstage:
+      label: Upstage Solar Embedding (한국어)
+      provider: openai_compat
+      base_url: ${UPSTAGE_BASE_URL:-https://api.upstage.ai/v1}
+      model: embedding-passage
+      query_model: embedding-query
+      api_key_env: UPSTAGE_API_KEY
+      dim: 4096
+      external: true
+      info:
+        summary: 한국 기업의 한국어 특화 상용 API
+        korean: true
+        quality: 4
+        speed: 4
+        license: Upstage 이용약관
+        url: https://console.upstage.ai/docs/capabilities/embeddings
+        pros: [한국어 특화 상용 API, PC 메모리 거의 안 씀]
+        cons: [API 키·인터넷·사용료 필요, 4096차원이라 DB 용량이 큼]
     none:
       label: 임베딩 미사용(키워드 검색만)
       provider: none
+      info:
+        summary: AI 모델 없이 키워드 검색만
+        quality: 1
+        speed: 5
+        pros: [모델 없이 가장 가벼움]
+        cons: [뜻으로 찾는 의미 검색을 쓰지 못함]
 
 # ── 검색 ──────────────────────────────────────────────────────
 search:

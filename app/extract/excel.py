@@ -58,7 +58,7 @@ def _sheet_to_segments(name: str, rows: list[list[str]], row_offset: int = 1) ->
             continue
         first, last = filled_idx[0], filled_idx[-1]
         rng = f"{_col_letter(first)}{excel_row}:{_col_letter(last)}{excel_row}" if first != last else f"{_col_letter(first)}{excel_row}"
-        loc = {"sheet": name, "row": excel_row, "range": rng}
+        loc = {"sheet": name, "row": excel_row, "range": rng, "cells": row[:last + 1]}
         label = f"{name}!{rng}"
         if (header is None or prev_blank) and _looks_header(row) and len(filled_idx) >= 2:
             header = row
@@ -67,7 +67,8 @@ def _sheet_to_segments(name: str, rows: list[list[str]], row_offset: int = 1) ->
             continue
         if len(filled_idx) == 1 and header is None:
             # 제목 행 (예: "2026년 교육 일정표")
-            segments.append(Segment(text=row[first], kind="heading", loc=loc, label=label))
+            segments.append(Segment(text=row[first], kind="heading", loc={k: v for k, v in loc.items() if k != "cells"},
+                                    label=label))
         elif header:
             parts = []
             for j in filled_idx:

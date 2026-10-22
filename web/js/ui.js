@@ -98,8 +98,23 @@ export function progressBar(p, ok = false) {
 export function highlightTerms(escapedText, query) {
   const terms = [...new Set((query || "").split(/\s+/).map((t) => t.replace(/[^\p{L}\p{N}]/gu, "")).filter((t) => t.length >= 2))];
   if (!terms.length) return escapedText;
-  const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
-  return escapedText.split(/(<[^>]+>)/).map((part) => (part.startsWith("<") ? part : part.replace(re, '<mark class="hit">$1</mark>'))).join("");
+  terms.sort((a, b) => b.length - a.length); // 긴 낱말부터 맞춘다
+  return escapedText.split(/(<[^>]+>)/).map((part) => (part.startsWith("<") ? part : markTerms(part, terms))).join("");
+}
+
+// 정규식을 만들지 않고 앞에서부터 낱말을 찾아 감싼다(&amp; 같은 문자 참조 안은 건너뛴다).
+function markTerms(text, terms) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === "&") {
+      const end = text.indexOf(";", i);
+      if (end > i && end - i <= 8) { out += text.slice(i, end + 1); i = end + 1; continue; }
+    }
+    const t = terms.find((x) => text.startsWith(x, i));
+    if (t) { out += `<mark class="hit">${t}</mark>`; i += t.length; } else { out += text[i]; i += 1; }
+  }
+  return out;
 }
 
 export function debounce(fn, ms = 250) {

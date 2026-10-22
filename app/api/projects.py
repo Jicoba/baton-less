@@ -1,12 +1,17 @@
-"""프로젝트 · 자료 투입(폴더 업로드) · 문서 · 원문 보기 API."""
+"""프로젝트 · 자료 투입(폴더 업로드) · 문서 · 원문 보기 · 마크다운 내보내기 · 문서 비교 API."""
 from __future__ import annotations
 
+import datetime as dt
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..diff import compare, segment_blocks, similar_names
+from ..export import markdown_file, project_markdown_zip
 from ..ingest import Registered, expand_zip, process_project, register_file
 from ..jobs import JobBusy, active_job, job_out, start_job
 from ..models import Chunk, Document, DocumentFile, Job, PIIFinding, Project, Segment
@@ -171,12 +176,69 @@ def get_document(did: int, deid: bool = False, db: Session = Depends(get_db)):
 
 
 @router.get("/documents/{did}/original")
-def download_original(did: int, db: Session = Depends(get_db)):
+def download_original(did: int, inline: bool = False, db: Session = Depends(get_db)):
+    """원본 내려받기. inline=true 이면 PDF 를 브라우저에서 바로 연다(주소 끝 #page=3 으로 그 쪽으로 이동)."""
     doc = get_document_or_404(db, did)
     row = db.get(DocumentFile, did)
     if row is None:
         raise HTTPException(404, "보관된 원본이 없습니다(처리 제외 파일).")
+    if inline and doc.ext == "pdf":
+        return Response(row.data, media_type="application/pdf",
+                        headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff"})
     return download(row.data, doc.filename)
+
+
+def _done_document(db: Session, did: int) -> Document:
+    doc = get_document_or_404(db, did)
+    if doc.status != "done":
+        raise HTTPException(400, "처리가 끝난 문서만 쓸 수 있습니다.")
+    return doc
+
+
+@router.get("/documents/{did}/markdown")
+def document_markdown(did: int, deid: bool = False, download_file: bool = False, db: Session = Depends(get_db)):
+    """표·제목을 살린 마크다운(deid=true 면 개인정보 비식별). download_file=true 면 파일로 내려받는다."""
+    doc = _done_document(db, did)
+    ctx = Context(db, db.get(Project, doc.project_id)) if deid else None
+    name, text = markdown_file(db, doc, ctx)
+    if download_file:
+        return download(text.encode("utf-8"), name.rsplit("/", 1)[-1], "text/markdown; charset=utf-8")
+    return {"filename": name, "markdown": text}
+
+
+@router.get("/projects/{pid}/markdown")
+def project_markdown(pid: int, deid: bool = True, db: Session = Depends(get_db)):
+    """프로젝트 전체 마크다운 ZIP(폴더 구조 유지, 목차 포함). 기본은 비식별."""
+    project = get_project_or_404(db, pid)
+    data = project_markdown_zip(db, project, deid)
+    suffix = "비식별" if deid else "원문"
+    return download(data, f"마크다운_{suffix}_{project.name}_{dt.date.today():%Y%m%d}.zip", "application/zip")
+
+
+@router.get("/documents/{a}/compare/{b}")
+def compare_documents(a: int, b: int, deid: bool = False, db: Session = Depends(get_db)):
+    """두 문서 비교(신구대조): 왼쪽 a(이전) ↔ 오른쪽 b(이후). 문단·표 행을 맞대고 글자·칸 단위로 차이를 보인다."""
+    left, right = _done_document(db, a), _done_document(db, b)
+    if left.project_id != right.project_id:
+        raise HTTPException(400, "같은 프로젝트의 문서끼리 비교할 수 있습니다.")
+    ctx = Context(db, db.get(Project, left.project_id)) if deid else None
+    lb, lh = segment_blocks(db, left, ctx)
+    rb, rh = segment_blocks(db, right, ctx)
+    result = compare(lb, rb, lh, rh)
+    path = ctx.path if ctx else (lambda x: x)
+    return result | {"left": document_out(left) | {"rel_path": path(left.rel_path)},
+                     "right": document_out(right) | {"rel_path": path(right.rel_path)}, "deid": deid}
+
+
+@router.get("/documents/{did}/similar")
+def similar_documents(did: int, db: Session = Depends(get_db)):
+    """이름이 비슷한 문서(같은 문서의 다른 판일 가능성) — 비교 후보."""
+    doc = get_document_or_404(db, did)
+    others = db.execute(select(Document.id, Document.rel_path).where(
+        Document.project_id == doc.project_id, Document.id != did, Document.status == "done")).all()
+    scored = similar_names(doc.rel_path, [(o.id, o.rel_path) for o in others])
+    by_id = {o.id: o.rel_path for o in others}
+    return [{"id": i, "rel_path": by_id[i], "score": sc} for i, sc in scored]
 
 
 @router.delete("/documents/{did}")

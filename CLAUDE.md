@@ -60,9 +60,12 @@
 
 ## 6. 구현 방식
 
-- **단계별로 만든다.** 단계표 원본은 `docs/roadmap.yaml`(관리자 화면 `/#/admin` 이 읽음).
+- **단계별로 만든다.** 단계표 원본은 `docs/roadmap.yaml`(관리자 화면 `/#/admin` 이 읽음, 상태: todo·ready(구현 준비)·doing·done).
   기능을 끝내면 `status: done`·`done:` 날짜를 고치고, 가능하면 `app/roadmap.py` 의 `CHECKS` 에 자가 점검을 추가해 `check:` 로 연결한다.
-- 현재 완료: S0 기반 · S1 투입·추출·벡터화 · S2 검색 · S3 개인정보. 다음: S4 초안·출처 → S5 검토·승인 → S6 LLM 계층 → S7 선택 기능 → S8 배포·제출.
+- **기술 스택·참고 자료·참고 사례 기능 적용 현황은 DB(`catalog_items`)로 관리한다.** 기본 목록은 `app/catalog.py` 한 곳에 두고
+  앱 시작 때 DB 에 맞춘다(화면에서 고친 항목은 유지). 참고 사례에서 가져온 기능을 진행하면 여기 상태도 함께 고친다. 관리용 파일을 따로 늘리지 않는다.
+- 현재 완료: S0 기반 · S1 투입·추출·벡터화 · S2 검색 · S3 개인정보 + 참고 사례 기능(임베딩 모델 고르기, 마크다운, 문서 비교, 검색 연산자,
+  PDF 가림·HWPX 비식별본, 오프라인 모드). 다음: S4 초안·출처 → S5 검토·승인 → S6 LLM 계층 → S7 선택 기능 → S8 배포·제출.
 - 4~7단계의 초기 구현은 시제품 커밋 `06f8e18`(로컬 태그 `prototype-v0`)에 있다(`git show 06f8e18:backend/app/handover/generate.py` 등).
   그대로 붙이지 말고 현재 구조에 맞게 다시 검토해 옮긴다. 태그는 예전 의존성 때문에 GitLab 보안 검사에 걸려 원격에 올리지 않는다.
 - 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `ingest.py`, `embed.py`, `search.py`, `pii/`), API 는 `app/api/`, 화면은 `web/`(빌드 없음).
@@ -71,7 +74,9 @@
 
 - Python 3.12 + **uv**(`pyproject.toml`, `uv.lock`), FastAPI, SQLAlchemy 2, psycopg 3, PostgreSQL 16 + pgvector.
 - DB: `DATABASE_URL` 이 비면 **내장 PostgreSQL(pgserver, data/pg)**, 있으면 외부 DB, Docker 는 `pgvector/pgvector:pg16`.
-- 임베딩: onnxruntime + tokenizers 로 CPU 계산(기본 `e5-small`), 모델 파일은 `data/models/`. PyTorch 쓰지 않음.
+- 임베딩: onnxruntime + tokenizers 로 CPU 계산(기본 `e5-small`), 모델 파일은 `data/models/`(커밋 `revision` 고정). PyTorch 쓰지 않음.
+  관리자 [임베딩 모델]에서 PC 메모리(8·16·32GB)에 맞춰 고르고, 선택·실측은 DB `app_settings`. 후보를 더하면
+  `scripts/bench_embeddings.py` 로 재서 `config.yaml` 의 `info`(ram_mb·bench)를 채운다. `OFFLINE=true` 는 외부 통신 차단.
 - 화면: 빌드 없는 ES 모듈(`web/js`), 외부 CDN·글꼴 없음(폐쇄망 고려). UI 문구는 한국어.
 
 ```bash
@@ -79,6 +84,7 @@ uv run baton                                  # 실행 → http://127.0.0.1:8000
 uv run pytest                                 # 테스트(내장 DB 로 전체 흐름 포함)
 uv run python scripts/build_demo_snapshot.py  # 모의데이터·추출·청크 규칙을 바꾸면 다시 만든다
 uv run python scripts/make_mock_data.py       # 모의데이터 생성(HWP 는 한컴오피스 있는 Windows 에서만 변환)
+uv run python scripts/bench_embeddings.py     # 임베딩 모델 메모리·속도·검색 적중률 측정
 docker compose up -d --build                  # 컨테이너 실행
 ```
 

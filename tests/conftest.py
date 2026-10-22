@@ -1,10 +1,63 @@
-"""테스트 환경: 임시 data 폴더(내장 DB)·임베딩 끔·데모 끔. 설정을 읽기 전에 환경변수를 정한다."""
+"""테스트 환경: 임시 data 폴더(내장 DB)·임베딩 끔·데모 끔. 설정을 읽기 전에 환경변수를 정한다.
+
+client·project 픽스처는 여러 시험 파일이 함께 쓴다(모의데이터를 한 번만 올려 처리).
+"""
 import os
 import tempfile
+import time
+from pathlib import Path
+
+import pytest
 
 _TMP = tempfile.mkdtemp(prefix="baton_test_")
 os.environ["DATA_DIR"] = _TMP
 os.environ["EMBED_ACTIVE"] = os.environ.get("TEST_EMBED_ACTIVE", "none")
 os.environ["LOAD_DEMO"] = "false"
 os.environ["APP_ACCESS_CODE"] = ""
+os.environ["OFFLINE"] = "false"
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")
+
+MOCK = Path(__file__).resolve().parents[1] / "demo" / "mock_data"
+
+
+@pytest.fixture(scope="session")
+def client():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+def wait_job(client, job_id, timeout=180):
+    end = time.time() + timeout
+    while time.time() < end:
+        job = client.get(f"/api/jobs/{job_id}").json()
+        if job["status"] in ("done", "failed"):
+            return job
+        time.sleep(0.3)
+    raise AssertionError("작업이 끝나지 않았습니다")
+
+
+@pytest.fixture(scope="session")
+def project(client):
+    """모의데이터 폴더 전체를 올려 처리한 프로젝트 id."""
+    pid = client.post("/api/projects", json={"name": "시험 프로젝트"}).json()["id"]
+    files = [p for p in sorted(MOCK.rglob("*")) if p.is_file()]
+    multipart = [("files", (p.name, p.read_bytes())) for p in files]
+    paths = [("paths", (None, p.relative_to(MOCK).as_posix())) for p in files]
+    r = client.post(f"/api/projects/{pid}/files", files=multipart + paths)
+    assert r.status_code == 200, r.text
+    summary = r.json()
+    assert summary["added"] == len(files) and summary["skipped"] == 3  # PNG·임시파일·outputs 폴더
+    job = client.post(f"/api/projects/{pid}/process").json()["job"]
+    final = wait_job(client, job["id"])
+    assert final["status"] == "done", final
+    return pid
+
+
+@pytest.fixture(scope="session")
+def docs(client, project):
+    """파일 이름 → 문서 정보."""
+    return {d["filename"]: d for d in client.get(f"/api/projects/{project}/documents").json()}

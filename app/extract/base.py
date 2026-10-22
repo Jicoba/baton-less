@@ -99,6 +99,7 @@ def table_to_segments(
 
     - 머리행이 있으면 각 행을 "머리: 값 | 머리: 값" 형태로 만든다(검색·LLM 이해에 유리).
     - 2열 표에서 왼쪽 열이 짧은 항목명이면 "항목: 값" 형태로 만든다.
+    - 위치(loc)의 cells 에 칸 값을 그대로 남겨, 마크다운·HWPX 로 바꾸거나 칸 단위로 비교할 때 표를 다시 짠다.
     """
     rows = [[clean_text(c or "").replace("\n", " ") for c in row] for row in grid]
     rows = [r for r in rows if any(c for c in r)]
@@ -113,7 +114,8 @@ def table_to_segments(
     # 첫 행이 표 전체에 걸친 제목 셀(병합)이면 표 제목으로 쓰고 다음 행부터 본다.
     if ncols >= 2 and len(rows) >= 3 and sum(1 for c in rows[0] if c) == 1 and rows[0][0]:
         caption = rows[0][0]
-        segments.append(Segment(text=caption, kind="table_row", loc={**base_loc, "row": 1, "caption": True}, label=f"{label_prefix} 1{row_label}"))
+        segments.append(Segment(text=caption, kind="table_row", loc={**base_loc, "row": 1, "caption": True, "cells": [caption]},
+                                label=f"{label_prefix} 1{row_label}"))
         start = 1
     body = rows[start:]
     kv_mode = ncols == 2 and all(_short(r[0], 20) for r in body) and len(body) >= 2
@@ -126,7 +128,7 @@ def table_to_segments(
             segments.append(Segment(
                 text=" | ".join(c for c in first if c),
                 kind="table_row",
-                loc={**base_loc, "row": start + 1, "header": True},
+                loc={**base_loc, "row": start + 1, "header": True, "cells": first},
                 label=f"{label_prefix} 머리행",
             ))
             start += 1
@@ -151,7 +153,7 @@ def table_to_segments(
         segments.append(Segment(
             text=text,
             kind="table_row",
-            loc={**base_loc, "row": idx + 1},
+            loc={**base_loc, "row": idx + 1, "cells": row},
             label=f"{label_prefix} {idx + 1}{row_label}",
         ))
     return segments

@@ -15,15 +15,15 @@ import yaml
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from . import extract
+from . import catalog, extract
 from .db import db_info
 from .demo import MOCK_DIR, demo_project
 from .embed import get_embedder
 from .ingest import expand_zip
-from .models import Chunk, Document
+from .models import CatalogItem, Chunk, Document
 from .pii import Deidentifier, PIIDetector
 from .search import search
-from .settings import ROOT_DIR
+from .settings import ROOT_DIR, get_settings
 
 ROADMAP = ROOT_DIR / "docs" / "roadmap.yaml"
 
@@ -31,19 +31,24 @@ ROADMAP = ROOT_DIR / "docs" / "roadmap.yaml"
 def load_roadmap() -> dict:
     data = yaml.safe_load(ROADMAP.read_text(encoding="utf-8")) if ROADMAP.exists() else {"stages": []}
     total = done = 0
+    counts = {"done": 0, "doing": 0, "ready": 0, "todo": 0}
     for stage in data.get("stages", []):
         items = stage.get("items", [])
         n_done = sum(1 for i in items if i.get("status") == "done")
         stage["done_count"], stage["total"] = n_done, len(items)
         stage["status"] = "done" if items and n_done == len(items) else (
-            "doing" if n_done or any(i.get("status") == "doing" for i in items) else "todo")
+            "doing" if n_done or any(i.get("status") == "doing" for i in items) else
+            "ready" if any(i.get("status") == "ready" for i in items) else "todo")
         for item in items:
+            item["status"] = item.get("status") if item.get("status") in counts else "todo"
+            counts[item["status"]] += 1
             if item.get("done"):
                 item["done"] = str(item["done"])
         total += len(items)
         done += n_done
     data["updated"] = str(data.get("updated", ""))
-    data["summary"] = {"total": total, "done": done, "percent": round(100 * done / total) if total else 0}
+    data["summary"] = {"total": total, "done": done, "percent": round(100 * done / total) if total else 0,
+                       "counts": counts}
     return data
 
 
@@ -190,6 +195,120 @@ def check_pii_deid(db: Session) -> CheckResult:
     return CheckResult("ok", out)
 
 
+def check_catalog(db: Session) -> CheckResult:
+    rows = db.scalars(select(CatalogItem)).all()
+    kinds = {k: sum(1 for r in rows if r.kind == k) for k in ("stack", "ref", "feature")}
+    ids = {r.id for r in rows}
+    missing = [i["id"] for i in catalog.SEED if i["id"] not in ids]
+    roadmap_refs = {ref for st in load_roadmap()["stages"] for it in st["items"] for ref in it.get("refs", [])}
+    dangling = sorted(roadmap_refs - ids)
+    orphans = [r.id for r in rows if r.kind == "feature" and r.parent not in ids]
+    if missing or dangling or orphans:
+        return CheckResult("fail", f"기본 항목 누락 {missing[:3]} · 단계표의 없는 참고 자료 {dangling[:3]} · 부모 없는 기능 {orphans[:3]}")
+    done = sum(1 for r in rows if r.kind == "feature" and r.status == "done")
+    return CheckResult("ok", f"기술 스택 {kinds['stack']} · 참고 자료 {kinds['ref']} · 사례 기능 {kinds['feature']}(완료 {done})")
+
+
+def check_embed_catalog(db: Session) -> CheckResult:
+    from .embed_catalog import catalog as embed_catalog
+
+    cat = embed_catalog()
+    mem = cat["memory"]
+    local = [p for p in cat["profiles"] if p["kind"] == "local"]
+    unpinned = [k for k, p in get_settings().embedding.profiles.items() if p.provider == "onnx" and not p.revision]
+    if not mem["total_gb"] or not local or unpinned:
+        return CheckResult("fail", f"메모리 {mem['total_gb']}GB · 로컬 모델 {len(local)}개 · 커밋 고정 안 된 모델 {unpinned}")
+    fits = ", ".join(f"{p['key']} {cat['fit_labels'][p['fit']]}" for p in local)
+    return CheckResult("ok", f"이 PC {mem['total_gb']}GB({mem['pc_class']}GB급, 남은 {mem['available_gb']}GB) · "
+                             f"추천 {cat['recommended'] or '없음'} · {fits}")
+
+
+def _demo_doc(db: Session, name_part: str, ext: str = "") -> Document | None:
+    p = demo_project(db)
+    if p is None:
+        return None
+    stmt = select(Document).where(Document.project_id == p.id, Document.status == "done",
+                                  Document.rel_path.contains(name_part, autoescape=True))
+    if ext:
+        stmt = stmt.where(Document.ext == ext)
+    return db.scalar(stmt.order_by(Document.rel_path))
+
+
+def check_markdown(db: Session) -> CheckResult:
+    from .export import markdown_file
+
+    doc = _demo_doc(db, "추진계획", "hwpx")
+    if doc is None:
+        return CheckResult("skip", "데모 추진계획 문서가 없습니다.")
+    name, text = markdown_file(db, doc)
+    tables = text.count("\n|---")
+    ok = tables >= 2 and "| 사업 기간 |" in text.replace("  ", " ")
+    return CheckResult("ok" if ok else "fail", f"{name}: {len(text):,}자 · 표 {tables}개")
+
+
+def check_search_ops(db: Session) -> CheckResult:
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    res = search(db, p.id, '대관 "10. 31." 형식:hwpx -초안', get_embedder(), mode="keyword", limit=10)
+    bad = [h.filename for h in res.hits if h.ext != "hwpx" or "10. 31." not in h.text or "초안" in h.text]
+    if not res.hits or bad:
+        return CheckResult("fail", f"결과 {len(res.hits)}개 · 조건에 맞지 않는 결과 {bad[:3]}")
+    return CheckResult("ok", f"'대관 \"10. 31.\" 형식:hwpx -초안' → {len(res.hits)}개, 모두 HWPX·구문 포함 ({res.hits[0].filename})")
+
+
+def check_compare(db: Session) -> CheckResult:
+    from .diff import compare, segment_blocks
+
+    final, draft = _demo_doc(db, "추진계획.hwpx"), _demo_doc(db, "추진계획(초안)")
+    if final is None or draft is None:
+        return CheckResult("skip", "데모에 추진계획 초안·최종본이 없습니다.")
+    lb, lh = segment_blocks(db, draft)
+    rb, rh = segment_blocks(db, final)
+    res = compare(lb, rb, lh, rh)
+    cells = [c for r in res["rows"] for c in r.get("cells", [])]
+    c = res["counts"]
+    ok = c["change"] >= 3 and c["insert"] >= 1 and cells
+    return CheckResult("ok" if ok else "fail", f"초안 → 최종: 바뀜 {c['change']} · 더함 {c['insert']} · 빠짐 {c['delete']} · "
+                                               f"바뀐 칸 {len(cells)} (예: {cells[0]['column'] if cells else '-'})")
+
+
+def check_pii_pdf(db: Session) -> CheckResult:
+    import io as _io
+
+    import pdfplumber
+
+    from .pii.pdf import redact_pdf
+
+    path = _mock_file("pdf")
+    if path is None:
+        return CheckResult("skip", "모의데이터에 PDF 가 없습니다.")
+    data = path.read_bytes()
+    with pdfplumber.open(_io.BytesIO(data)) as pdf:
+        text = pdf.pages[0].extract_text() or ""
+    values = {v for v in ("김도윤", "031-8000-2287") if v in text}
+    if not values:
+        return CheckResult("skip", f"{path.name} 에 시험할 값이 없습니다.")
+    out, info = redact_pdf(data, {1: values})
+    with pdfplumber.open(_io.BytesIO(out)) as pdf:
+        left = "".join(pg.extract_text() or "" for pg in pdf.pages)
+    ok = info["boxes"] >= len(values) and not info["missing"] and not left.strip()
+    return CheckResult("ok" if ok else "fail", f"{path.name}: 가린 자리 {info['boxes']}곳 · 남은 글자 층 {len(left.strip())}자 · "
+                                               f"{len(out) / 1024:.0f}KB")
+
+
+def check_hwpx_export(db: Session) -> CheckResult:
+    from .export import Block, to_hwpx
+
+    blocks = [Block("heading", "□ 시험"), Block("paragraph", "담당: [인물1] 주무관"),
+              Block("table", rows=[["항목", "내용"], ["기간", "2026. 11. 16. ~ 11. 27."]], header=True)]
+    data = to_hwpx(blocks, "HWPX 내보내기 시험")
+    ex = extract.extract(data, "시험.hwpx")
+    rows = [s for s in ex.result.segments if s.kind == "table_row"]
+    ok = not ex.error and len(rows) == 2 and rows[1].loc.get("cells") == ["기간", "2026. 11. 16. ~ 11. 27."]
+    return CheckResult("ok" if ok else "fail", f"만든 HWPX {len(data):,}바이트 → 다시 읽은 단위 {len(ex.result.segments)}개, 표 행 {len(rows)}개")
+
+
 CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "db": ("DB · pgvector", check_db),
     "demo": ("데모 프로젝트", check_demo),
@@ -203,6 +322,13 @@ CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "search_vector": ("벡터(의미) 검색", _search_check("vector", "강의실을 빌리는 일정은 언제까지 확정해야 하나", "대관")),
     "pii_detect": ("개인정보 탐지", check_pii_detect),
     "pii_deid": ("비식별화", check_pii_deid),
+    "pii_pdf": ("PDF 가림 비식별본", check_pii_pdf),
+    "hwpx_export": ("HWPX 만들기", check_hwpx_export),
+    "markdown": ("구조 보존 마크다운", check_markdown),
+    "search_ops": ("검색 연산자", check_search_ops),
+    "compare": ("문서 비교(신구대조)", check_compare),
+    "embed_catalog": ("임베딩 모델 추천", check_embed_catalog),
+    "catalog": ("기술 스택·참고 자료 목록", check_catalog),
 }
 
 

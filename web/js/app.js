@@ -2,6 +2,7 @@
 import { api } from "./api.js";
 import { $, html, mount, toast } from "./ui.js";
 import * as adminPage from "./pages/admin.js";
+import * as comparePage from "./pages/compare.js";
 import * as documentsPage from "./pages/documents.js";
 import * as piiPage from "./pages/pii.js";
 import * as projectsPage from "./pages/projects.js";
@@ -15,6 +16,7 @@ const ROUTES = [
   [/^\/p\/(\d+)\/doc\/(\d+)$/, viewerPage, "documents"],
   [/^\/p\/(\d+)\/search$/, searchPage, "search"],
   [/^\/p\/(\d+)\/pii$/, piiPage, "pii"],
+  [/^\/p\/(\d+)\/compare\/(\d+)\/(\d+)$/, comparePage, "documents"],
   [/^\/admin$/, adminPage, "admin"],
 ];
 
@@ -65,7 +67,7 @@ function renderNav(path) {
       </div>` : ""}
     <div class="nav-group">
       <div class="nav-title">운영</div>
-      ${link("/admin", "관리자 · 구현 단계", "admin")}
+      ${link("/admin", "관리자", "admin")}
     </div>
     <div class="nav-group tiny faint" style="padding:0 10px">
       AI 기능(인수인계서 초안·질의응답)은 다음 단계에서 추가됩니다.
@@ -82,7 +84,7 @@ async function renderStatus() {
     const text = st.state === "downloading" ? `모델 내려받는 중 ${Math.round((st.progress || 0) * 100)}%`
       : { ready: "준비됨", missing: "모델 없음", error: "오류", off: "꺼짐" }[st.state] || st.state;
     mount($("#topbar-status"), html`
-      <span class="badge ${cls}" title="${st.message}">임베딩 ${s.embedding.active} · ${text}</span>
+      <a class="badge ${cls}" href="#/admin?tab=models" title="${st.message} — 눌러서 모델 고르기">임베딩 ${s.embedding.active} · ${text}</a>
       <span class="badge muted" title="DB">${s.database.mode === "embedded" ? "내장 DB" : "외부 DB"}</span>`);
     if (st.state === "downloading" || s.job) statusTimer = setTimeout(renderStatus, 2500);
   } catch {
@@ -149,6 +151,7 @@ async function gate() {
 async function start() {
   $("#menu-btn").onclick = () => $("#sidebar").classList.toggle("open");
   window.addEventListener("baton:auth-required", () => gate());
+  window.addEventListener("baton:status", () => renderStatus());
   if (!(await gate())) return;
   window.addEventListener("hashchange", route);
   renderStatus();

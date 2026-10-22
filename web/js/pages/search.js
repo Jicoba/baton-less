@@ -1,9 +1,11 @@
-// ② 검색: 하이브리드(의미+키워드) · 의미(벡터) · 키워드, 형식·폴더 필터, 개인정보 가리기
+// ② 검색: 하이브리드(의미+키워드) · 의미(벡터) · 키워드, 형식·폴더 필터, 검색 연산자, 개인정보 가리기
 import { api } from "../api.js";
 import { $, $$, esc, fmtBadge, html, mount, raw, splitPath, toast, highlightTerms } from "../ui.js";
 
 const MODES = [["hybrid", "하이브리드"], ["vector", "의미(벡터)"], ["keyword", "키워드"]];
-const EXAMPLES = ["강의실을 빌리는 일정은 언제까지 확정해야 하나", "강사료 단가", "교육생 모집 기간", "성과보고 제출 기한", "학습관리시스템 계정 오류"];
+const EXAMPLES = ["강의실을 빌리는 일정은 언제까지 확정해야 하나", "강사료 단가", "교육생 모집 기간", "성과보고 제출 기한", "학습관리시스템 계정 오류",
+  '대관 "10. 31." 형식:한글'];
+const OP_LABEL = { phrases: "구문", excludes: "빼기", exts: "형식", paths: "폴더" };
 
 export async function render(main, { project, query }) {
   const pid = project.id;
@@ -39,6 +41,9 @@ export async function render(main, { project, query }) {
       </div>
       <div class="row small" style="margin-top:12px"><span class="muted">예시:</span>
         ${EXAMPLES.map((e) => html`<button type="button" class="chip" data-example="${e}">${e}</button>`)}</div>
+      <details class="small muted" style="margin-top:10px"><summary>검색 연산자</summary>
+        <div style="margin-top:6px"><code>"10. 31."</code> 그대로 들어간 곳만 · <code>-메일</code> 그 낱말이 있는 곳 빼기 ·
+          <code>형식:pdf</code> (한글·엑셀·워드·메일·텍스트, 쉼표로 여러 개) · <code>폴더:회의</code> 경로에 그 글이 든 문서만</div></details>
     </div>
     <div id="results"></div>`);
 
@@ -69,11 +74,12 @@ export async function render(main, { project, query }) {
         ${res.notice ? html`<div class="notice warn" style="margin-bottom:12px">${res.notice}</div>` : ""}
         <div class="row small muted" style="margin-bottom:8px">
           <span>${res.mode_label} · 결과 ${res.hits.length}개 · ${ms}ms</span>
+          ${Object.entries(res.operators || {}).map(([k, v]) => html`<span class="badge outline">${OP_LABEL[k]}: ${v.join(", ")}</span>`)}
           ${res.embed_model ? html`<span>· 임베딩 ${res.embed_model}</span>` : ""}
           ${res.masked ? html`<span class="badge info">개인정보 가림</span>` : ""}
         </div>
         <div class="card" style="padding:0">
-          ${res.hits.length ? res.hits.map((h, i) => hitView(h, i, res.query)) : html`<div class="empty">맞는 내용이 없습니다. 다른 낱말이나 '의미(벡터)' 방식으로 찾아보세요.</div>`}
+          ${res.hits.length ? res.hits.map((h, i) => hitView(h, i, (res.terms || []).join(" ") || res.query)) : html`<div class="empty">맞는 내용이 없습니다. 다른 낱말이나 '의미(벡터)' 방식으로 찾아보세요.</div>`}
         </div>`);
     } catch (err) {
       mount(box, html`<div class="notice fail">${err.message}</div>`);
@@ -85,6 +91,7 @@ export async function render(main, { project, query }) {
     const snippet = highlightTerms(esc(h.text.length > 600 ? h.text.slice(0, 600) + "…" : h.text), q)
       .replace(/\[[^\[\]<>]{1,12}\]/g, (m) => `<span class="deid-token">${m}</span>`);
     const href = `#/p/${pid}/doc/${h.document_id}?seg=${h.seg_start}&q=${encodeURIComponent(q)}${state.mask ? "&deid=1" : ""}`;
+    const page = h.ext === "pdf" && /^(\d+)쪽/.exec(h.label || "");
     return html`
       <div class="result">
         <div class="result-head">
@@ -97,7 +104,8 @@ export async function render(main, { project, query }) {
         </div>
         ${h.heading ? html`<div class="small muted" style="margin-top:4px">§ ${h.heading}</div>` : ""}
         <div class="snippet">${raw(snippet)}</div>
-        <div class="meta"><span>${dir}</span><span>·</span><a href="${href}">원문에서 보기 →</a></div>
+        <div class="meta"><span>${dir}</span><span>·</span><a href="${href}">원문에서 보기 →</a>
+          ${page ? html`<span>·</span><a href="/api/documents/${h.document_id}/original?inline=true#page=${page[1]}" target="_blank" rel="noopener">원본 PDF ${page[1]}쪽 ↗</a>` : ""}</div>
       </div>`;
   }
 

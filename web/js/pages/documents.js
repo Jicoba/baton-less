@@ -20,6 +20,7 @@ export async function render(main, { project, refreshNav }) {
         <p class="sub">업무 폴더를 통째로 올리면 하위 파일(HWP·HWPX·PDF·엑셀·워드·텍스트·메일)을 추출하고, 개인정보를 찾고, 검색용 벡터를 만듭니다.</p>
       </div>
       <div class="actions">
+        <a class="btn" href="/api/projects/${pid}/markdown?deid=true" title="표·제목을 살린 마크다운(개인정보 가림) — 다른 AI 도구에 넣거나 후임자가 읽기 좋게">마크다운 ZIP(비식별)</a>
         <button class="btn" id="reprocess" title="모든 문서를 처음부터 다시 추출합니다">전체 다시 처리</button>
         <button class="btn danger" id="delete-project">프로젝트 삭제</button>
       </div>
