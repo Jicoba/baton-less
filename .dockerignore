@@ -4,6 +4,7 @@ gitignore file
 .env
 .venv
 data
+test_data
 tests
 scripts
 **/__pycache__

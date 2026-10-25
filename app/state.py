@@ -21,6 +21,10 @@ def disable() -> None:
     _enabled["on"] = False
 
 
+def enabled() -> bool:
+    return _enabled["on"]
+
+
 def get_value(key: str, default: Any = None) -> Any:
     from .db import SessionLocal
 

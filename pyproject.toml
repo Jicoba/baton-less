@@ -35,6 +35,8 @@ dependencies = [
     "onnxruntime>=1.19",
     "tokenizers>=0.20",
     "psutil>=6.0",        # PC 메모리 확인(임베딩 모델 추천)·모델 메모리 실측
+    # LLM: Claude(공식 SDK). ChatGPT·OpenAI 호환 서버는 httpx, 이 PC 의 공통기반 모델은 위 onnxruntime·tokenizers 로 돈다.
+    "anthropic>=2.1",
 ]
 
 [project.scripts]

@@ -1,5 +1,5 @@
 """관리자 API: 구현 단계 · 자가 점검 · 시스템 상태 · 벡터 다시 만들기 · 데모 다시 불러오기
-· 기술 스택·참고 자료·사례 적용 현황(DB) · 임베딩 모델 고르기(PC 메모리 맞춤)."""
+· 기술 스택·참고 자료·사례 적용 현황(DB) · 임베딩 모델 고르기(PC 메모리 맞춤). LLM 모델은 app/api/llm.py."""
 from __future__ import annotations
 
 import platform
@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import __version__, catalog
+from .. import __version__, catalog, llm
 from ..db import db_info, get_db
 from ..demo import demo_project, load_demo
 from ..embed import EmbeddingError, OnnxEmbedder, active_key, get_embedder, set_active
@@ -62,6 +62,8 @@ def system(db: Session = Depends(get_db)):
             "model_id": model_id, "dim": emb.profile.dim, "status": emb.status(),
         },
         "offline": s.app.offline,
+        "llm": {"active": llm.active_key(), "label": s.llm.profiles[llm.active_key()].label or llm.active_key(),
+                "status": llm.get_llm().status()},
         "counts": {
             "projects": db.scalar(select(func.count(Project.id))) or 0,
             "documents": db.scalar(select(func.count(Document.id))) or 0,

@@ -1,80 +1,99 @@
 # Baton-less — 업무 인수인계 도우미
 
 2026 공공 AI 대전환 챌린지 세션2 지정과제 ① **업무바통(인수인계)** 출품작입니다.
-전임자의 업무 폴더(한글·PDF·엑셀 등)를 통째로 올리면 구조를 살려 추출하고, 의미 검색과 개인정보 비식별화를 제공합니다.
-그 위에 출처가 붙은 인수인계서 초안·검토·승인·AI 기능을 단계별로 올립니다([구현 단계](docs/roadmap.yaml)).
+전임자의 업무 폴더(한글·PDF·엑셀·메일 등)를 통째로 올리면 **모든 항목에 출처가 붙은 인수인계서 초안**을 만들고,
+전임자가 검토·수정·승인해 후임자에게 게시합니다. 후임자는 업무 달력·질의응답·맞춤형 업무매뉴얼로 이어받습니다.
+AI 는 화면에서 고릅니다 — AI 없이(규칙) · **이 PC 의 공통기반 모델**(Gemma·EXAONE, 설치 없이 실행, GPU 가속) · **상용 API**(Claude·ChatGPT).
 
-| 지금 되는 것 (1~3단계 + 참고 사례 기능) | 다음 단계 |
+| 공모 과제 | 구현 |
 |---|---|
-| ① 폴더째 올리기(폴더 선택·끌어놓기·ZIP) → HWP·HWPX·PDF·엑셀·워드·텍스트·메일 추출 → CPU 임베딩으로 벡터화<br>· **임베딩 모델 고르기**: PC 메모리(8·16·32GB)에 맞춰 추천, 한국어 특화 모델(KURE·KoSimCSE·e5-small-ko), 이 PC 실측·검색 품질 시험<br>· 문서를 표·제목을 살린 **마크다운**으로(비식별 선택), 판이 다른 문서 **비교(신구대조)** — 문단·표 칸 단위<br>② 벡터(의미)·키워드·하이브리드 검색, **검색 연산자**(`"구문"` · `-빼기` · `형식:` · `폴더:`), 결과마다 파일·쪽·셀 위치·원문·PDF 원본 쪽<br>③ 개인정보 14종 탐지 → 검토 → 부분 가림·가명·삭제 → 비식별본(엑셀·CSV 형식 유지, **PDF 는 검게 칠한 그림 PDF**, **한글·워드는 HWPX**)<br>· 관리자: 구현 단계·자가 점검, **참고 사례 기능 적용 현황·기술 스택·참고 자료(DB, 화면에서 수정)**, 임베딩 모델 | 인수인계서 초안·문장별 출처(4) · 검토·버전·승인(5) · LLM 교체 계층 — 상용 API + 공통기반 모델(6) · 달력·연락망·질의응답·매뉴얼(7) |
+| 기본 ① 형식이 섞인 자료를 폴더째 | 폴더 선택·끌어놓기·ZIP → HWP·HWPX·PDF·엑셀·워드·ODT(공문 본문)·PPTX·텍스트·메일(첨부) 구조 추출 → 벡터화 |
+| 기본 ② 자료에 근거한 초안 + 내용별 출처 | '사무 인계·인수서' 표준 서식 12개 섹션. 항목마다 출처(파일·쪽·표 행·셀·인용문) → 원문 위치로 이동. AI 가 쓴 숫자·날짜·금액·이름을 근거와 대조('검증 필요'), 근거 번호가 틀리면 바로잡음 |
+| 기본 ③ 전임자 검토·수정 | 항목 고치기·추가·삭제·출처 붙이기·확인 → 저장할 때마다 판(버전) → 판 비교·복원 → 승인 → 후임자에게 게시 → 한글(HWPX)·마크다운 내려받기 |
+| 팀 추가: 민감정보 탐지·비식별화 | 14종 탐지 → 검토 → 부분 가림·가명·삭제 → 비식별본(엑셀·CSV 형식 유지, PDF 검게 칠함, 한글·워드 HWPX). 외부 AI 로는 가명처리한 글만 |
+| 팀 추가: HWP·PDF·엑셀 추출기 | 직접 구현한 HWP 5.0 추출기 등 — 문단·표(병합 셀)·시트 셀 위치 보존, 마크다운·문서 비교(신구대조) |
+| 선택: 연간 업무 달력 · R&R·연락망·현안 · 공식/메모 구분과 누락·충돌·불확실 · 후임자 질의응답 · 맞춤형 매뉴얼 | ⑤ 업무 달력 · 초안의 현안/R&R/연락망 섹션 · 문서 성격 분류(공식문서·개인메모·참고자료·메일)와 표시 · ⑥ 질의응답(답의 [E1] → 근거) · ⑦ 업무매뉴얼(신규·경력별) |
+| 모델 비종속 | `app.llm.generate()` 한 곳을 거쳐 Claude·ChatGPT·Gemma·EXAONE·Ollama 를 화면·`.env` 한 줄로 교체(가명처리·폴백·호출 기록 공통) |
 
 ## 빠른 시작
 
 GPU 가 없는 일반 업무용 PC 에서 동작합니다. 파이썬·PostgreSQL 을 따로 설치하지 않아도 됩니다.
 
-### 방법 1. uv (권장)
+### 방법 1. 더블클릭 (권장)
+
+GitLab 에서 ZIP 으로 받아 풀거나 `git clone https://gitlab.aigov.go.kr/yangjiho3/baton-less.git` 한 뒤,
+
+- Windows: **`run.bat`** 더블클릭 · NVIDIA GPU PC: **`run-gpu.bat`**
+- macOS · Linux: 터미널에서 `sh run.sh`
+
+실행 도구(uv)가 없으면 설치하고(사용자 폴더, 관리자 권한 불필요) 파이썬 3.12·패키지·내장 PostgreSQL 을 준비한 뒤 브라우저로 **http://127.0.0.1:8000** 을 엽니다.
+처음 한 번은 2~4분 걸립니다. 데모 프로젝트(합성 자료)에 인수인계서 초안 두 판(규칙 · 공통기반 모델 AI)이 들어 있어 키 없이도 바로 볼 수 있습니다.
+
+### 방법 2. 명령
 
 ```powershell
-# 1) uv 설치(한 번만) — Windows PowerShell
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-#    macOS·Linux:  curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# 2) 받아서 실행
-git clone https://gitlab.aigov.go.kr/yangjiho3/baton-less.git
-cd baton-less
-uv run baton
+uv run baton            # uv 가 있을 때. 끝내려면 Ctrl + C
 ```
-
-브라우저에서 **http://127.0.0.1:8000** 을 엽니다. 처음 한 번은 1~3분 걸립니다(파이썬 3.12·패키지 설치, 내장 PostgreSQL 준비, 데모 불러오기, 임베딩 모델 118MB 내려받기).
 
 | 명령 | 하는 일 |
 |---|---|
-| `uv run baton` | 실행(끝내려면 `Ctrl + C`) |
+| `uv run baton --open` | 실행하고 준비되면 브라우저 열기 |
 | `uv run baton --host 0.0.0.0` | 같은 망의 다른 PC 에서도 접속 |
-| `uv run baton download-model` | 임베딩 모델 미리 내려받기 |
+| `uv run --with "onnxruntime-gpu[cuda,cudnn]" baton` | NVIDIA GPU 로 이 PC 모델 실행(`run-gpu.bat` 과 같음) |
+| `uv run baton download-llm exaone3.5-2.4b` | 이 PC 에서 돌릴 공통기반 모델 미리 내려받기(`gemma3-1b` 도) |
+| `uv run baton ask "질문" --profile claude` | LLM 연결 시험(설정한 모델에 바로 묻기) |
 | `uv run baton reset` | 내장 DB 를 지우고 처음 상태로 |
 
-### 방법 2. Docker
+### 방법 3. Docker
 
 ```bash
 docker compose up -d --build     # http://localhost:8000
 docker compose down              # 끝내기(자료까지 지우려면 -v)
 ```
 
-PostgreSQL+pgvector 컨테이너와 함께 뜨고, 앱 이미지에 임베딩 모델이 들어 있습니다.
+### 방법 4. 웹 체험판
 
-### 방법 3. 웹 접속
+[운영 URL] — Google Cloud Run + Neon PostgreSQL(무료 한도). 배포·유지 방법과 무료 호스팅 검토는 [docs/03_배포_및_실행환경.md](docs/03_배포_및_실행환경.md).
 
-[운영 URL] — 배포 후 기재(Firebase Hosting + Cloud Run, 8단계).
+## AI 설정과 API 키
+
+왼쪽 메뉴 **AI 설정**에서 고릅니다(초안·질의응답·매뉴얼 화면에서도 그때그때 따로 고를 수 있음).
+
+1. **AI 없이(규칙 기반)** — 모델·키·인터넷 없이 모든 화면이 동작
+2. **이 PC 의 공통기반 모델** — Gemma 3 1B · EXAONE 3.5 2.4B 를 이 PC 에서 직접 실행(처음 쓸 때 Hugging Face 에서 자동 내려받기, 자료가 밖으로 나가지 않음). NVIDIA GPU 면 `run-gpu.bat` 으로 약 7배 빠르게
+3. **상용 AI API** — Claude · ChatGPT. **'API 키' 칸에 붙여 넣고 [저장] → [연결 시험]**. 키는 `.env` 에만 저장되고 화면에는 끝 4자리만 보입니다
 
 ## 화면
 
 | 메뉴 | 내용 |
 |---|---|
-| 프로젝트 | 업무 폴더 하나 = 프로젝트 하나. 첫 실행 때 **데모 · 가온시 디지털교육 업무**(합성 모의데이터)가 들어 있습니다 |
-| ① 자료 투입·문서 | 폴더 업로드, 처리 진행률, 문서별 상태·추출 단위·개인정보 수, 마크다운 ZIP. 원문 보기(위치 라벨·개인정보 강조·비식별 보기·**마크다운**), **다른 판과 비교**(이름이 비슷한 문서 추천), PDF 원본 쪽 열기 |
+| 프로젝트 | 업무 폴더 하나 = 프로젝트 하나. 첫 실행 때 **데모 · 가온시 디지털교육 업무**(합성 모의데이터) |
+| ① 자료 투입·문서 | 폴더 업로드, 처리 진행률, 문서별 상태·**성격(공식문서·개인메모 등, 눌러서 바꿈)**·개인정보 수, 이 PC·서버의 처리 한도. 원문 보기·다른 판과 비교·마크다운 |
 | ② 검색 | 하이브리드 / 의미(벡터) / 키워드, 형식·폴더 필터, 검색 연산자, 개인정보 가리기 |
-| ③ 개인정보 | 유형별 건수, 값별 검토, 직접 지정, 비식별 방식, 미리보기, 비식별본(ZIP·문서별) |
-| 관리자 | **구현 단계**([docs/roadmap.yaml](docs/roadmap.yaml))와 자가 점검 · **사례 적용**(참고 사례 기능별 예정·구현 준비·구현 중·구현 완료·채택 안 함) · **기술 스택**(설치 버전 자동) · **참고 자료** · **임베딩 모델**(이 PC 메모리 맞춤 추천·전환·품질 시험) · 시스템 |
+| ③ 개인정보 | 유형별 건수, 값별 검토, 직접 지정, 비식별 방식, 미리보기, 비식별본 |
+| ④ 인수인계서 초안·검토 | 초안 만들기(AI 고르기 · 섹션만 다시) · 항목별 출처 · 검증 필요/충돌/불확실/개인메모/누락 표시 · 고치기·출처 붙이기·확인 · 저장(판) · 판 비교·복원 · 승인 · 게시 · HWPX·마크다운 |
+| ⑤ 업무 달력 | 시기별 할 일을 달별로(이번 달부터), 늘 하는 일, 마감·충돌 |
+| ⑥ 질의응답 | 자료·인수인계서를 근거로 답, [E1] → 근거 원문, 도움됨/아님 |
+| ⑦ 업무매뉴얼 | 후임자 상황(신규·비슷한 경력·경력자)별 첫 주 할 일·달마다 할 일·꼭 챙길 점, 인쇄 |
+| AI 설정 | 규칙 · 이 PC 모델 · 상용 API 고르기, API 키, 모델 내려받기, GPU 여부, 연결 시험 |
+| 관리자 | 구현 단계·자가 점검 · 참고 사례 기능 적용 현황 · 기술 스택 · 참고 자료 · 임베딩 모델 · LLM 모델(호출 기록) · 시스템 |
 
 ## 설정
 
-설정은 두 곳에만 있습니다.
-
-- **`config.yaml`** — 임베딩 프로필, 검색, 개인정보 탐지 유형·기본 비식별 방식, 투입 제외 규칙
-- **`.env`** — 선택값과 비밀값(`.env.example` 을 복사해 만들고 저장소에 올리지 않음)
+- **`config.yaml`** — 임베딩·LLM 프로필, 검색, 개인정보, 투입 규칙, **인수인계서 섹션(기관 서식에 맞게 순서·제목·찾을 말)**
+- **`.env`** — 선택값과 비밀값(`.env.example` 을 복사, 저장소에 올리지 않음)
 
 | `.env` 항목 | 설명 |
 |---|---|
-| `EMBED_ACTIVE` | 기본 임베딩 모델. `e5-small`(기본) · `e5-small-ko`·`kosimcse`(한국어, 8GB PC) · `kure-v1`(한국어 최고 품질, 16GB 이상) · `bge-m3` · `gemma-embed` · `ollama-bge-m3`·`ollama-qwen3`(Ollama) · `openai-small`·`upstage`(상용 API) · `none`(키워드만). **관리자 화면 [임베딩 모델]에서 골라도 됩니다(화면 선택이 우선)** |
-| `OFFLINE` | `true` 면 외부 통신 차단(모델 내려받기·외부 API 안 씀). 폐쇄망에서는 `data/models/` 에 모델 파일을 넣어 둡니다 |
-| `DATABASE_URL` | 비우면 내장 PostgreSQL. 외부 DB 예: `postgresql://user:pass@host:5432/db` (pgvector 필요) |
-| `APP_ACCESS_CODE` | 공개 URL 로 운영할 때 접근 코드 |
+| `LLM_ACTIVE` | 쓸 AI: `none`(기본) · `claude` · `openai` · `gemma3-1b` · `exaone3.5-2.4b` · `local-server`. 화면 [AI 설정]이 우선 |
+| `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` | 상용 API 키(화면에서 넣어도 여기에 저장). 모델 이름은 `ANTHROPIC_MODEL` · `OPENAI_MODEL` |
+| `LLM_DEVICE` | 이 PC 모델 장치: `auto`(GPU 런타임으로 실행하면 CUDA) · `cpu` |
+| `EMBED_ACTIVE` | 임베딩 모델(`e5-small` 기본 · `e5-small-ko` · `kure-v1` · `bge-m3` · …). 관리자 [임베딩 모델]이 우선 |
+| `OFFLINE` | `true` 면 외부 통신 차단(폐쇄망 — 모델 파일을 `data/models/` 에) |
+| `DATABASE_URL` | 비우면 내장 PostgreSQL. 외부 DB 는 pgvector 필요 |
+| `MAX_FILE_MB` · `MAX_UPLOAD_MB` · `MAX_FILES` · `MAX_PROJECTS` | 처리 한도(실행하는 PC·서버 사양에 맞게) |
+| `APP_ACCESS_CODE` · `APP_ADMIN_CODE` · `APP_NOTICE` · `LLM_CALLS_PER_HOUR` | 공개 서버용: 접속 코드 · 설정은 관리자만 · 화면 안내 · 외부 API 시간당 상한 |
 | `LOAD_DEMO` | 첫 실행 때 데모 프로젝트 불러오기(기본 true) |
-| `HF_ENDPOINT` | 임베딩 모델을 받을 Hugging Face 미러 주소(선택) |
-
-관리자 화면 **[임베딩 모델]** 에서 이 PC 의 메모리와 모델별 메모리·속도·검색 품질(개발 PC 실측)을 보고 고르면, 모델을 내려받아 벡터를 다시 계산합니다.
-같은 모델로 만든 벡터끼리만 비교하며, 후보 모델은 `scripts/bench_embeddings.py` 로 재서 `config.yaml` 에 적어 둡니다.
 
 ## 지원 형식
 
@@ -84,17 +103,18 @@ PostgreSQL+pgvector 컨테이너와 함께 뜨고, 앱 이미지에 임베딩 �
 | HWPX | 문단 · 표 · 각주 |
 | PDF | 쪽 · 표 — `3쪽`, `3쪽 표1 2행` (스캔 문서는 경고) |
 | XLSX · XLS · CSV | 시트 행(머리행 인식) — `예산!A5:F5` |
-| DOCX · TXT · MD | 문단 · 표 · 제목 · 목록 |
+| DOCX · ODT · TXT · MD | 문단 · 표 · 제목 · 목록 (ODT: 업무관리시스템에서 내려받은 공문 본문) |
+| PPTX | 슬라이드별 글상자 · 표 — `슬라이드 3`, `슬라이드 3 표1 2행` |
 | EML | 머리글 · 본문 · 첨부파일(위 형식) |
 
-임시파일(`~$`), 산출물 폴더(`outputs` 등), 이미지는 '제외'로 표시하고 처리하지 않습니다.
+임시파일(`~$`), 산출물 폴더(`outputs` 등), 이미지는 '제외'로 표시하고 처리하지 않습니다. 암호가 걸린 문서와 스캔 PDF 는 사유를 표시합니다.
 
 ## 프로젝트 구조
 
 ```
 baton-less/
 ├─ app/                  백엔드(FastAPI) — 단계별 모듈
-│  ├─ extract/           [1] 형식별 추출기: hwp · hwpx · pdf · excel · word · text · eml
+│  ├─ extract/           [1] 형식별 추출기: hwp · hwpx · pdf · excel · word · odt · pptx · text · eml
 │  ├─ ingest.py          [1] 업로드 → 원본 보관 → 추출 → 개인정보 → 청크 → 벡터
 │  ├─ embed.py           [1] 임베딩: onnx(CPU) · openai_compat · none, 화면에서 모델 교체
 │  ├─ embed_catalog.py   [1] PC 메모리 ↔ 모델 맞춤(여유·빠듯함·부족)과 추천 · embed_eval.py 검색 품질 시험
@@ -102,15 +122,21 @@ baton-less/
 │  ├─ search.py          [2] 벡터 · 키워드(한국어 bi-gram) · 하이브리드(RRF) · 검색 연산자
 │  ├─ diff.py            [2] 문서 비교(신구대조): 문단·표 칸 단위
 │  ├─ pii/               [3] detector(탐지) · deidentify(비식별) · service(DB·내려받기) · pdf(가림 PDF)
-│  ├─ api/               HTTP API: projects · search · pii · admin
+│  ├─ llm/               [6] LLM 연결 계층: claude(공식 SDK) · openai_compat(ChatGPT·Ollama·vLLM) · local(이 PC, ONNX · CUDA)
+│  ├─ handover/          [4·5·7] 인수인계서: classify · dates · facts(규칙 단서) · draft(초안·출처 대조) · store(검토·판) · qa(질의응답·매뉴얼) · export
+│  ├─ hf.py              Hugging Face 모델 파일 내려받기(임베딩·LLM 공통, 커밋 고정)
+│  ├─ envfile.py         화면에서 넣은 API 키를 .env 에 저장
+│  ├─ api/               HTTP API: projects · search · pii · handover · ai · llm · admin
 │  ├─ roadmap.py         관리자: 구현 단계 + 자가 점검
 │  ├─ catalog.py         관리자: 기술 스택 · 참고 자료 · 참고 사례 기능 적용 현황(DB, 기본 목록)
 │  ├─ demo.py · jobs.py · db.py · models.py · settings.py · state.py · main.py · __main__.py(baton 명령)
 ├─ web/                  화면(빌드 없는 HTML·JS·CSS, 외부 CDN 없음)
-├─ docs/                 roadmap.yaml(구현 단계) · 사례분석·설계 · 구동안내서 초안
-├─ demo/                 합성 모의데이터 폴더 · 미리 만든 색인(snapshot.json.gz)
+├─ docs/                 roadmap.yaml(구현 단계) · 사례분석·설계 · 구동안내서 초안 · 배포·실행 환경
+├─ demo/                 합성 모의데이터 폴더 · 미리 만든 색인(snapshot.json.gz) · 미리 만든 AI 초안(handover_ai.json.gz)
+├─ deploy/               웹 배포: Cloud Run(cloudrun.sh) · 서버 한 대 HTTPS(compose.web.yml + Caddyfile)
 ├─ scripts/              모의데이터 생성 · 데모 스냅샷 생성 · 임베딩 모델 측정
-├─ tests/                추출 · 개인정보 · 검색 · 전체 흐름(API) 테스트
+├─ tests/                추출 · 개인정보 · 검색 · 인수인계서 · LLM · 전체 흐름(API) 테스트
+├─ run.bat · run-gpu.bat · run.sh   더블클릭 실행(uv 설치 → 실행 → 브라우저)
 ├─ config.yaml · .env.example · pyproject.toml · uv.lock
 └─ Dockerfile · docker-compose.yml
 ```
@@ -121,6 +147,7 @@ baton-less/
 uv sync                                        # 개발 도구 포함 설치
 uv run pytest                                  # 테스트(내장 DB 로 전체 흐름까지)
 uv run python scripts/build_demo_snapshot.py   # 모의데이터·추출 규칙을 바꾼 뒤 데모 스냅샷 다시 만들기
+uv run --with "onnxruntime-gpu[cuda,cudnn]" python scripts/build_demo_snapshot.py --handover exaone3.5-2.4b  # + AI 초안
 uv run python scripts/make_mock_data.py        # 모의데이터 다시 만들기(HWP 는 한컴오피스가 있는 Windows 에서만)
 uv run python scripts/bench_embeddings.py      # 임베딩 모델별 메모리·속도·검색 적중률 측정(config.yaml info 근거)
 ```
@@ -136,4 +163,4 @@ uv run python scripts/bench_embeddings.py      # 임베딩 모델별 메모리·
 
 ## 라이선스
 
-저장소 자체의 라이선스는 제출 전에 정합니다. 주요 의존성: FastAPI·SQLAlchemy·pdfplumber·openpyxl·python-docx(MIT), olefile·psutil(BSD), PostgreSQL·pgvector(PostgreSQL), pgserver·tokenizers·python-hwpx·pypdfium2(Apache-2.0), Pillow(MIT-CMU), onnxruntime(MIT), psycopg 3(LGPL-3.0, 수정 없이 사용). 임베딩 모델은 실행 때 내려받습니다(e5·bge-m3·KURE MIT, e5-small-ko Apache-2.0, KoSimCSE CC-BY-SA-4.0, EmbeddingGemma Gemma 이용약관). AGPL 구성요소(PyMuPDF·pyhwp·참고 사례6 코드)는 쓰지 않습니다. 자세한 표는 [설계서 9장](docs/01_사례분석_및_설계.md#9-의존성-라이선스-검토).
+저장소 자체의 라이선스는 제출 전에 정합니다. 주요 의존성: FastAPI·SQLAlchemy·pdfplumber·openpyxl·python-docx·anthropic(MIT), olefile·psutil(BSD), PostgreSQL·pgvector(PostgreSQL), pgserver·tokenizers·python-hwpx·pypdfium2(Apache-2.0), Pillow(MIT-CMU), onnxruntime(MIT), psycopg 3(LGPL-3.0, 수정 없이 사용). 임베딩·LLM 모델은 실행 때 내려받습니다(e5·bge-m3·KURE MIT, e5-small-ko Apache-2.0, KoSimCSE CC-BY-SA-4.0, EmbeddingGemma·Gemma 3 Gemma 이용약관, EXAONE 3.5 EXAONE AI Model License 1.1-NC). AGPL 구성요소(PyMuPDF·pyhwp·참고 사례6 코드)는 쓰지 않습니다. 자세한 표는 [설계서 9장](docs/01_사례분석_및_설계.md#9-의존성-라이선스-검토).

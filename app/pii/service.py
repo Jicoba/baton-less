@@ -225,7 +225,7 @@ def pdf_targets(db: Session, doc: Document, ctx: Context) -> dict[int, set[str]]
 def deidentified_file(db: Session, doc: Document, ctx: Context) -> tuple[str, bytes, str]:
     """(파일 이름, 내용, MIME). 파일 이름도 비식별화한다.
 
-    엑셀·CSV 는 같은 형식, PDF 는 개인정보를 검게 칠한 그림 PDF, 한글·워드는 한글(HWPX) 문서(문단·표 유지),
+    엑셀·CSV 는 같은 형식, PDF 는 개인정보를 검게 칠한 그림 PDF, 한글·워드·ODT·PPTX 는 한글(HWPX) 문서(문단·표 유지),
     그 밖(텍스트·메일)은 텍스트로 만든다. 확인할 점은 ctx.warnings 에 남긴다.
     """
     from ..export import document_blocks, to_hwpx
@@ -245,7 +245,7 @@ def deidentified_file(db: Session, doc: Document, ctx: Context) -> tuple[str, by
             ctx.warnings.append(f"{ctx.path(doc.rel_path)} {page}쪽: '{hint}' 자리를 PDF 에서 찾지 못해 가리지 못했습니다. "
                                 "직접 확인하세요.")
         return f"{stem}_비식별.pdf", pdf, "application/pdf"
-    if doc.ext in ("hwp", "hwpx", "docx"):
+    if doc.ext in ("hwp", "hwpx", "docx", "odt", "pptx"):
         title = ctx.free_text(doc.title or doc.filename)
         sub = f"원본: {ctx.path(doc.rel_path)} · 비식별 처리 {dt.date.today().isoformat()}"
         return f"{stem}_비식별.hwpx", to_hwpx(document_blocks(db, doc, ctx), title, sub), "application/hwp+zip"

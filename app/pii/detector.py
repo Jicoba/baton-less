@@ -99,7 +99,8 @@ _RE = {
     "MOBILE": re.compile(r"(?<!\d)01[016789][-.\s)]?\d{3,4}[-.\s]?\d{4}(?!\d)"),
     "PHONE": re.compile(r"(?:\(0(?:2|3[1-3]|4[1-4]|5[1-5]|6[1-4]|70|50\d)\)\s?|(?<!\d)0(?:2|3[1-3]|4[1-4]|5[1-5]|6[1-4]|70|50\d)[-.\s]?)\d{3,4}[-.\s]?\d{4}(?!\d)"),
     "EMAIL": re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
-    "CARD": re.compile(r"(?<!\d)(?:\d{4}[-\s]?){3}\d{4}(?!\d)"),
+    # 네 자리씩 같은 구분자로 나뉘었거나 16자리가 붙어 있을 때만(전자세금계산서 승인번호 8-8-8 같은 번호 오탐 방지)
+    "CARD": re.compile(r"(?<![\d-])(?:\d{4}([-\s])\d{4}\1\d{4}\1\d{4}|\d{16})(?![\d-])"),
     "ACCOUNT": re.compile(r"(?<![\d-])\d{2,6}-\d{2,6}-\d{2,8}(?:-\d{1,3})?(?![\d-])"),
     "PASSPORT": re.compile(r"(?<![A-Za-z0-9])[MSRODG]\d{3}[A-Z]?\d{4,5}(?![A-Za-z0-9])"),
     "DRIVER": re.compile(r"(?<!\d)\d{2}-\d{2}-\d{6}-\d{2}(?!\d)"),
@@ -112,6 +113,7 @@ _RE = {
 }
 _ACCOUNT_CTX = re.compile(r"(계좌|은행|입금|송금|이체|예금주|농협|국민|신한|우리|하나|기업|우체국|새마을|카카오뱅크|토스)")
 _PASSPORT_CTX = re.compile(r"여권")
+_VERSION_CTX = re.compile(r"(?:\b[vV]|[vV]er\.?|[vV]ersion|버전|판)\s?\.?\s?$")
 _ADDRESS_CTX = re.compile(r"(주소|거주|자택|주거지|현주소|소재지\(개인\))")
 # 이름·직위 뒤에 붙는 조사까지는 낱말 경계로 본다(예: '주무관과', '최유진에게').
 PARTICLE_END = (r"(?=$|[^가-힣]|(?:은|는|이|가|을|를|에게서|에게|께서는|께서|께|의|와|과|님|씨|도|만|에서|에|한테서|한테|이랑|랑|"
@@ -135,7 +137,8 @@ def _plausible_name(name: str) -> bool:
         return False
     if name[:2] in TWO_CHAR_SURNAMES:
         return len(name) >= 3
-    if name[0] not in SURNAMES:
+    # 네 글자는 두 글자 성(남궁·황보 등)일 때만 이름으로 본다('현금결제 담당자', '전적으로 책임' 같은 오탐 방지).
+    if name[0] not in SURNAMES or len(name) == 4:
         return False
     # 끝 글자가 조직 단위면 이름이 아니다(예: 정보과, 시설팀)
     if name[-1] in "과팀국실부청원처소단반계":
@@ -171,6 +174,9 @@ class PIIDetector:
         for t in ("MOBILE", "PHONE", "EMAIL", "DRIVER", "IP"):
             if on(t):
                 for m in _RE[t].finditer(text):
+                    if t == "IP" and (_VERSION_CTX.search(text[max(0, m.start() - 12): m.start()])
+                                      or text[m.end():m.end() + 1] == "-"):
+                        continue  # 'ImageMagick 7.1.1.47-1', 'v1.0.10.80' 같은 판 번호
                     add(PIIMatch(t, m.start(), m.end(), m.group(0), 0.95))
         if on("CARD"):
             for m in _RE["CARD"].finditer(text):
@@ -211,11 +217,14 @@ class PIIDetector:
 
     @staticmethod
     def _names(text: str, known_names: Iterable[str], add) -> None:
-        for pattern, conf in ((_NAME_CTX_COLON, 0.9), (_NAME_EMAIL, 0.9), (_NAME_CTX_SPACE, 0.8),
-                              (_NAME_TITLE_SPACED, 0.8), (_NAME_TITLE_ATTACHED, 0.75), (_NAME_ORG_TITLE, 0.75)):
+        # 외자 이름(두 글자)은 '성명:'·메일 주소처럼 이름이 분명한 문맥에서만 찾는다
+        # (직위 앞 두 글자는 '정규 교수', '주식회사 ○○ 대표'처럼 낱말·회사 이름인 경우가 많다).
+        for pattern, conf, min_len in ((_NAME_CTX_COLON, 0.9, 2), (_NAME_EMAIL, 0.9, 2), (_NAME_CTX_SPACE, 0.8, 3),
+                                       (_NAME_TITLE_SPACED, 0.8, 3), (_NAME_TITLE_ATTACHED, 0.75, 3),
+                                       (_NAME_ORG_TITLE, 0.75, 3)):
             for m in pattern.finditer(text):
                 name = m.group(1)
-                if _plausible_name(name):
+                if len(name) >= min_len and _plausible_name(name):
                     add(PIIMatch("PERSON", m.start(1), m.end(1), name, conf))
         for name in known_names:
             if len(name) < 2:

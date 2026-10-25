@@ -49,7 +49,9 @@
 
 ## 5. 보안·데이터 규칙 (반드시 지킨다)
 
-- `gitignore file/`, `기본사항 정리.md`, `.env`, `data/` 는 커밋하지 않는다. 커밋 전 `git status` 로 확인.
+- `gitignore file/`, `기본사항 정리.md`, `.env`, `data/`, `test_data/` 는 커밋하지 않는다. 커밋 전 `git status` 로 확인.
+- `test_data/` 는 사용자의 **실제 업무자료**(로컬 시험 전용)다. 별도 임시 DB(`DATA_DIR`)로 시험하고, 외부 API(상용 LLM·임베딩)로 보내지 않으며,
+  보고·로그에는 본문 대신 통계·경로만 남긴다. 저장소 문서·테스트·모의데이터에 그 내용을 옮기지 않는다.
 - API 키·GitLab 토큰은 **`.env` 에만**. `.env.example` 에는 빈 값만 둔다(실제 값이 들어가면 즉시 `.env` 로 옮긴다).
 - 개발·시연 데이터는 **합성 모의데이터만**(실제 업무자료·민감자료 금지). 합성 휴대전화는 010-0xxx 대역.
 - 사용자 원본은 읽기 전용. 올린 원본은 DB 에 한 번 저장한 뒤 수정하지 않는다. 산출물은 내려받기로만.
@@ -64,11 +66,15 @@
   기능을 끝내면 `status: done`·`done:` 날짜를 고치고, 가능하면 `app/roadmap.py` 의 `CHECKS` 에 자가 점검을 추가해 `check:` 로 연결한다.
 - **기술 스택·참고 자료·참고 사례 기능 적용 현황은 DB(`catalog_items`)로 관리한다.** 기본 목록은 `app/catalog.py` 한 곳에 두고
   앱 시작 때 DB 에 맞춘다(화면에서 고친 항목은 유지). 참고 사례에서 가져온 기능을 진행하면 여기 상태도 함께 고친다. 관리용 파일을 따로 늘리지 않는다.
-- 현재 완료: S0 기반 · S1 투입·추출·벡터화 · S2 검색 · S3 개인정보 + 참고 사례 기능(임베딩 모델 고르기, 마크다운, 문서 비교, 검색 연산자,
-  PDF 가림·HWPX 비식별본, 오프라인 모드). 다음: S4 초안·출처 → S5 검토·승인 → S6 LLM 계층 → S7 선택 기능 → S8 배포·제출.
-- 4~7단계의 초기 구현은 시제품 커밋 `06f8e18`(로컬 태그 `prototype-v0`)에 있다(`git show 06f8e18:backend/app/handover/generate.py` 등).
-  그대로 붙이지 말고 현재 구조에 맞게 다시 검토해 옮긴다. 태그는 예전 의존성 때문에 GitLab 보안 검사에 걸려 원격에 올리지 않는다.
-- 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `ingest.py`, `embed.py`, `search.py`, `pii/`), API 는 `app/api/`, 화면은 `web/`(빌드 없음).
+- 현재 완료: S0~S3 · S4 초안·출처(규칙 + AI, 출처 대조·보정) · S5 검토·판·승인·게시·HWPX · S6 LLM(Claude·ChatGPT·이 PC 의 Gemma·EXAONE,
+  CUDA 가속, 화면 [AI 설정]·API 키) · S7 달력·R&R·연락망·성격 분류·질의응답·업무매뉴얼·문서시스템 연계 + 참고 사례 기능.
+  다음: S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상 · S1-12 OCR · S5-4 표기 검사. AI 기능은 `app.llm.generate()` 만 부르고,
+  `LLMUnavailable`·실패면 규칙 결과를 쓴다. 이 PC 모델용 출력 한도·근거 양은 `app/handover/draft.py` 의 `output_tokens`·`evidence_budget`.
+- 인수인계서 섹션은 `config.yaml` 의 `handover.sections`('사무 인계·인수서' 표준 서식 + 시기별 할 일·R&R·노하우). 연락망·문서 목록·폴더·예산은
+  정확성을 위해 늘 규칙(mode: rules). 초안·답에는 주민번호·계좌·카드 같은 민감정보를 남기지 않는다(`draft.mask_sensitive`).
+- 시제품 커밋 `06f8e18`(로컬 태그 `prototype-v0`)은 4~7단계를 옮길 때 참고했다. 태그는 예전 의존성 때문에 GitLab 보안 검사에 걸려 원격에 올리지 않는다.
+- 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `ingest.py`, `embed.py`, `search.py`, `pii/`, `llm/`, `handover/`, `connectors.py`),
+  API 는 `app/api/`, 화면은 `web/`(빌드 없음).
 
 ## 7. 기술 구성과 명령
 
@@ -77,18 +83,29 @@
 - 임베딩: onnxruntime + tokenizers 로 CPU 계산(기본 `e5-small`), 모델 파일은 `data/models/`(커밋 `revision` 고정). PyTorch 쓰지 않음.
   관리자 [임베딩 모델]에서 PC 메모리(8·16·32GB)에 맞춰 고르고, 선택·실측은 DB `app_settings`. 후보를 더하면
   `scripts/bench_embeddings.py` 로 재서 `config.yaml` 의 `info`(ram_mb·bench)를 채운다. `OFFLINE=true` 는 외부 통신 차단.
+- LLM: `app/llm/` — `claude.py`(공식 anthropic SDK, 스트리밍·`output_config`·`fallbacks="default"`), `openai_compat.py`(ChatGPT·Ollama·vLLM, httpx),
+  `local.py`(공통기반 모델을 ONNX Runtime 으로 이 PC 에서 직접 실행, onnx-community 디코더 + KV 캐시, `data/models/llm/<이름>/`).
+  GPU 는 `uv run --with "onnxruntime-gpu[cuda,cudnn]==1.31.0" baton`(= `run-gpu.bat`) — 프로젝트 의존성은 CPU 판 그대로 둔다.
+  선택은 `LLM_ACTIVE`(기본 none) 또는 화면 [AI 설정](DB `app_settings`), 키는 화면에서 넣으면 `.env` 에 저장(`app/envfile.py`).
+  외부 모델이면 `pii.llm_restore_types` 기준 가명처리·복원, 호출 기록 `llm_calls`.
 - 화면: 빌드 없는 ES 모듈(`web/js`), 외부 CDN·글꼴 없음(폐쇄망 고려). UI 문구는 한국어.
 
 ```bash
-uv run baton                                  # 실행 → http://127.0.0.1:8000
+uv run baton                                  # 실행 → http://127.0.0.1:8000  (사용자용: run.bat · run-gpu.bat · run.sh)
 uv run pytest                                 # 테스트(내장 DB 로 전체 흐름 포함)
 uv run python scripts/build_demo_snapshot.py  # 모의데이터·추출·청크 규칙을 바꾸면 다시 만든다
+uv run --with "onnxruntime-gpu[cuda,cudnn]==1.31.0" python scripts/build_demo_snapshot.py --handover exaone3.5-2.4b  # + 데모 AI 초안
 uv run python scripts/make_mock_data.py       # 모의데이터 생성(HWP 는 한컴오피스 있는 Windows 에서만 변환)
 uv run python scripts/bench_embeddings.py     # 임베딩 모델 메모리·속도·검색 적중률 측정
+uv run baton download-llm gemma3-1b           # 이 PC 에서 돌릴 공통기반 모델 받기(exaone3.5-2.4b 도)
+uv run baton ask "질문" --profile claude      # LLM 연결 시험(DB 없이 바로)
+TEST_MODELS_DIR=data/models uv run pytest tests/test_llm.py   # 받아 둔 이 PC 모델로 실제 생성까지 시험
 docker compose up -d --build                  # 컨테이너 실행
 ```
 
-- 웹 배포 계획: Firebase Hosting → Cloud Run(이 컨테이너) rewrites, DB 는 pgvector 지원 PostgreSQL. Docker 를 못 쓰는 배포처면 Docker 없는 브랜치를 따로 둔다(사용자 방침).
+- 배포: 주 구동은 내 PC(`run.bat`·`uv run baton`), 웹 체험판은 Cloud Run(도쿄)+Neon(`deploy/cloudrun.sh`), 서버 한 대는
+  `deploy/compose.web.yml`(Caddy HTTPS). 판단 근거·무료 호스팅 검토는 `docs/03_배포_및_실행환경.md`(HF Docker Space 유료·Render 512MB·Supabase 1주 정지).
+  공개 서버는 `APP_ACCESS_CODE`·`APP_ADMIN_CODE`·`MAX_*`·`LLM_CALLS_PER_HOUR` 를 정한다.
 
 ## 8. 작업 습관
 

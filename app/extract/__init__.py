@@ -6,8 +6,11 @@
   pdf.py   PDF (쪽·표)
   excel.py 엑셀 XLSX·XLS, CSV (시트·셀 범위)
   word.py  워드 DOCX
+  odt.py   오픈문서 ODT (업무관리시스템에서 내려받은 공문 본문 등)
+  pptx.py  파워포인트 PPTX (슬라이드별)
   text.py  TXT·MD
   eml.py   메일 EML (첨부파일 포함)
+암호가 걸린 오피스 문서(OOXML 암호화)는 여기서 먼저 알아보고 알기 쉬운 사유를 돌려준다.
 """
 from __future__ import annotations
 
@@ -21,7 +24,9 @@ from .eml import extract_eml
 from .excel import extract_csv, extract_xls, extract_xlsx
 from .hwp import extract_hwp
 from .hwpx import extract_hwpx
+from .odt import extract_odt
 from .pdf import extract_pdf
+from .pptx import extract_pptx
 from .text import extract_text
 from .word import extract_docx
 
@@ -36,6 +41,8 @@ EXTRACTORS: dict[str, Callable[[bytes, str], ExtractResult]] = {
     "xls": lambda data, name: extract_xls(data),
     "csv": lambda data, name: extract_csv(data, PurePath(name).stem[:31] or "CSV"),
     "docx": lambda data, name: extract_docx(data),
+    "odt": lambda data, name: extract_odt(data),
+    "pptx": lambda data, name: extract_pptx(data),
     "txt": lambda data, name: extract_text(data),
     "md": lambda data, name: extract_text(data, is_md=True),
     "eml": lambda data, name: extract_eml(data),
@@ -44,8 +51,11 @@ SUPPORTED = set(EXTRACTORS)
 
 FORMAT_LABELS = {
     "hwp": "한글(HWP)", "hwpx": "한글(HWPX)", "pdf": "PDF", "xlsx": "엑셀", "xlsm": "엑셀", "xls": "엑셀(구형)",
-    "csv": "CSV", "docx": "워드", "txt": "텍스트", "md": "마크다운", "eml": "메일",
+    "csv": "CSV", "docx": "워드", "odt": "오픈문서(ODT)", "pptx": "파워포인트", "txt": "텍스트", "md": "마크다운",
+    "eml": "메일",
 }
+OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+ENCRYPTED_MSG = "암호가 걸린 문서입니다. 문서 프로그램에서 암호를 풀어 저장한 뒤 다시 올리세요."
 
 __all__ = ["EXTRACTORS", "FORMAT_LABELS", "SUPPORTED", "ExtractError", "ExtractResult", "Extraction", "Segment",
            "extract", "file_ext"]
@@ -60,6 +70,19 @@ class Extraction:
 
 def file_ext(name: str) -> str:
     return PurePath(name).suffix.lower().lstrip(".")
+
+
+def _encrypted_ooxml(data: bytes) -> bool:
+    """암호를 건 XLSX·DOCX·PPTX 는 ZIP 이 아니라 OLE 파일 안의 EncryptedPackage 로 저장된다."""
+    if not data.startswith(OLE_MAGIC):
+        return False
+    try:
+        import olefile
+
+        with olefile.OleFileIO(data) as ole:
+            return ole.exists("EncryptedPackage")
+    except Exception:  # noqa: BLE001 — 손상된 파일은 추출기가 사유를 낸다
+        return False
 
 
 def _sniff(data: bytes, ext: str) -> str:
@@ -79,6 +102,8 @@ def extract(data: bytes, filename: str, max_chars: int = 300_000) -> Extraction:
     ext = file_ext(filename)
     if ext not in EXTRACTORS:
         return Extraction(ExtractResult(), ext, f"지원하지 않는 형식입니다(.{ext}).")
+    if ext in ("xlsx", "xlsm", "docx", "pptx") and _encrypted_ooxml(data):
+        return Extraction(ExtractResult(), ext, ENCRYPTED_MSG)
     fmt = _sniff(data, ext)
     try:
         result = EXTRACTORS[fmt](data, filename)

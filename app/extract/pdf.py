@@ -6,6 +6,7 @@ import io
 from .base import ExtractError, ExtractResult, Segment, clean_text, lines_to_paragraphs, table_to_segments
 
 MAX_PAGES = 500
+SCAN_MIN_CHARS = 20  # 그림이 있고 글자가 이보다 적은 쪽은 스캔 쪽으로 본다(도장·쪽 번호 정도만 글자로 남은 경우)
 
 
 def extract_pdf(data: bytes) -> ExtractResult:
@@ -34,29 +35,31 @@ def extract_pdf(data: bytes) -> ExtractResult:
             except Exception:
                 tables = []
             text_page = page
+            page_segs: list[Segment] = []
             for t_idx, table in enumerate(tables, start=1):
                 try:
                     grid = table.extract()
                 except Exception:
                     continue
-                segments.extend(table_to_segments(grid, {**loc, "table": t_idx}, f"{pno}쪽 표{t_idx}"))
+                page_segs.extend(table_to_segments(grid, {**loc, "table": t_idx}, f"{pno}쪽 표{t_idx}"))
                 try:
                     text_page = text_page.outside_bbox(table.bbox)
                 except Exception:
                     pass
             text = clean_text(text_page.extract_text() or "")
-            if not text.strip() and not tables:
-                empty_pages.append(pno)
-                continue
             for para in lines_to_paragraphs(text.split("\n")):
-                segments.append(Segment(text=para, kind="paragraph", loc=loc, label=f"{pno}쪽"))
+                page_segs.append(Segment(text=para, kind="paragraph", loc=loc, label=f"{pno}쪽"))
+            chars = sum(len(seg.text.strip()) for seg in page_segs)
+            if chars == 0 or (chars < SCAN_MIN_CHARS and page.images):
+                empty_pages.append(pno)
+            segments.extend(page_segs)
 
     # 표 Segment 는 같은 쪽 본문보다 앞에 모였으므로 쪽 순서를 유지하도록 정렬한다.
     segments.sort(key=lambda s: s.loc.get("page", 0))
     if empty_pages:
         shown = ", ".join(map(str, empty_pages[:10])) + (" 등" if len(empty_pages) > 10 else "")
-        warnings.append(f"글자를 추출하지 못한 쪽이 있습니다(스캔 이미지로 추정, OCR 미지원): {shown}쪽")
-    if not segments and empty_pages:
+        warnings.append(f"글자를 거의 추출하지 못한 쪽이 있습니다(스캔 이미지로 추정, OCR 미지원): {shown}쪽")
+    if empty_pages and sum(len(s.text.strip()) for s in segments) < SCAN_MIN_CHARS:
         raise ExtractError("텍스트가 없는 PDF입니다(스캔 이미지로 추정). OCR은 지원하지 않습니다.")
     meta["page_count"] = page_count
     return ExtractResult(segments=segments, meta=meta, warnings=warnings)

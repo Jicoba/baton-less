@@ -55,6 +55,9 @@ def list_projects(db: Session = Depends(get_db)):
 def create_project(body: ProjectIn, db: Session = Depends(get_db)):
     if not body.name.strip():
         raise HTTPException(400, "프로젝트 이름을 입력하세요.")
+    limit = get_settings().app.max_projects
+    if limit and (db.scalar(select(func.count(Project.id)).where(Project.is_demo.is_(False))) or 0) >= limit:
+        raise HTTPException(400, f"이 서버에서는 프로젝트를 {limit}개까지 만들 수 있습니다(처리 한도). 쓰지 않는 프로젝트를 지우세요.")
     p = Project(name=body.name.strip()[:200], description=body.description.strip())
     db.add(p)
     db.commit()
@@ -79,6 +82,8 @@ def delete_project(pid: int, db: Session = Depends(get_db)):
     p = get_project_or_404(db, pid)
     if active_job(db, pid):
         raise HTTPException(409, "처리 중인 작업이 끝난 뒤 삭제하세요.")
+    if p.is_demo and get_settings().app.admin_code:
+        raise HTTPException(403, "공개 서버에서는 데모 프로젝트를 지울 수 없습니다(관리자 화면에서 데모를 다시 불러올 수 있음).")
     db.delete(p)
     db.commit()
     return {"ok": True}
@@ -98,6 +103,11 @@ async def upload_files(pid: int, files: list[UploadFile] = File(...), paths: lis
         raise HTTPException(409, "처리 중인 작업이 끝난 뒤 올리세요.")
     settings = get_settings()
     max_file = settings.app.max_file_mb * 1024 * 1024
+    if settings.app.max_files:
+        have = db.scalar(select(func.count(Document.id)).where(Document.project_id == pid)) or 0
+        if have + len(files) > settings.app.max_files:
+            raise HTTPException(413, f"이 서버에서는 프로젝트 하나에 파일 {settings.app.max_files}개까지 올릴 수 있습니다"
+                                     f"(지금 {have}개, 처리 한도). 내 PC 에서 실행하면 한도를 늘릴 수 있습니다.")
     summary, too_big, total = Registered(), [], 0
     for i, uf in enumerate(files):
         rel = (paths[i] if i < len(paths) and paths[i] else uf.filename) or f"file{i}"
@@ -113,6 +123,45 @@ async def upload_files(pid: int, files: list[UploadFile] = File(...), paths: lis
             register_file(db, pid, name, content, settings, summary)
     db.commit()
     return summary.as_dict() | {"too_big": too_big}
+
+
+@router.get("/connectors")
+def list_connectors():
+    """문서시스템 연계 목록(config.yaml 의 connectors)."""
+    from .. import connectors
+    return connectors.available()
+
+
+@router.get("/connectors/{key}/documents")
+def connector_documents(key: str, q: str = ""):
+    from .. import connectors
+    try:
+        c = connectors.get(key)
+        return {"system": c.system, "documents": [d.__dict__ for d in c.list(q.strip())]}
+    except connectors.ConnectorError as e:
+        raise HTTPException(400, str(e))
+
+
+class ImportIn(BaseModel):
+    connector: str
+    ids: list[str]
+
+
+@router.post("/projects/{pid}/import")
+def import_from_connector(pid: int, body: ImportIn, db: Session = Depends(get_db)):
+    """문서시스템에서 고른 문서를 가져와 등록하고 처리를 시작한다(폴더 투입과 같은 처리)."""
+    from .. import connectors
+
+    get_project_or_404(db, pid)
+    if active_job(db, pid):
+        raise HTTPException(409, "처리 중인 작업이 끝난 뒤 가져오세요.")
+    if not body.ids:
+        raise HTTPException(400, "가져올 문서를 고르세요.")
+    try:
+        summary = connectors.import_documents(db, pid, body.connector, body.ids[:500])
+    except connectors.ConnectorError as e:
+        raise HTTPException(400, str(e))
+    return summary.as_dict() | _start(db, pid, reprocess=False)
 
 
 def _start(db: Session, pid: int, reprocess: bool) -> dict:

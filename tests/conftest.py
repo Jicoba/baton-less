@@ -1,4 +1,4 @@
-"""테스트 환경: 임시 data 폴더(내장 DB)·임베딩 끔·데모 끔. 설정을 읽기 전에 환경변수를 정한다.
+"""테스트 환경: 임시 data 폴더(내장 DB)·임베딩 끔·LLM 끔·데모 끔. 설정을 읽기 전에 환경변수를 정한다.
 
 client·project 픽스처는 여러 시험 파일이 함께 쓴다(모의데이터를 한 번만 올려 처리).
 """
@@ -16,6 +16,9 @@ os.environ["LOAD_DEMO"] = "false"
 os.environ["APP_ACCESS_CODE"] = ""
 os.environ["OFFLINE"] = "false"
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")
+os.environ["MODELS_DIR"] = os.environ.get("TEST_MODELS_DIR", "")  # 받아 둔 모델로 시험하려면 data/models
+os.environ["LLM_ACTIVE"] = "none"
+os.environ["LLM_CALLS_PER_HOUR"] = "0"
 
 MOCK = Path(__file__).resolve().parents[1] / "demo" / "mock_data"
 

@@ -95,3 +95,61 @@ def make_eml(path: Path, attachment: Path | None = None) -> Path:
                            subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename="연락처.xlsx")
     path.write_bytes(bytes(msg))
     return path
+
+
+_ODT_NS = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+           'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+           'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+           'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"')
+
+
+def make_odt(path: Path) -> Path:
+    """업무관리시스템에서 내려받은 공문 본문처럼 머리 표 + 제목 + 문단(띄어쓰기 요소) + 병합 칸이 있는 표."""
+    content = (
+        f'<?xml version="1.0" encoding="UTF-8"?><office:document-content {_ODT_NS}><office:body><office:text>'
+        "<table:table><table:table-row><table:table-cell><text:p>수신</text:p></table:table-cell>"
+        "<table:table-cell><text:p>내부결재</text:p></table:table-cell></table:table-row></table:table>"
+        "<text:h>하반기 교육장 대관 협조 요청</text:h>"
+        "<text:p>1. 대관 기간:<text:s text:c=\"2\"/>2026. 1. 1.~12. 31.<draw:frame><draw:text-box>"
+        "<text:p>붙임 참조</text:p></draw:text-box></draw:frame></text:p>"
+        "<table:table><table:table-header-rows><table:table-row><table:table-cell><text:p>품명</text:p></table:table-cell>"
+        "<table:table-cell><text:p>수량</text:p></table:table-cell></table:table-row></table:table-header-rows>"
+        "<table:table-row><table:table-cell table:number-columns-spanned=\"2\"><text:p>대강당</text:p></table:table-cell>"
+        "<table:covered-table-cell/></table:table-row>"
+        "<table:table-row><table:table-cell><text:p>소회의실</text:p></table:table-cell>"
+        "<table:table-cell><text:p>300</text:p></table:table-cell></table:table-row></table:table>"
+        "</office:text></office:body></office:document-content>"
+    )
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("mimetype", "application/vnd.oasis.opendocument.text")
+        zf.writestr("content.xml", content)
+        zf.writestr("META-INF/manifest.xml", '<?xml version="1.0"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>')
+    return path
+
+
+_P_NS = ('xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+         'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"')
+
+
+def make_pptx(path: Path) -> Path:
+    """슬라이드 2장(목록 순서가 파일 번호와 반대) — 제목·본문 글상자와 표."""
+    def slide(title: str, body: str, table: bool = False) -> str:
+        tbl = ("<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody><a:p><a:r><a:t>제품</a:t></a:r></a:p></a:txBody></a:tc>"
+               "<a:tc><a:txBody><a:p><a:r><a:t>금액</a:t></a:r></a:p></a:txBody></a:tc></a:tr><a:tr><a:tc><a:txBody><a:p><a:r><a:t>교육용 노트북</a:t></a:r></a:p>"
+               "</a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>4,500만원</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>") if table else ""
+        return (f'<?xml version="1.0" encoding="UTF-8"?><p:sld {_P_NS}><p:cSld><p:spTree>'
+                f'<p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>{title}</a:t></a:r></a:p></p:txBody></p:sp>'
+                f'<p:grpSp><p:sp><p:txBody><a:p><a:r><a:t>{body}</a:t></a:r><a:br/><a:r><a:t>둘째 줄</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp>'
+                f'{tbl}</p:spTree></p:cSld></p:sld>')
+    pres = (f'<?xml version="1.0"?><p:presentation {_P_NS}><p:sldIdLst><p:sldId id="256" r:id="rId3"/>'
+            '<p:sldId id="257" r:id="rId2"/></p:sldIdLst></p:presentation>')
+    rels = ('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId2" Type="slide" Target="slides/slide1.xml"/>'
+            '<Relationship Id="rId3" Type="slide" Target="slides/slide2.xml"/></Relationships>')
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("ppt/presentation.xml", pres)
+        zf.writestr("ppt/_rels/presentation.xml.rels", rels)
+        zf.writestr("ppt/slides/slide1.xml", slide("둘째 장 제목", "교육 일정", table=True))
+        zf.writestr("ppt/slides/slide2.xml", slide("첫 장 제목", "요약"))
+    return path

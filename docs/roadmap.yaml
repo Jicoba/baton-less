@@ -6,7 +6,7 @@
 #  기능을 끝내면 status·done 날짜를 고치고, 점검을 만들 수 있으면 check 를 붙입니다.
 #  참고 사례에서 가져온 기능이면 app/catalog.py 의 기능 상태도 함께 고칩니다.
 # ─────────────────────────────────────────────────────────────
-updated: 2026-10-23
+updated: 2026-10-25
 
 stages:
   - id: S0
@@ -85,9 +85,10 @@ stages:
         done: 2026-10-21
         check: extract_excel
       - id: S1-6
-        title: 그 밖의 형식 (DOCX · TXT/MD · EML 첨부파일)
+        title: 그 밖의 형식 (DOCX · ODT 공문 본문 · PPTX · TXT/MD · EML 첨부파일)
         status: done
-        done: 2026-10-21
+        done: 2026-10-23
+        note: 실제 업무자료 시험(113개 파일)에서 ODT(업무관리시스템 공문 본문)·PPTX 추가, 암호 문서·스캔 PDF 사유를 바로잡음
       - id: S1-7
         title: 원본 읽기 전용 보관 · 제외 규칙 (임시파일 · 산출물 폴더 · 미지원 형식)
         status: done
@@ -180,6 +181,7 @@ stages:
         status: done
         done: 2026-10-21
         check: pii_detect
+        note: 2026-10-23 실제 업무자료 시험으로 오탐 정리(직위 앞 일반 낱말·회사 이름, 세금계산서 승인번호, 프로그램 판 번호) — 이름 528→344건
       - id: S3-2
         title: 원문 보기에서 유형별 강조
         status: done
@@ -215,38 +217,61 @@ stages:
     goal: 자료에 근거한 인수인계서 초안을 만들고, 모든 문장에서 출처를 확인할 수 있다 (기본 기능)
     items:
       - id: S4-1
-        title: 섹션 템플릿 (개요 · 일정 · 현안 · R&R · 연락망 · 주요 문서 · 유의사항)
-        status: todo
-        note: 시제품(태그 prototype-v0)의 규칙 기반 초안을 다시 검토해 옮긴다
+        title: 섹션 템플릿 — '사무 인계·인수서' 표준 서식 + 시기별 할 일·R&R·노하우 (config.yaml handover.sections, 기관별 조정)
+        status: done
+        done: 2026-10-25
+        check: handover
+        note: 규칙 단서(일정·현안·연락처·역할)로 AI 없이도 초안 — 데모 119개 항목 중 98% 출처 연결, 0.2초
       - id: S4-2
-        title: 모든 문장에 출처(파일 · 위치 · 인용) 연결
-        status: todo
+        title: 모든 항목에 출처(파일 · 위치 · 인용) 연결 — 원문 위치로 이동 · PDF 원본 쪽
+        status: done
+        done: 2026-10-25
       - id: S4-3
-        title: 근거에 없는 숫자 · 날짜 검증 표시
-        status: todo
+        title: AI 문장 대조 — 근거에 없는 날짜·금액(원 단위 환산)·이름 '검증 필요', 근거 번호가 틀리면 출처 보정
+        status: done
+        done: 2026-10-25
+        check: verify
+      - id: S4-4
+        title: AI 초안(상용 API · 이 PC 모델) — 섹션별 근거 E1…En, 문맥 길이에 맞춘 근거 양, 잘린 JSON 살리기, AI 가 빠뜨린 규칙 항목 합치기
+        status: done
+        done: 2026-10-25
+        note: 실제 업무자료 113개 파일(로컬 전용 시험) — EXAONE 2.4B(GPU) 58초, LLM 7회 모두 성공, 외부 전송 0
+      - id: S4-5
+        title: 민감정보(주민번호·계좌·카드 등)는 초안·답·AI 입력에 남기지 않음
+        status: done
+        done: 2026-10-25
 
   - id: S5
     title: 검토·수정·승인
     goal: 전임자가 초안을 고치고, 수정본이 저장·비교되며, 승인 후 후임자에게 게시된다 (기본 기능)
     items:
       - id: S5-1
-        title: 항목 편집 · 추가 · 삭제 (출처 붙이기 포함)
-        status: todo
+        title: 항목 편집 · 추가 · 삭제 · 출처 붙이기(검색) · 확인함 · 섹션 검토 완료
+        status: done
+        done: 2026-10-25
       - id: S5-2
-        title: 버전 저장 · 비교 · 복원
-        status: todo
+        title: 판(버전) 저장 · 비교(항목·글자) · 복원
+        status: done
+        done: 2026-10-25
+        check: handover_store
       - id: S5-3
-        title: 승인 · 게시 (전임자 / 후임자 화면 구분)
-        status: todo
+        title: 승인 · 게시 (후임자 화면은 게시판을 씀)
+        status: done
+        done: 2026-10-25
       - id: S5-4
         title: 표기법 · 공공언어 검사 (초안 검토 보조)
         status: ready
         refs: [ref.kordoc, ref.gov-doc-rule]
       - id: S5-5
-        title: 인수인계서 HWPX 내보내기 (기관 서식 채우기 · 공문서 표기)
-        status: ready
+        title: 인수인계서 HWPX · 마크다운 내보내기 (표준 서식 순서, 연락망·일정은 표, 항목마다 출처)
+        status: done
+        done: 2026-10-25
         refs: [ref.kordoc, ref.privacy-ws, ref.sdhg, ref.gongmun]
-        note: HWPX 생성기(app/export.py)는 S3-7 에서 먼저 씀
+        note: 기관 서식 파일(누름틀) 채우기는 다음 단계
+      - id: S5-6
+        title: 미리 만든 AI 초안을 데모에 포함(v1 규칙 · v2 EXAONE GPU) — 키 없이 AI 결과·판 비교 확인
+        status: done
+        done: 2026-10-25
 
   - id: S6
     title: LLM 연결 계층 (모델 교체)
@@ -254,39 +279,70 @@ stages:
     items:
       - id: S6-1
         title: 상용 API 어댑터 (Claude · ChatGPT)
-        status: todo
+        status: done
+        done: 2026-10-23
+        check: llm
+        note: Claude 는 공식 SDK(스트리밍 · JSON 형식 output_config · 거절 시 서버 대체 모델), ChatGPT·OpenAI 호환 서버는 httpx. 가짜 서버로 요청 형식 시험
       - id: S6-2
-        title: 공통기반 모델 어댑터 (Ollama — Gemma · EXAONE)
-        status: todo
+        title: 공통기반 모델 — 이 PC 에서 직접 실행 (ONNX Runtime, 설치 없음 · Gemma 3 1B · EXAONE 3.5 2.4B) + OpenAI 호환 서버(Ollama·vLLM)
+        status: done
+        done: 2026-10-23
+        check: llm
+        note: 처음 쓸 때 Hugging Face 에서 자동 내려받기(커밋 고정). 개발 PC CPU 실측 — Gemma 1B 초당 약 25토큰, EXAONE 2.4B 약 12토큰
       - id: S6-3
         title: 외부 전송 전 개인정보 가명처리 · 응답 복원
-        status: todo
+        status: done
+        done: 2026-10-23
+        check: llm_pii
       - id: S6-4
         title: 2종 모델 주요 기능 구동 확인 (구동안내서 · 시연영상)
-        status: todo
+        status: doing
+        note: 이 PC 모델(EXAONE·Gemma)로 초안·질의응답 확인. 상용 API(Claude·ChatGPT)는 키를 넣고 같은 흐름으로 확인 후 시연영상
+      - id: S6-5
+        title: 관리자 [LLM 모델] — 고르기 · 내려받기 · 연결 시험(가명처리해 보낸 글 확인) · 호출 기록 · 외부 API 시간당 상한
+        status: done
+        done: 2026-10-23
+      - id: S6-6
+        title: 이 PC 모델 GPU 가속 (CUDA, KV 캐시 GPU 유지) — run-gpu.bat, 문맥 16K
+        status: done
+        done: 2026-10-25
+        note: RTX 4070 Ti SUPER 실측 EXAONE 2.4B 생성 초당 84토큰·입력 2,600토큰(CPU 의 7·30배). DirectML 은 생성이 CPU 보다 느려 채택 안 함, GPT-OSS 20B ONNX 는 MoE 커널 미지원으로 출력이 깨져 제외
+      - id: S6-7
+        title: 화면 [AI 설정] — 규칙 · 이 PC 모델 · 상용 API 고르기, API 키 입력(.env 저장, 끝 4자리만 표시), 화면마다 AI 고르기
+        status: done
+        done: 2026-10-25
 
   - id: S7
     title: 선택 기능
     goal: 공모 안내서의 선택 기능
     items:
       - id: S7-1
-        title: 시기별 할 일 → 연간 업무 달력
-        status: todo
+        title: 시기별 할 일 → 연간 업무 달력 (이번 달부터, 늘 하는 일, 마감·충돌)
+        status: done
+        done: 2026-10-25
       - id: S7-2
-        title: R&R · 연락망 · 현안 정리
-        status: todo
+        title: R&R · 연락망(충돌 표시) · 현안 정리
+        status: done
+        done: 2026-10-25
       - id: S7-3
-        title: 공식 문서 / 개인 메모 구분, 누락 · 충돌 · 불확실 표시
-        status: todo
+        title: 공식 문서 / 개인 메모 구분(문서 성격, 사람이 바꿈), 누락 · 충돌 · 불확실 · 개인메모 근거 표시
+        status: done
+        done: 2026-10-25
+        check: kinds
       - id: S7-4
-        title: 후임자 질문에 자료 근거로 답변
-        status: todo
+        title: 후임자 질문에 자료 근거로 답변 ([E1] → 원문, AI 없이 근거 발췌)
+        status: done
+        done: 2026-10-25
+        check: qa
       - id: S7-5
-        title: 후임자 맞춤형 업무매뉴얼
-        status: todo
+        title: 후임자 맞춤형 업무매뉴얼 (신규 · 비슷한 경력 · 경력자)
+        status: done
+        done: 2026-10-25
       - id: S7-6
-        title: 문서시스템 API 연계 구조 (모의 커넥터)
-        status: todo
+        title: 문서시스템 API 연계 구조 — 커넥터(모의 업무관리시스템 · REST 틀), 문서번호·생산부서·기록물철을 출처 정보로
+        status: done
+        done: 2026-10-25
+        note: app/connectors.py · config.yaml connectors · 자료 투입 [문서시스템에서 가져오기]
       - id: S7-7
         title: MCP 서버 (외부 AI 도구에서 인수인계 자료를 출처와 함께 검색)
         status: ready
@@ -301,8 +357,17 @@ stages:
     goal: 심사위원이 웹 URL 또는 자기 PC 에서 구동안내서대로 실행할 수 있다
     items:
       - id: S8-1
-        title: 웹 배포 (Firebase Hosting + Cloud Run 컨테이너, 접근 코드)
-        status: todo
+        title: 웹 체험판 배포 (Cloud Run 도쿄 + Neon 무료, 접근 코드 · 관리자 코드 · 처리 한도)
+        status: ready
+        note: deploy/cloudrun.sh 준비. HF Docker Space 유료·Render 512MB·Supabase 1주 정지로 제외(docs/03_배포_및_실행환경.md)
+      - id: S8-6
+        title: 더블클릭 실행(run.bat · run-gpu.bat · run.sh) — 단일 실행파일 대신
+        status: done
+        done: 2026-10-25
+      - id: S8-7
+        title: 공개 서버 보호 — 관리자 코드(설정 변경), 데모 삭제 막기, 처리 한도(파일 수·용량·프로젝트 수) 화면 표시
+        status: done
+        done: 2026-10-25
       - id: S8-2
         title: GPU 없는 깨끗한 PC 에서 구동안내서대로 재현 시험
         status: todo

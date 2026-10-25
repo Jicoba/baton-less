@@ -1,0 +1,260 @@
+"""[6단계] LLM 연결 계층 — 설정만 바꿔 상용 API(Claude·ChatGPT)와 공통기반 오픈모델(Gemma·EXAONE)을 갈아 끼운다.
+
+  base.py           공통 인터페이스(generate) · 오류 · JSON 해석
+  claude.py         Claude (Anthropic API, 공식 SDK)
+  openai_compat.py  ChatGPT (OpenAI API) · OpenAI 호환 로컬 서버(Ollama · vLLM · LM Studio)
+  local.py          공통기반 모델을 이 PC 에서 직접 실행(ONNX Runtime — 별도 설치 없이 모델 파일만 자동으로 받음)
+
+업무 코드는 generate() 만 부른다. 여기서
+  1. 쓸 모델을 고른다: 관리자 화면 선택 > config.yaml(.env 의 LLM_ACTIVE). 실패하면 llm.fallback 을 차례로 시도
+  2. 외부(상용) 모델이면 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 응답에서 되돌린다(pii.llm_restore_types)
+  3. 호출 기록(llm_calls)을 남기고 외부 API 시간당 상한(llm.calls_per_hour)을 지킨다
+AI 를 쓸 수 없으면 LLMUnavailable 을 던진다 — 호출한 쪽은 규칙 기반 결과를 쓴다(설계 원칙: AI 없이도 동작).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import threading
+from dataclasses import dataclass, field
+
+from .. import state
+from ..settings import get_settings
+from .base import LLM, LLMError, LLMResponse, LLMUnavailable, Message, NoneLLM
+from .claude import ClaudeLLM
+from .local import MEASURE_PREFIX, LocalLLM
+from .openai_compat import OpenAILLM
+
+__all__ = ["LLM", "LLMError", "LLMResponse", "LLMResult", "LLMUnavailable", "Message", "active_key", "generate",
+           "get_llm", "set_active"]
+
+log = logging.getLogger(__name__)
+ACTIVE_KEY = "llm.active"  # app_settings: 관리자 화면에서 고른 모델
+PROVIDERS: dict[str, type[LLM]] = {"none": NoneLLM, "anthropic": ClaudeLLM, "openai": OpenAILLM, "local": LocalLLM}
+PII_NOTICE = ("\n\n[개인정보 보호] 입력의 [인물1]·[휴대전화1] 같은 표시는 개인정보를 가린 가명입니다. "
+              "표시를 바꾸지 말고 필요한 곳에 그대로 옮겨 쓰세요.")
+
+_cache: dict[str, LLM] = {}
+_cache_lock = threading.Lock()
+_override: dict[str, str | None] = {"key": None}
+
+
+# ───────────────────────── 모델 고르기 ─────────────────────────
+
+def active_key() -> str:
+    """지금 쓰는 모델: 관리자 화면에서 고른 값이 있으면 그것, 없으면 config.yaml(LLM_ACTIVE)."""
+    profiles = get_settings().llm.profiles
+    chosen = _override["key"]
+    return chosen if chosen in profiles else get_settings().llm.active
+
+
+def load_override() -> None:
+    """앱 시작 때 DB 에 저장된 화면 선택을 읽는다."""
+    try:
+        _override["key"] = state.get_value(ACTIVE_KEY)
+    except Exception as e:  # noqa: BLE001 — DB 를 아직 쓸 수 없으면 설정 파일 값을 쓴다
+        log.warning("LLM 모델 선택을 읽지 못했습니다: %s", e)
+
+
+def set_active(key: str | None) -> LLM:
+    """화면에서 모델을 바꾼다(None 이면 설정 파일 기본값으로). 다른 이 PC 모델은 메모리에서 내린다."""
+    if key is not None and key not in get_settings().llm.profiles:
+        raise LLMError(f"config.yaml 에 없는 LLM 프로필입니다: {key}")
+    state.set_value(ACTIVE_KEY, key)
+    _override["key"] = key
+    new_key = active_key()
+    keep = {new_key, *get_settings().llm.fallback}
+    with _cache_lock:
+        for k, llm in _cache.items():
+            if k not in keep and llm.loaded:
+                llm.unload()
+    return get_llm(new_key)
+
+
+def get_llm(key: str | None = None) -> LLM:
+    """프로필 이름으로 어댑터를 만든다(프로세스 안에서 한 번만 — 이 PC 모델은 한 번 불러 계속 쓴다)."""
+    settings = get_settings()
+    key = key or active_key()
+    with _cache_lock:
+        if key not in _cache:
+            profile = settings.llm.profiles.get(key)
+            if profile is None:
+                raise LLMError(f"config.yaml 에 없는 LLM 프로필입니다: {key}")
+            cls = PROVIDERS.get(profile.provider)
+            if cls is None:
+                raise LLMError(f"알 수 없는 LLM provider: {profile.provider}")
+            _cache[key] = cls(key, profile, settings.llm.timeout_sec)
+            if profile.provider == "local":
+                try:
+                    _cache[key].measure = dict(state.get_value(MEASURE_PREFIX + key) or {})
+                except Exception:  # noqa: BLE001 — DB 없이 쓰는 경우
+                    pass
+        return _cache[key]
+
+
+def reset_clients(env_name: str) -> None:
+    """API 키를 바꾸면 그 키를 쓰는 어댑터를 새로 만든다(만들 때 읽은 키를 버린다)."""
+    with _cache_lock:
+        for k in [k for k, m in _cache.items() if m.profile.api_key_env == env_name]:
+            _cache.pop(k)
+
+
+def options() -> list[dict]:
+    """초안·질의응답 화면에서 고를 수 있는 AI 목록(쓸 수 있는지 함께)."""
+    out = []
+    for key, prof in get_settings().llm.profiles.items():
+        st = get_llm(key).status()
+        out.append({"key": key, "label": prof.label or key, "kind": prof.kind, "external": prof.external,
+                    "ready": st["state"] in ("ready", "missing"), "state": st["state"], "message": st.get("message", ""),
+                    "korean": prof.info.korean})
+    return out
+
+
+def prepare_in_background() -> None:
+    """활성 모델이 이 PC 모델이면 앱 시작 때 미리 내려받아 불러 둔다(실패해도 앱은 동작)."""
+    m = get_llm()
+    if not isinstance(m, LocalLLM) or get_settings().app.offline and not m.is_downloaded():
+        return
+
+    def run():
+        try:
+            m.ensure_ready()
+        except Exception as e:  # noqa: BLE001 — 네트워크가 막힌 환경 등
+            log.warning("LLM 모델 준비 실패(%s): %s", m.key, e)
+    threading.Thread(target=run, name="llm-prepare", daemon=True).start()
+
+
+def chain(profile: str | None = None, fallback: bool = True) -> list[str]:
+    """시도할 모델 순서: 지정한 모델(없으면 활성 모델) → fallback. 'none' 에서 멈춘다."""
+    order: list[str] = []
+    for key in [profile or active_key(), *(get_settings().llm.fallback if fallback else [])]:
+        if key in order:
+            continue
+        order.append(key)
+        if get_settings().llm.profiles.get(key) is None or get_settings().llm.profiles[key].provider == "none":
+            break
+    return order
+
+
+# ───────────────────────── 호출 ─────────────────────────
+
+@dataclass
+class LLMResult:
+    text: str
+    data: dict | list | None
+    profile: str
+    model: str
+    kind: str
+    external: bool
+    elapsed_ms: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    pii_replaced: int = 0                                   # 가명으로 바꿔 보낸 개인정보 수(외부 모델)
+    sent: list[str] = field(default_factory=list)           # 실제로 보낸 글(시스템 지시 + 대화, 확인용)
+    attempts: list[dict] = field(default_factory=list)      # 앞서 실패한 모델과 사유
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def notice(self) -> str:
+        errors = [f"{a['profile']}: {a['error']}" for a in self.attempts]
+        return ("앞 모델이 실패해 다음 모델을 썼습니다 — " + "; ".join(errors)) if errors else ""
+
+
+def _rules(project_id: int | None):
+    """프로젝트에서 사람이 검토한 개인정보 규칙(놓친 값 추가 · 오탐 제외)도 가명처리에 반영한다."""
+    if not project_id or not state.enabled():
+        return [], set()
+    from ..db import SessionLocal
+    from ..pii.service import load_rules
+
+    db = SessionLocal()
+    try:
+        return load_rules(db, project_id)
+    finally:
+        db.close()
+
+
+def _check_rate() -> None:
+    limit = get_settings().llm.calls_per_hour
+    if limit <= 0 or not state.enabled():
+        return
+    from sqlalchemy import func, select
+
+    from ..db import SessionLocal
+    from ..models import LLMCall
+
+    db = SessionLocal()
+    try:
+        since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
+        used = db.scalar(select(func.count(LLMCall.id)).where(LLMCall.external.is_(True), LLMCall.at >= since)) or 0
+    finally:
+        db.close()
+    if used >= limit:
+        raise LLMError(f"외부 AI API 시간당 호출 한도({limit}회)에 닿았습니다. 잠시 후 다시 시도하세요.")
+
+
+def _record(**row) -> None:
+    if not state.enabled():
+        return
+    try:
+        from ..db import SessionLocal
+        from ..models import LLMCall
+
+        db = SessionLocal()
+        try:
+            db.add(LLMCall(**row))
+            db.commit()
+        finally:
+            db.close()
+    except Exception as e:  # noqa: BLE001 — 기록 실패가 기능을 막지 않게
+        log.debug("LLM 호출 기록 실패: %s", e)
+
+
+def generate(prompt: str | None = None, *, messages: list[Message] | None = None, system: str = "",
+             schema: dict | None = None, max_tokens: int | None = None, profile: str | None = None,
+             task: str = "", project_id: int | None = None, fallback: bool = True) -> LLMResult:
+    """모델에 묻는다. prompt(한 번 묻기) 또는 messages(대화)를 준다. schema 를 주면 JSON 으로 받아 result.data 에 둔다.
+    profile 을 주면 그 모델로(fallback=False 면 그 모델만) 묻는다."""
+    from ..pii.deidentify import Pseudonymizer
+    from ..pii.service import detector
+
+    msgs = messages if messages is not None else [{"role": "user", "content": prompt or ""}]
+    attempts: list[dict] = []
+    for key in chain(profile, fallback):
+        llm = get_llm(key)
+        if isinstance(llm, NoneLLM):
+            break
+        prof = llm.profile
+        sys_text, send, pseudo = system, msgs, None
+        try:
+            if prof.external:
+                _check_rate()
+                include, exclude = _rules(project_id)
+                pseudo = Pseudonymizer(detector(), get_settings().pii.llm_restore_types, include, exclude)
+                texts = pseudo.apply_all([system, *(m["content"] for m in msgs)])
+                sys_text = texts[0] + (PII_NOTICE if pseudo.count else "")
+                send = [{"role": m["role"], "content": t} for m, t in zip(msgs, texts[1:])]
+            resp = llm.generate(send, system=sys_text, schema=schema, max_tokens=max_tokens)
+        except LLMUnavailable:
+            continue
+        except LLMError as e:
+            log.warning("LLM 호출 실패(%s): %s", key, e)
+            attempts.append({"profile": key, "error": str(e)})
+            _record(profile=key, model=llm.model_name, task=task, project_id=project_id, external=prof.external,
+                    ok=False, error=str(e)[:1000], pii_replaced=pseudo.count if pseudo else 0)
+            continue
+        text, data = resp.text, resp.data
+        if pseudo:
+            text, data = pseudo.restore(text), pseudo.restore_obj(data)
+        replaced = pseudo.count if pseudo else 0
+        _record(profile=key, model=resp.model, task=task, project_id=project_id, external=prof.external, ok=True,
+                input_tokens=resp.input_tokens, output_tokens=resp.output_tokens, elapsed_ms=resp.elapsed_ms,
+                pii_replaced=replaced)
+        return LLMResult(
+            text=text, data=data, profile=key, model=resp.model, kind=prof.kind, external=prof.external,
+            elapsed_ms=resp.elapsed_ms, input_tokens=resp.input_tokens, output_tokens=resp.output_tokens,
+            pii_replaced=replaced, sent=[sys_text, *(m["content"] for m in send)], attempts=attempts, extra=resp.extra,
+        )
+    if attempts:
+        raise LLMError("AI 호출에 실패했습니다 — " + "; ".join(f"{a['profile']}: {a['error']}" for a in attempts))
+    raise LLMUnavailable("AI 미사용 설정입니다(관리자 화면 [LLM 모델] 또는 .env 의 LLM_ACTIVE 에서 모델을 고르세요).")

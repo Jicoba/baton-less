@@ -117,6 +117,60 @@ class PIIRule(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class Handover(Base):
+    """인수인계서(프로젝트마다 하나). 지금 내용(content)과 검토 상태를 두고, 바뀔 때마다 HandoverRevision 에 판을 남긴다.
+
+    content = {"sections": [{"key", "title", "generated_by", "notice", "review", "items": [항목…]}]}
+    항목 = {"id", "text", "origin": rule|llm|user, "certainty", "flags", "review": draft|edited|confirmed, "data",
+            "citations": [{"document_id", "chunk_id", "seg", "label", "rel_path", "quote", "kind"}]}
+    """
+    __tablename__ = "handovers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), unique=True)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | in_review | approved | published
+    version_no: Mapped[int] = mapped_column(Integer, default=0)
+    published_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    info: Mapped[dict] = mapped_column(JSONB, default=dict)      # 기관·부서·담당 업무·전임자·후임자·인계일
+    content: Mapped[dict] = mapped_column(JSONB, default=dict)
+    generated_with: Mapped[str] = mapped_column(String(300), default="")
+    approved_by: Mapped[str] = mapped_column(String(100), default="")
+    approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class HandoverRevision(Base):
+    """인수인계서 판(버전). 생성·저장·승인·게시·복원 때마다 그때의 내용 전체를 남긴다(비교·복원의 기준)."""
+    __tablename__ = "handover_revisions"
+    __table_args__ = (UniqueConstraint("handover_id", "version_no"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    handover_id: Mapped[int] = mapped_column(ForeignKey("handovers.id", ondelete="CASCADE"), index=True)
+    version_no: Mapped[int] = mapped_column(Integer)
+    action: Mapped[str] = mapped_column(String(20))  # generate | save | approve | publish | reopen | restore
+    status: Mapped[str] = mapped_column(String(20), default="")
+    author: Mapped[str] = mapped_column(String(100), default="")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    content: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class QALog(Base):
+    """후임자 질의응답 기록(질문·답·근거). 답이 도움이 되었는지 표시(feedback)를 받는다."""
+    __tablename__ = "qa_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text, default="")
+    citations: Mapped[list] = mapped_column(JSONB, default=list)
+    mode: Mapped[str] = mapped_column(String(20), default="rules")  # llm | rules
+    model: Mapped[str] = mapped_column(String(200), default="")
+    basis: Mapped[str] = mapped_column(String(100), default="")     # 근거로 쓴 인수인계서 판
+    feedback: Mapped[str] = mapped_column(String(10), default="")   # up | down
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class CatalogItem(Base):
     """관리자 화면의 기술 스택(stack) · 참고 자료(ref) · 참고 사례 기능 적용 현황(feature).
 
@@ -142,6 +196,24 @@ class AppSetting(Base):
     key: Mapped[str] = mapped_column(String(200), primary_key=True)
     value: Mapped[dict] = mapped_column(JSONB, default=dict)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class LLMCall(Base):
+    """AI(LLM) 호출 기록 — 관리자 화면 표시와 외부 API 시간당 한도에 쓴다. 보낸 글과 답은 저장하지 않는다."""
+    __tablename__ = "llm_calls"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    profile: Mapped[str] = mapped_column(String(100))
+    model: Mapped[str] = mapped_column(String(200), default="")
+    task: Mapped[str] = mapped_column(String(100), default="")
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
+    external: Mapped[bool] = mapped_column(Boolean, default=False)
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    elapsed_ms: Mapped[int] = mapped_column(Integer, default=0)
+    pii_replaced: Mapped[int] = mapped_column(Integer, default=0)  # 가명으로 바꿔 보낸 개인정보 수
 
 
 class Job(Base):

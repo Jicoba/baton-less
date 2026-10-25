@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from . import extract
 from .embed import EmbeddingError, get_embedder
+from .handover.classify import classify_into
 from .models import Chunk, Document, DocumentFile, PIIFinding, Segment
 from .pii.service import detect_project, masked_chunk_texts
 from .search import build_search_text
@@ -163,7 +164,10 @@ def _extract_document(db: Session, doc: Document, settings: Settings) -> list[Se
     data = db.get(DocumentFile, doc.id).data
     ex = extract.extract(data, doc.filename, settings.ingest.max_chars_per_file)
     doc.warnings = ex.result.warnings
-    doc.meta = {k: v for k, v in ex.result.meta.items() if isinstance(v, (str, int, float, list))} | {"format": ex.format}
+    old = doc.meta or {}
+    # 사람이 정했거나 문서시스템이 알려 준 성격, 문서시스템 정보(문서번호 등)는 다시 처리해도 남긴다.
+    kept = {k: v for k, v in old.items() if k.startswith("source") or (k.startswith("kind") and old.get("kind_by") in ("user", "source"))}
+    doc.meta = {k: v for k, v in ex.result.meta.items() if isinstance(v, (str, int, float, list))} | {"format": ex.format} | kept
     doc.processed_at = dt.datetime.now(dt.timezone.utc)
     if ex.error:
         doc.status, doc.error = "failed", ex.error
@@ -173,6 +177,7 @@ def _extract_document(db: Session, doc: Document, settings: Settings) -> list[Se
     db.add_all(segs)
     db.flush()
     doc.title = (str(ex.result.meta.get("title") or "")[:500]) or PurePosixPath(doc.filename).stem
+    classify_into(doc, [s.text for s in segs[:40]])  # 공식문서 · 개인메모 · 참고자료 · 메일 · 외부자료
     doc.segment_count = len(segs)
     doc.char_count = sum(len(s.text) for s in segs)
     doc.status, doc.error = "done", ""

@@ -136,3 +136,40 @@ def test_all_mock_files_extract_or_explain():
     for p in files:
         ex = _run(p)
         assert ex.result.segments or ex.error, p
+
+
+def test_odt_official_document_body(tmp_path):
+    """업무관리시스템에서 내려받은 공문 본문(ODT): 머리 표·제목·띄어쓰기·글상자·병합 칸."""
+    ex = _run(fixtures.make_odt(tmp_path / "(본문) 계약 의뢰.odt"))
+    assert ex.format == "odt" and not ex.error, ex.error
+    texts = _texts(ex)
+    assert "하반기 교육장 대관 협조 요청" in texts
+    assert "1. 대관 기간:  2026. 1. 1.~12. 31." in texts or "1. 대관 기간: 2026. 1. 1.~12. 31." in texts
+    assert "붙임 참조" in texts  # 글상자 안 문단
+    assert any(s.kind == "heading" for s in ex.result.segments)
+    assert any("소회의실" in t and "300" in t for t in texts)
+    labels = {s.label for s in ex.result.segments}
+    assert {"표 1 1행", "문단 1"} <= labels and any(x.startswith("표 2 ") for x in labels)
+
+
+def test_pptx_slides_in_presentation_order(tmp_path):
+    ex = _run(fixtures.make_pptx(tmp_path / "요약장표.pptx"))
+    assert ex.format == "pptx" and not ex.error, ex.error
+    segs = ex.result.segments
+    assert [s.text for s in segs[:2]] == ["첫 장 제목", "요약\n둘째 줄"]  # 슬라이드 목록 순서(파일 번호 아님)
+    assert segs[0].kind == "heading" and segs[0].label == "슬라이드 1"
+    assert any(s.label.startswith("슬라이드 2 표1") and "교육용 노트북" in s.text and "4,500만원" in s.text for s in segs)
+
+
+def test_encrypted_office_and_scanned_pdf_reasons(tmp_path):
+    from app.extract import _encrypted_ooxml
+
+    assert not _encrypted_ooxml(fixtures.make_xlsx(tmp_path / "a.xlsx").read_bytes())
+    # 글자 없는 PDF(스캔 문서와 같음)
+    from reportlab.pdfgen import canvas
+    pdf = tmp_path / "scan.pdf"
+    c = canvas.Canvas(str(pdf))
+    c.rect(50, 50, 400, 600)
+    c.save()
+    ex = _run(pdf)
+    assert "스캔 이미지로 추정" in ex.error

@@ -1,0 +1,8 @@
+# HTTPS 앞단(deploy/compose.web.yml). 인증서는 자동 발급·갱신.
+{$SITE_ADDRESS} {
+	encode gzip
+	request_body {
+		max_size 320MB
+	}
+	reverse_proxy app:8000
+}

@@ -19,11 +19,16 @@ class AppSection(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8000
     data_dir: str = "./data"
+    models_dir: str = ""      # 임베딩·LLM 모델 파일 보관 위치(비우면 data_dir/models)
     access_code: str = ""
+    admin_code: str = ""      # 지정하면 설정 바꾸기(모델·API 키·내려받기·관리 목록)에 이 코드가 필요하다(공개 서버용)
+    notice: str = ""          # 화면 위에 띄울 안내(예: 웹 체험판 한도)
     load_demo: bool = True
     offline: bool = False  # 외부 통신 차단(모델 내려받기·외부 API 사용 안 함, 폐쇄망용)
     max_upload_mb: int = 300
     max_file_mb: int = 50
+    max_files: int = 0        # 프로젝트 하나에 올릴 수 있는 파일 수(0: 제한 없음)
+    max_projects: int = 0     # 만들 수 있는 프로젝트 수(데모 제외, 0: 제한 없음)
 
 
 class DatabaseSection(BaseModel):
@@ -99,9 +104,75 @@ class SearchSection(BaseModel):
     top_k: int = 20
 
 
+class LLMInfo(BaseModel):
+    """관리자 화면 [LLM 모델]에서 모델을 고를 때 보여 주는 안내(호출에는 쓰지 않는다)."""
+    summary: str = ""
+    params: str = ""          # 매개변수 수(예: 1B)
+    korean: bool = False
+    min_ram_gb: int = 0       # 이 PC 에서 직접 돌릴 때 권장 메모리(GB)
+    ram_mb: int = 0           # 불러올 때 더 쓰는 메모리(개발 PC 실측)
+    download_mb: int = 0
+    speed: str = ""           # 개발 PC 실측 생성 속도 등
+    license: str = ""
+    url: str = ""
+    pros: list[str] = Field(default_factory=list)
+    cons: list[str] = Field(default_factory=list)
+
+
+class LLMProfile(BaseModel):
+    label: str = ""
+    provider: str  # anthropic | openai | local | none
+    model: str = ""
+    base_url: str = ""
+    api_key_env: str = ""
+    external: bool = False      # 외부 서비스면 개인정보를 가명처리한 글만 보낸다
+    max_tokens: int = 4096      # 한 번에 생성할 최대 토큰(요청에서 따로 정하지 않을 때)
+    temperature: float | None = None  # 비우면 모델 기본값(Claude 최신 모델·OpenAI 추론 모델은 보내지 않는다)
+    # anthropic(Claude)
+    effort: str = ""            # low | medium | high | xhigh | max (비우면 모델 기본값)
+    server_fallback: bool = False  # 안전 분류기가 거절하면 서버가 권장 대체 모델로 다시 처리
+    # openai(ChatGPT · OpenAI 호환 서버)
+    reasoning_effort: str = ""  # none | low | medium | high … (비우면 보내지 않음)
+    json_mode: str = "json_schema"  # json_schema | json_object | none
+    # local(이 PC 에서 ONNX Runtime 으로 직접 실행)
+    repo: str = ""
+    revision: str = ""
+    file: str = ""
+    extra_files: list[str] = Field(default_factory=list)
+    tokenizer_file: str = "tokenizer.json"
+    chat_format: str = ""       # gemma | exaone | chatml
+    max_context: int = 4096     # 입력+출력 토큰 상한(CPU 메모리·속도 보호)
+    max_context_gpu: int = 0    # GPU(CUDA)로 돌 때 상한(0 이면 max_context). GPU 는 긴 입력도 빨리 읽는다
+    repetition_penalty: float = 1.1
+    info: LLMInfo = Field(default_factory=LLMInfo)
+
+    @property
+    def api_key(self) -> str:
+        return os.environ.get(self.api_key_env, "") if self.api_key_env else ""
+
+    @property
+    def kind(self) -> str:
+        """local(이 PC) | server(Ollama·vLLM 등 로컬 서버) | api(외부 상용 API) | none"""
+        if self.provider == "local":
+            return "local"
+        if self.provider in ("anthropic", "openai"):
+            return "api" if self.external else "server"
+        return "none"
+
+
+class LLMSection(BaseModel):
+    active: str = "none"
+    fallback: list[str] = Field(default_factory=list)  # 활성 모델이 실패하면 차례로 시도
+    timeout_sec: int = 300
+    calls_per_hour: int = 0     # 외부 API 시간당 호출 상한(0: 제한 없음, 공개 URL 운영 때 비용 보호)
+    local_device: str = "auto"  # 이 PC 모델 실행 장치: auto(GPU 판 런타임이 있으면 CUDA, 없으면 CPU) | cpu | cuda
+    profiles: dict[str, LLMProfile]
+
+
 class PIISection(BaseModel):
     enabled_types: list[str] = Field(default_factory=list)
     default_policy: dict[str, str] = Field(default_factory=dict)
+    llm_restore_types: list[str] = Field(default_factory=list)  # 외부 LLM 응답에서 원래 값으로 되돌릴 유형
 
 
 class IngestSection(BaseModel):
@@ -111,17 +182,59 @@ class IngestSection(BaseModel):
     max_chars_per_file: int = 300_000
 
 
+class HandoverSectionCfg(BaseModel):
+    """인수인계서 섹션 하나(기관 서식에 맞게 config.yaml 에서 순서·제목·찾을 말을 바꾼다)."""
+    key: str
+    title: str
+    mode: str = "ai"            # ai: AI 를 쓸 수 있으면 AI 로 정리 | rules: 늘 규칙(연락처·문서 목록처럼 정확성이 중요한 것)
+    builder: str = "cue"        # 규칙으로 만드는 방법: schedule | issues | roles | contacts | documents | folders | budget | cue
+    queries: list[str] = Field(default_factory=list)  # 근거를 찾을 검색어
+    cues: list[str] = Field(default_factory=list)     # 규칙 모드에서 문장을 고르는 단서 낱말
+    prefer: list[str] = Field(default_factory=list)   # 먼저 쓸 문서 성격(official · memo · reference · email · external)
+    guide: str = ""             # AI 에 주는 작성 안내
+    max_items: int = 8
+
+
+class HandoverSection(BaseModel):
+    title: str = "사무 인계·인수서"
+    evidence_chars: int = 12000   # 상용 API 로 섹션마다 보낼 근거 글자 수 상한(이 PC 모델은 max_context 에 맞춰 줄인다)
+    evidence_count: int = 14      # 섹션마다 고를 근거 청크 수 상한
+    sections: list[HandoverSectionCfg] = Field(default_factory=list)
+
+
+class ConnectorCfg(BaseModel):
+    """문서시스템 연계(app/connectors.py)."""
+    label: str = ""
+    provider: str = "mock"      # mock(모의 시스템) | http(REST API)
+    base_url: str = ""
+    api_key_env: str = ""
+
+    @property
+    def api_key(self) -> str:
+        return os.environ.get(self.api_key_env, "") if self.api_key_env else ""
+
+
 class Settings(BaseModel):
     app: AppSection
     database: DatabaseSection
     embedding: EmbeddingSection
+    llm: LLMSection
     search: SearchSection
     pii: PIISection
     ingest: IngestSection
+    handover: HandoverSection = Field(default_factory=HandoverSection)
+    connectors: dict[str, ConnectorCfg] = Field(default_factory=dict)
 
     @property
     def data_path(self) -> Path:
         p = Path(self.app.data_dir)
+        return p if p.is_absolute() else (ROOT_DIR / p).resolve()
+
+    @property
+    def models_path(self) -> Path:
+        if not self.app.models_dir:
+            return self.data_path / "models"
+        p = Path(self.app.models_dir)
         return p if p.is_absolute() else (ROOT_DIR / p).resolve()
 
     @property

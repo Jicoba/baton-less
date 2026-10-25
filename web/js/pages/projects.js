@@ -8,12 +8,13 @@ export async function render(main) {
     <div class="page-head">
       <div>
         <h1>프로젝트</h1>
-        <p class="sub">전임자 업무 폴더 하나를 프로젝트 하나로 다룹니다. 폴더를 올리면 문서를 추출해 검색과 개인정보 점검을 할 수 있습니다.</p>
+        <p class="sub">전임자 업무 폴더 하나를 프로젝트 하나로 다룹니다. 폴더를 올리면 문서를 추출해 출처가 붙은 인수인계서 초안을 만듭니다.</p>
       </div>
       <div class="actions"><button class="btn primary" id="new-project">새 프로젝트</button></div>
     </div>
     <div class="notice" style="margin-bottom:16px">
-      <b>진행 순서</b> — ① 자료 투입: 업무 폴더를 통째로 올리기 → ② 검색: 의미·키워드로 찾기 → ③ 개인정보: 탐지 결과 검토 후 비식별본 내려받기
+      <b>진행 순서</b> — ① 자료 투입: 업무 폴더를 통째로 올리기 → ② 검색 → ③ 개인정보 검토 → ④ 인수인계서 초안(출처 연결)을 전임자가 검토·승인·게시
+      → 후임자는 ⑤ 업무 달력 · ⑥ 질의응답 · ⑦ 업무매뉴얼로 이어받기. AI 는 [AI 설정]에서 고릅니다(없어도 규칙으로 동작).
     </div>
     ${projects.length ? html`<div class="grid-3">${projects.map(card)}</div>`
       : html`<div class="card empty">아직 프로젝트가 없습니다. [새 프로젝트]를 눌러 시작하세요.</div>`}

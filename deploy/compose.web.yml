@@ -1,0 +1,25 @@
+# ─────────────────────────────────────────────────────────────
+# 서버(VM) 한 대에 HTTPS 로 공개 — docker-compose.yml 위에 덧씌운다(오라클 클라우드 무료 VM · 기관 서버 등).
+#   SITE_ADDRESS=baton.예시.kr  (도메인이 없으면 공인 IP 로 1.2.3.4.sslip.io)
+#   docker compose -f docker-compose.yml -f deploy/compose.web.yml up -d --build
+# 인증서는 Caddy 가 자동으로 받는다(80·443 포트를 열어 둔다). 앱 8000 포트는 밖으로 열지 않는다.
+# 비밀값·한도는 .env 에(APP_ACCESS_CODE · APP_ADMIN_CODE · ANTHROPIC_API_KEY · MAX_FILES · APP_NOTICE …).
+# ─────────────────────────────────────────────────────────────
+services:
+  app:
+    ports: !reset []
+    expose: ["8000"]
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?SITE_ADDRESS 를 지정하세요}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  caddy_data:

@@ -77,3 +77,23 @@ def test_pseudonym_is_consistent():
     assert b == "성명: [인물2]" and c == "담당자: [인물1]"
     assert [r["pseudonym"] for r in deid.pseudonym_table] == ["[인물1]", "[인물2]"]
     assert all("박지훈" not in r["masked"] for r in deid.pseudonym_table)
+
+
+def test_false_positives_found_in_real_work_files():
+    """실제 업무자료 시험에서 나온 오탐 유형(값은 합성): 직위 앞 일반 낱말·회사 이름, 승인번호, 프로그램 판 번호."""
+    from app.pii import PIIDetector
+
+    det = PIIDetector()
+
+    def found(text, kind):
+        return [m.value for m in det.detect(text) if m.type == kind]
+
+    assert found("결제조건 : 현금결제 담당자 : 김가온 대리", "PERSON") == ["김가온"]
+    assert found("기관은 정규 교수 및 교직원을 1로 계산", "PERSON") == []
+    assert found("상 호 : 주식회사 가온 대표 이사 : 이나래", "PERSON") == []
+    assert found("타사 기술에 대해 전적으로 책임을 집니다", "PERSON") == []
+    assert found("성명: 허준", "PERSON") == ["허준"] and found("남궁민수 주무관", "PERSON") == ["남궁민수"]
+    assert found("전자세금계산서 승인번호 20261008-41000000-12345678", "CARD") == []
+    assert found("카드번호 4111-1111-1111-1111", "CARD") == ["4111-1111-1111-1111"]
+    assert found("품목: ImageMagick 7.1.1.47-1 harfbuzz", "IP") == [] and found("웹한글 v1.0.10.80", "IP") == []
+    assert found("서버 IP 192.168.0.10 접속", "IP") == ["192.168.0.10"]

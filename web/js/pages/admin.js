@@ -1,7 +1,8 @@
-// 관리자: 구현 단계(docs/roadmap.yaml) · 사례 적용 · 기술 스택 · 참고 자료(DB) · 임베딩 모델 · 시스템
+// 관리자: 구현 단계(docs/roadmap.yaml) · 사례 적용 · 기술 스택 · 참고 자료(DB) · 임베딩 모델 · LLM 모델 · 시스템
 import { api, waitJob } from "../api.js";
 import { $, $$, fmtNum, html, mount, progressBar, toast } from "../ui.js";
 import { renderCatalog } from "./admin_catalog.js";
+import { renderLLM } from "./admin_llm.js";
 import { renderModels } from "./admin_models.js";
 
 export const STATUS = { done: ["ok", "구현 완료"], doing: ["warn", "구현 중"], ready: ["ready", "구현 준비"], todo: ["muted", "예정"], skip: ["skip", "채택 안 함"] };
@@ -9,7 +10,7 @@ const CHECK = { ok: ["ok", "통과"], warn: ["warn", "확인 필요"], fail: ["f
 const OPEN_KEY = "baton.admin.open";
 const TABS = [
   ["roadmap", "구현 단계"], ["cases", "사례 적용"], ["stack", "기술 스택"], ["refs", "참고 자료"],
-  ["models", "임베딩 모델"], ["system", "시스템"],
+  ["models", "임베딩 모델"], ["llm", "LLM 모델"], ["system", "시스템"],
 ];
 
 export async function render(main, { query, refreshNav }) {
@@ -19,7 +20,7 @@ export async function render(main, { query, refreshNav }) {
     <div class="page-head">
       <div>
         <h1>관리자</h1>
-        <p class="sub">구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, 이 PC 에 맞는 임베딩 모델을 관리합니다.</p>
+        <p class="sub">구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, 이 PC 에 맞는 임베딩 모델과 LLM(상용 API·공통기반 모델)을 관리합니다.</p>
       </div>
     </div>
     <nav class="tabbar" id="admin-tabs" role="tablist">
@@ -33,6 +34,7 @@ export async function render(main, { query, refreshNav }) {
     stack: (box) => renderCatalog(box, "stack", { goTab: show }),
     refs: (box) => renderCatalog(box, "refs", { goTab: show }),
     models: (box) => renderModels(box, { refreshNav }),
+    llm: (box) => renderLLM(box),
     system: (box) => renderSystem(box, { refreshNav }),
   };
 
@@ -189,6 +191,7 @@ async function renderSystem(box, { refreshNav }) {
             <dt>DB</dt><dd>${d.mode === "embedded" ? "내장 PostgreSQL(pgserver)" : "외부 PostgreSQL"} ${d.postgres} · pgvector ${d.pgvector}</dd>
             <dt>접근 코드</dt><dd>${system.access_code ? "사용 중" : "사용 안 함"}</dd>
             <dt>오프라인 모드</dt><dd>${system.offline ? "켜짐(모델 내려받기·외부 API 차단)" : "꺼짐"}</dd>
+            <dt>LLM</dt><dd><a href="#/admin?tab=llm">${system.llm.label}</a> <span class="muted small">— ${system.llm.status.message}</span></dd>
             <dt>자료</dt><dd>프로젝트 ${fmtNum(n.projects)} · 문서 ${fmtNum(n.documents)} · 청크 ${fmtNum(n.chunks)} · 개인정보 ${fmtNum(n.pii)}</dd>
           </dl>
           <hr class="sep">

@@ -1,8 +1,10 @@
 // ① 자료 투입·문서: 폴더째 올리기(선택·끌어놓기·ZIP) → 처리 진행률 → 문서 목록
 import { api, waitJob } from "../api.js";
-import { $, $$, fmtBadge, fmtBytes, fmtNum, html, mount, progressBar, splitPath, statusBadge, toast } from "../ui.js";
+import { $, $$, fmtBadge, fmtBytes, fmtNum, html, modal, mount, progressBar, splitPath, statusBadge, toast } from "../ui.js";
 
-const SUPPORTED = new Set(["hwp", "hwpx", "pdf", "xlsx", "xlsm", "xls", "csv", "docx", "txt", "md", "eml", "zip"]);
+const SUPPORTED = new Set(["hwp", "hwpx", "pdf", "xlsx", "xlsm", "xls", "csv", "docx", "odt", "pptx", "txt", "md", "eml", "zip"]);
+const KINDS = { official: ["info", "공식문서"], memo: ["warn", "개인메모"], reference: ["ready", "참고자료"], email: ["muted", "업무메일"],
+  external: ["outline", "외부자료"], unknown: ["muted", "미분류"] };
 const BATCH_BYTES = 16 * 1024 * 1024;
 const BATCH_FILES = 40;
 
@@ -17,7 +19,7 @@ export async function render(main, { project, refreshNav }) {
     <div class="page-head">
       <div>
         <h1>자료 투입 · 문서</h1>
-        <p class="sub">업무 폴더를 통째로 올리면 하위 파일(HWP·HWPX·PDF·엑셀·워드·텍스트·메일)을 추출하고, 개인정보를 찾고, 검색용 벡터를 만듭니다.</p>
+        <p class="sub">업무 폴더를 통째로 올리면 하위 파일(HWP·HWPX·PDF·엑셀·워드·ODT·PPTX·텍스트·메일)을 추출하고, 개인정보를 찾고, 검색용 벡터를 만듭니다.</p>
       </div>
       <div class="actions">
         <a class="btn" href="/api/projects/${pid}/markdown?deid=true" title="표·제목을 살린 마크다운(개인정보 가림) — 다른 AI 도구에 넣거나 후임자가 읽기 좋게">마크다운 ZIP(비식별)</a>
@@ -30,9 +32,11 @@ export async function render(main, { project, refreshNav }) {
       <div class="dropzone" id="dropzone">
         <div class="big">업무 폴더를 여기에 끌어다 놓으세요</div>
         <div class="muted small">하위 폴더까지 모두 읽습니다 · ZIP 도 됩니다 · 원본 파일은 바뀌지 않습니다(읽기 전용)</div>
+        <div class="tiny faint" id="limits" style="margin-top:4px"></div>
         <div class="row">
           <button class="btn primary" id="pick-folder">폴더 선택</button>
           <button class="btn" id="pick-files">파일 선택(ZIP 포함)</button>
+          <button class="btn ghost" id="pick-docsys" title="기관 문서관리시스템 API 에서 기록물을 골라 가져옵니다(연계 구조 — 모의 시스템)">문서시스템에서 가져오기</button>
         </div>
         <input type="file" id="folder-input" webkitdirectory directory multiple hidden>
         <input type="file" id="file-input" multiple hidden>
@@ -199,15 +203,17 @@ export async function render(main, { project, refreshNav }) {
     if (!docs.length) return mount($("#doc-table"), html`<div class="empty">아직 올린 자료가 없습니다. 위에서 업무 폴더를 올리세요.</div>`);
     mount($("#doc-table"), html`
       <div class="table-wrap"><table class="tbl">
-        <thead><tr><th>파일</th><th>형식</th><th>상태</th><th class="num">추출 단위</th><th class="num">개인정보</th><th class="num">크기</th></tr></thead>
+        <thead><tr><th>파일</th><th>형식</th><th title="공식문서·개인메모 등 — 눌러서 바꿀 수 있습니다">성격</th><th>상태</th><th class="num">추출 단위</th><th class="num">개인정보</th><th class="num">크기</th></tr></thead>
         <tbody>${rows.map((d) => {
           const [dir, name] = splitPath(d.rel_path);
           const clickable = d.status === "done";
           return html`<tr class="${clickable ? "clickable" : ""}" data-did="${clickable ? d.id : ""}">
             <td><div class="filename">${name}</div><div class="path">${dir}</div>
+              ${d.meta?.source_doc_no ? html`<div class="tiny muted">문서시스템 · ${d.meta.source_doc_no} · ${d.meta.source_dept || ""} ${d.meta.source_date || ""}</div>` : ""}
               ${d.error ? html`<div class="small" style="color:var(--fail)">${d.error}</div>` : ""}
               ${d.warnings.length ? html`<div class="small" style="color:var(--warn)">${d.warnings.join(" · ")}</div>` : ""}</td>
             <td>${fmtBadge(d.ext)}</td>
+            <td>${d.status === "done" ? kindCell(d) : ""}</td>
             <td>${statusBadge(d.status)}</td>
             <td class="num">${d.segment_count ? fmtNum(d.segment_count) : ""}</td>
             <td class="num">${d.pii_count ? html`<span class="badge warn">${d.pii_count}</span>` : ""}</td>
@@ -216,8 +222,79 @@ export async function render(main, { project, refreshNav }) {
         })}</tbody>
       </table></div>`);
     $$("#doc-table tr[data-did]").forEach((tr) => {
-      if (tr.dataset.did) tr.onclick = () => (location.hash = `#/p/${pid}/doc/${tr.dataset.did}`);
+      if (tr.dataset.did) tr.onclick = (e) => { if (!e.target.closest(".kind-select")) location.hash = `#/p/${pid}/doc/${tr.dataset.did}`; };
     });
+    $$("#doc-table .kind-select").forEach((sel) => (sel.onchange = async () => {
+      try {
+        const r = await api.patch(`/documents/${sel.dataset.did}/kind`, { kind: sel.value });
+        const d = docs.find((x) => x.id === Number(sel.dataset.did));
+        if (d) d.meta = { ...d.meta, kind: r.kind, kind_by: "user", kind_reason: "사람이 지정" };
+        toast(`문서 성격을 '${r.label}'(으)로 바꿨습니다. 초안을 다시 만들면 반영됩니다.`);
+        renderTable();
+      } catch (err) { toast(err.message, true); }
+    }));
+  }
+
+  function kindCell(d) {
+    const k = d.meta?.kind || "unknown";
+    const [cls] = KINDS[k] || KINDS.unknown;
+    return html`<select class="status-select kind-select badge ${cls}" data-did="${d.id}" title="${d.meta?.kind_reason || ""}" aria-label="문서 성격">
+      ${Object.entries(KINDS).map(([key, [, label]]) => html`<option value="${key}" ${key === k ? "selected" : ""}>${label}</option>`)}</select>`;
+  }
+
+  $("#pick-docsys").onclick = () => docsysDialog();
+
+  async function docsysDialog() {
+    let list;
+    try { list = await api.get("/connectors"); } catch (err) { return toast(err.message, true); }
+    const ready = list.filter((c) => c.status.state === "ready");
+    if (!ready.length) return toast("연결된 문서시스템이 없습니다(config.yaml 의 connectors).", true);
+    modal("문서시스템에서 가져오기", (body, close) => {
+      let key = ready[0].key;
+      let docs = [];
+      mount(body, html`<div class="stack" style="gap:10px">
+        <div class="small muted">폴더를 올리는 대신 문서관리시스템 API 에서 기록물(문서번호·생산부서·생산일자·기록물철)을 골라 가져옵니다.
+          가져온 문서는 폴더 투입과 똑같이 추출·개인정보·검색·인수인계서에 쓰이고, 출처에 문서번호가 함께 남습니다.</div>
+        <div class="row">
+          <select class="select input" id="ds-key" style="max-width:280px">${ready.map((c) => html`<option value="${c.key}">${c.label}</option>`)}</select>
+          <input class="input" id="ds-q" placeholder="제목·문서번호·부서로 찾기" style="flex:1;min-width:160px">
+          <button class="btn" id="ds-find">찾기</button>
+        </div>
+        <div id="ds-list"></div>
+        <div class="foot"><button class="btn" id="ds-cancel">취소</button><button class="btn primary" id="ds-import">가져오기</button></div>
+      </div>`);
+      const load = async () => {
+        const box = $("#ds-list", body);
+        mount(box, html`<div class="muted small">불러오는 중…</div>`);
+        try {
+          const r = await api.get(`/connectors/${encodeURIComponent(key)}/documents?q=${encodeURIComponent($("#ds-q", body).value)}`);
+          docs = r.documents;
+          mount(box, docs.length ? html`<div class="table-wrap"><table class="tbl"><thead><tr>
+              <th><input type="checkbox" id="ds-all" checked aria-label="모두 고르기"></th><th>문서번호</th><th>제목</th><th>부서</th><th>생산일자</th><th>기록물철</th></tr></thead>
+            <tbody>${docs.map((d, i) => html`<tr><td><input type="checkbox" data-ds="${i}" checked aria-label="고르기"></td><td class="small nowrap">${d.doc_no}</td>
+              <td class="small">${d.title}<div class="tiny faint">${d.kind} · ${d.filename}</div></td><td class="small">${d.dept}</td>
+              <td class="small nowrap">${d.date}</td><td class="small">${d.folder}</td></tr>`)}</tbody></table></div>`
+            : html`<div class="muted small">맞는 문서가 없습니다.</div>`);
+          const all = $("#ds-all", body);
+          if (all) all.onchange = () => $$("[data-ds]", body).forEach((c) => (c.checked = all.checked));
+        } catch (err) { mount(box, html`<div class="notice fail">${err.message}</div>`); }
+      };
+      $("#ds-key", body).onchange = (e) => { key = e.target.value; load(); };
+      $("#ds-find", body).onclick = load;
+      $("#ds-q", body).onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); load(); } };
+      $("#ds-cancel", body).onclick = close;
+      $("#ds-import", body).onclick = async () => {
+        const ids = $$("[data-ds]", body).filter((c) => c.checked).map((c) => docs[Number(c.dataset.ds)].id);
+        if (!ids.length) return toast("가져올 문서를 고르세요.", true);
+        try {
+          const r = await api.post(`/projects/${pid}/import`, { connector: key, ids });
+          close();
+          toast(`가져옴: 새 문서 ${r.added} · 바뀐 문서 ${r.updated} · 같은 문서 ${r.unchanged}`);
+          await follow(r.job);
+        } catch (err) { toast(err.message, true); }
+      };
+      load();
+    }, { wide: true });
   }
 
   $("#doc-filter").oninput = () => renderTable();
@@ -239,6 +316,13 @@ export async function render(main, { project, refreshNav }) {
 
   const p = await loadDocs();
   if (p.job) follow(p.job);
+  api.get("/session").then((s) => {
+    const l = s.limits || {};
+    const parts = [`파일 1개 ${l.max_file_mb}MB`, `한 번에 ${l.max_upload_mb}MB`];
+    if (l.max_files) parts.push(`프로젝트당 ${l.max_files}개`);
+    const el = $("#limits");
+    if (el) el.textContent = `이 ${l.max_files ? "서버" : "PC"}의 처리 한도: ${parts.join(" · ")} (한도는 실행하는 PC·서버 사양에 맞게 config.yaml·.env 에서 바꿉니다)`;
+  }).catch(() => {});
   return () => { stopped = true; };
 }
 

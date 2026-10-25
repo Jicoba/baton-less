@@ -43,7 +43,7 @@ export async function render(main, { project, query }) {
         ${EXAMPLES.map((e) => html`<button type="button" class="chip" data-example="${e}">${e}</button>`)}</div>
       <details class="small muted" style="margin-top:10px"><summary>검색 연산자</summary>
         <div style="margin-top:6px"><code>"10. 31."</code> 그대로 들어간 곳만 · <code>-메일</code> 그 낱말이 있는 곳 빼기 ·
-          <code>형식:pdf</code> (한글·엑셀·워드·메일·텍스트, 쉼표로 여러 개) · <code>폴더:회의</code> 경로에 그 글이 든 문서만</div></details>
+          <code>형식:pdf</code> (한글·엑셀·워드·공문(ODT)·파워포인트·메일·텍스트, 쉼표로 여러 개) · <code>폴더:회의</code> 경로에 그 글이 든 문서만</div></details>
     </div>
     <div id="results"></div>`);
 

@@ -27,6 +27,9 @@ from .settings import ROOT_DIR, get_settings
 log = logging.getLogger(__name__)
 MOCK_DIR = ROOT_DIR / "demo" / "mock_data"
 SNAPSHOT = ROOT_DIR / "demo" / "snapshot.json.gz"
+HANDOVER_SNAPSHOT = ROOT_DIR / "demo" / "handover_ai.json.gz"  # 미리 만든 AI 초안(키 없이도 AI 결과를 보여 준다)
+DEMO_INFO = {"org": "가온시", "dept": "디지털혁신과 디지털역량팀", "task": "공무원 디지털·AI 역량강화 교육 운영",
+             "predecessor": "김도윤 주무관", "successor": "", "date": ""}
 DEMO_NAME = "데모 · 가온시 디지털교육 업무"
 DEMO_DESC = "합성 모의데이터(가상의 가온시 디지털교육 담당자 업무 폴더). 실제 개인정보는 없습니다."
 
@@ -53,6 +56,7 @@ def load_demo(db: Session, force: bool = False) -> Project | None:
         return None
     existing = demo_project(db)
     if existing and not force:
+        demo_handover(db, existing)  # 예전에 불러온 데모에 인수인계서가 없으면 채운다(있으면 그대로)
         return existing
     if existing:
         db.delete(existing)
@@ -83,13 +87,77 @@ def load_demo(db: Session, force: bool = False) -> Project | None:
 
     pending = db.scalar(select(Document.id).where(Document.project_id == project.id, Document.status == "pending"))
     missing_vec = db.scalar(select(Chunk.id).where(Chunk.project_id == project.id, Chunk.embedding.is_(None)))
+    pid = project.id
+    if not pending:
+        demo_handover(db, project)
     if pending or (missing_vec and get_embedder().enabled):
-        pid = project.id
+        def run(s: Session, prog):
+            result = process_project(s, pid, prog)
+            demo_handover(s, s.get(Project, pid))
+            return result
         try:
-            start_job(db, pid, "ingest", lambda s, prog: process_project(s, pid, prog), "데모 자료 처리 대기 중")
+            start_job(db, pid, "ingest", run, "데모 자료 처리 대기 중")
         except JobBusy:
             pass
     return project
+
+
+def demo_handover(db: Session, project: Project) -> None:
+    """데모 인수인계서: v1 규칙 기반 초안(지금 만듦) → v2 미리 만든 AI 초안(있고 자료가 같으면). 이미 있으면 그대로 둔다."""
+    from .handover import draft, store
+
+    if store.get(db, project.id) is not None:
+        return
+    try:
+        results = draft.generate(db, project, DEMO_INFO, profile="none")
+        store.save_generated(db, project, results, DEMO_INFO, author="데모")
+        snap = _load_handover_snapshot(db, project.id)
+        if snap:
+            store.replace_content(db, store.get(db, project.id), snap["content"], snap.get("generated_with", ""), "데모",
+                                  f"AI 초안 — {snap.get('label', '')} (미리 만든 결과, {snap.get('created', '')[:10]})")
+    except Exception:  # noqa: BLE001 — 데모 초안이 실패해도 앱은 동작
+        db.rollback()
+        log.exception("데모 인수인계서를 만들지 못했습니다")
+
+
+def _load_handover_snapshot(db: Session, project_id: int) -> dict | None:
+    """미리 만든 AI 초안의 출처(파일 경로 · 청크 순번)를 이 DB 의 문서·청크 번호로 바꾼다. 자료가 바뀌었으면 쓰지 않는다."""
+    if not HANDOVER_SNAPSHOT.exists():
+        return None
+    snap = json.loads(gzip.decompress(HANDOVER_SNAPSHOT.read_bytes()))
+    docs = {d.rel_path: d for d in db.scalars(select(Document).where(Document.project_id == project_id))}
+    if any(docs.get(p) is None or docs[p].sha256 != sha for p, sha in snap.get("files", {}).items()):
+        log.info("모의데이터가 바뀌어 미리 만든 AI 초안을 쓰지 않습니다.")
+        return None
+    chunks = {(c.document_id, c.ord): c.id for c in db.scalars(select(Chunk).where(Chunk.project_id == project_id))}
+    for sec in snap["content"]["sections"]:
+        for it in sec["items"]:
+            for c in it["citations"]:
+                d = docs.get(c.pop("rel_path_key", c.get("rel_path")))
+                c["document_id"] = d.id if d else None
+                c["chunk_id"] = chunks.get((d.id, c.pop("chunk_ord", -1))) if d else None
+    return snap
+
+
+def export_handover_snapshot(db: Session, project_id: int, label: str, path: Path = HANDOVER_SNAPSHOT) -> dict:
+    """인수인계서 지금 내용을 출처를 파일 경로·청크 순번으로 바꿔 저장한다(scripts/build_demo_snapshot.py --handover)."""
+    from .handover import store
+
+    h = store.get(db, project_id)
+    docs = {d.id: d for d in db.scalars(select(Document).where(Document.project_id == project_id))}
+    ords = dict(db.execute(select(Chunk.id, Chunk.ord).where(Chunk.project_id == project_id)).all())
+    content = json.loads(json.dumps(h.content))
+    for sec in content["sections"]:
+        for it in sec["items"]:
+            for c in it["citations"]:
+                d = docs.get(c.get("document_id"))
+                c["rel_path_key"] = d.rel_path if d else c.get("rel_path")
+                c["chunk_ord"] = ords.get(c.get("chunk_id"), -1)
+    out = {"version": 1, "created": dt.datetime.now(dt.timezone.utc).isoformat(), "label": label,
+           "generated_with": h.generated_with, "files": {d.rel_path: d.sha256 for d in docs.values() if d.status == "done"},
+           "content": content}
+    path.write_bytes(gzip.compress(json.dumps(out, ensure_ascii=False).encode("utf-8"), mtime=0))
+    return {"bytes": path.stat().st_size, "items": sum(len(s["items"]) for s in content["sections"])}
 
 
 def _restore_document(db: Session, doc: Document, snap: dict, use_vectors: bool) -> None:

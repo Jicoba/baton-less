@@ -11,3 +11,6 @@
 *.eml -text
 # 모의데이터는 실제 업무 파일처럼 바이트 그대로 보관한다(CRLF·인코딩 포함).
 demo/mock_data/** -text
+# 윈도 실행 파일(배치)은 CRLF 로 둔다(LF 면 cmd 가 줄을 잘못 읽는 일이 있다).
+*.bat text eol=crlf
+*.sh text eol=lf

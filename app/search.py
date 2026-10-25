@@ -58,8 +58,8 @@ def build_tsquery(query: str) -> str | None:
 
 # ───────────────────────── 검색 연산자 ─────────────────────────
 _OP = re.compile(r'"([^"]+)"|(?<!\S)-(\S+)|(?<!\S)(형식|ext|폴더|path):(\S+)')
-_EXT_ALIAS = {"한글": ["hwp", "hwpx"], "엑셀": ["xlsx", "xlsm", "xls", "csv"], "워드": ["docx"], "메일": ["eml"],
-              "텍스트": ["txt", "md"]}
+_EXT_ALIAS = {"한글": ["hwp", "hwpx"], "엑셀": ["xlsx", "xlsm", "xls", "csv"], "워드": ["docx", "odt"], "메일": ["eml"],
+              "텍스트": ["txt", "md"], "공문": ["odt"], "ppt": ["pptx"], "파워포인트": ["pptx"]}
 
 
 @dataclass

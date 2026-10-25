@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import re
-from typing import Iterable
+from typing import Any, Iterable
 
-from .detector import TOKEN_NAMES, TYPE_LABELS, PIIMatch
+from .detector import TOKEN_NAMES, TYPE_LABELS, PIIDetector, PIIMatch
 
 METHODS = {"mask": "부분 가림", "pseudonym": "가명", "redact": "삭제(유형 표시)", "keep": "유지"}
 
@@ -80,3 +80,56 @@ class Deidentifier:
             {"type": t, "label": TYPE_LABELS.get(t, t), "pseudonym": p, "masked": mask_value(PIIMatch(t, 0, len(v), v))}
             for (t, v), p in self._pseudonyms.items()
         ]
+
+
+_TOKEN_RE = re.compile(r"\[\s*(" + "|".join(sorted(map(re.escape, TOKEN_NAMES.values()), key=len, reverse=True))
+                       + r")\s*(\d+)\s*\]")
+
+
+class Pseudonymizer(Deidentifier):
+    """외부(상용) LLM 으로 보낼 글의 개인정보를 가명 토큰([인물1]·[휴대전화1] 등)으로 바꾸고, 응답에서 되돌린다.
+
+    호출 한 번(시스템 지시·대화 전체)에 객체 하나를 쓰면 같은 값은 어디서나 같은 토큰이 된다.
+    응답에서는 restore_types 유형만 원래 값으로 되돌리고, 나머지(주민번호·카드 등)는 부분 가림 값으로 둔다.
+    """
+
+    def __init__(self, detector: PIIDetector, restore_types: Iterable[str] = (),
+                 include: Iterable[tuple[str, str]] = (), exclude: Iterable[tuple[str, str]] = ()):
+        super().__init__({t: "pseudonym" for t in TYPE_LABELS})
+        self.detector = detector
+        self.restore_types = set(restore_types)
+        self.include, self.exclude = list(include), set(exclude)
+        self.count = 0  # 바꾼 개인정보 수
+
+    def apply_all(self, texts: list[str]) -> list[str]:
+        """여러 글을 함께 가명처리한다. 한 글에서 문맥으로 찾은 이름은 다른 글에서 문맥 없이 나와도 바꾼다."""
+        known: set[str] = set()
+        for t in texts:
+            known.update(m.value for m in self.detector.detect(t, include=self.include, exclude=self.exclude)
+                         if m.type == "PERSON")
+        out = []
+        for t in texts:
+            matches = self.detector.detect(t, known, self.include, self.exclude)
+            self.count += len(matches)
+            out.append(self.apply(t, matches))
+        return out
+
+    def restore(self, text: str) -> str:
+        if not self._pseudonyms or not text:
+            return text
+        back = {}
+        for (pii_type, value), token in self._pseudonyms.items():
+            keep = pii_type in self.restore_types
+            back[token[1:-1]] = value if keep else mask_value(PIIMatch(pii_type, 0, len(value), value))
+        # 모델이 '[인물 1]'처럼 띄어 써도 되돌린다.
+        return _TOKEN_RE.sub(lambda m: back.get(m.group(1) + m.group(2), m.group(0)), text)
+
+    def restore_obj(self, data: Any) -> Any:
+        """JSON 응답(사전·목록) 안의 글을 모두 되돌린다."""
+        if isinstance(data, str):
+            return self.restore(data)
+        if isinstance(data, list):
+            return [self.restore_obj(v) for v in data]
+        if isinstance(data, dict):
+            return {k: self.restore_obj(v) for k, v in data.items()}
+        return data

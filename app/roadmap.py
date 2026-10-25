@@ -223,6 +223,44 @@ def check_embed_catalog(db: Session) -> CheckResult:
                              f"추천 {cat['recommended'] or '없음'} · {fits}")
 
 
+def check_llm(db: Session) -> CheckResult:
+    """LLM 설정(커밋 고정·대화 형식)과 지금 모델. 이 PC 모델이면 짧게 생성해 보고, 외부 API 는 비용 때문에 호출하지 않는다."""
+    from . import llm
+    from .llm.local import CHAT_FORMATS
+
+    profiles = get_settings().llm.profiles
+    bad = [k for k, p in profiles.items() if p.provider == "local" and (not p.revision or p.chat_format not in CHAT_FORMATS)]
+    unknown = [k for k, p in profiles.items() if p.provider not in llm.PROVIDERS]
+    if bad or unknown:
+        return CheckResult("fail", f"커밋 고정·대화 형식이 없는 이 PC 모델 {bad} · 알 수 없는 provider {unknown}")
+    key = llm.active_key()
+    m = llm.get_llm(key)
+    st = m.status()
+    kinds = ", ".join(f"{k}({p.kind})" for k, p in profiles.items())
+    if m.profile.provider == "none":
+        return CheckResult("warn", f"AI 미사용 설정(LLM_ACTIVE=none) — 규칙 기반으로 동작합니다. 연결할 수 있는 모델: {kinds}")
+    if st["state"] != "ready":
+        return CheckResult("warn" if st["state"] in ("missing", "downloading") else "fail", f"{key}: {st['message']}")
+    if m.profile.kind != "local":
+        return CheckResult("ok", f"{key}({m.model_name}): {st['message']} — 실제 호출은 [LLM 모델]의 연결 시험에서(사용료)")
+    r = llm.generate("1+1은? 숫자만 답하세요.", max_tokens=8, profile=key, task="자가 점검", fallback=False)
+    return CheckResult("ok" if r.text else "fail",
+                       f"{key} 응답 '{r.text[:20]}' · {r.elapsed_ms / 1000:.1f}초 · 초당 {r.extra.get('tokens_per_s', '-')}토큰")
+
+
+def check_llm_pii(db: Session) -> CheckResult:
+    """외부 LLM 으로 보내기 전 가명처리와 응답 복원(네트워크 없이 확인)."""
+    from .pii import Pseudonymizer
+
+    text = "담당자: 박지훈 주무관(010-0398-2264), 주민등록번호 900101-1234568. 박지훈에게 회신 요청."
+    pseudo = Pseudonymizer(PIIDetector(get_settings().pii.enabled_types or None), ["PERSON", "MOBILE"])
+    sent = pseudo.apply_all([text])[0]
+    leaked = [v for v in ("박지훈", "010-0398-2264", "900101-1234568") if v in sent]
+    back = pseudo.restore("[인물1] 주무관 [휴대전화1] · [주민번호1]")
+    ok = not leaked and back.startswith("박지훈 주무관 010-0398-2264") and "1234568" not in back
+    return CheckResult("ok" if ok else "fail", f"보낸 글: {sent} → 응답 복원: {back}" + (f" · 새어 나감 {leaked}" if leaked else ""))
+
+
 def _demo_doc(db: Session, name_part: str, ext: str = "") -> Document | None:
     p = demo_project(db)
     if p is None:
@@ -309,6 +347,82 @@ def check_hwpx_export(db: Session) -> CheckResult:
     return CheckResult("ok" if ok else "fail", f"만든 HWPX {len(data):,}바이트 → 다시 읽은 단위 {len(ex.result.segments)}개, 표 행 {len(rows)}개")
 
 
+def check_handover(db: Session) -> CheckResult:
+    """데모 자료로 규칙 초안을 만들어 본다(저장하지 않음): 섹션 · 출처 연결 비율 · 충돌 표시."""
+    from .handover import draft
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    t0 = time.time()
+    results = draft.generate(db, p, {"task": "점검"}, profile="none")
+    items = [it for r in results for it in r.items if "missing" not in it["flags"]]
+    cited = sum(1 for it in items if it["citations"])
+    conflicts = sum("conflict" in it["flags"] for it in items)
+    ok = len(results) == len(get_settings().handover.sections) and items and cited >= 0.9 * len(items)
+    return CheckResult("ok" if ok else "fail", f"섹션 {len(results)}개 · 항목 {len(items)}개 · 출처 연결 {cited}개 "
+                                               f"({100 * cited // max(len(items), 1)}%) · 충돌 표시 {conflicts}건 · {time.time() - t0:.1f}초")
+
+
+def check_handover_store(db: Session) -> CheckResult:
+    """데모 인수인계서의 판(버전) 기록과 판 비교."""
+    from .handover import store
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    h = store.get(db, p.id)
+    if h is None:
+        return CheckResult("warn", "데모 인수인계서가 아직 없습니다(앱을 다시 켜거나 데모를 다시 불러오세요).")
+    first = store.revision(db, h, 1)
+    d = store.diff(first.content, h.content) if first else {"summary": {}}
+    return CheckResult("ok", f"{store.STATUS_LABELS.get(h.status, h.status)} v{h.version_no} · 판 {h.version_no}개 · "
+                             f"v1→지금 바뀜 {d['summary'].get('changed', 0)} · 추가 {d['summary'].get('added', 0)} · "
+                             f"삭제 {d['summary'].get('removed', 0)}")
+
+
+def check_qa(db: Session) -> CheckResult:
+    """AI 없이(근거 발췌) 질의응답: 근거 번호와 출처가 붙는지."""
+    from .handover import qa
+    from .models import QALog
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    a = qa.answer(db, p, "대강당 대관은 언제까지 확정해야 하나요?", profile="none")
+    db.query(QALog).filter(QALog.id == a["id"]).delete()  # 점검 기록은 남기지 않는다
+    db.commit()
+    ok = a["found"] and a["citations"] and any("대관" in (c.get("quote") or "") for c in a["citations"])
+    return CheckResult("ok" if ok else "fail", f"{a['mode']} · 근거 {len(a['citations'])}개 · 답 {len(a['answer'])}자")
+
+
+def check_kinds(db: Session) -> CheckResult:
+    from .handover.classify import ensure_kinds
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    kinds = ensure_kinds(db, p.id)
+    names = {d.filename: kinds.get(d.id) for d in db.scalars(select(Document).where(Document.project_id == p.id))}
+    ok = names.get("업무_TODO.md") == "memo" and names.get("가온시_공무원_교육훈련_운영지침(발췌).pdf") == "reference"
+    counts: dict[str, int] = {}
+    for k in kinds.values():
+        counts[k] = counts.get(k, 0) + 1
+    return CheckResult("ok" if ok else "warn", " · ".join(f"{k} {n}" for k, n in sorted(counts.items())))
+
+
+def check_verify(db: Session) -> CheckResult:
+    """AI 문장 대조: 근거에 없는 날짜·금액(단위 환산)·이름을 잡는지."""
+    from .handover.verify import unsupported_facts, unsupported_terms
+
+    ev = ["강사료 | 예산(원): 18000000 | 집행(원): 7200000 · 대관 확정 10. 31.까지 · 담당 박지훈 주무관"]
+    a = unsupported_facts("강사료 7200만원 집행, 대관은 10월 28일까지", ev)
+    b = unsupported_facts("강사료 720만원 집행, 대관은 10월 31일까지", ev)
+    c = unsupported_terms("담당 이HAELN 주무관", ev)
+    ok = len(a) == 2 and not b and c
+    return CheckResult("ok" if ok else "fail", f"틀린 값 {a} · 맞는 값 통과 {not b} · 깨진 이름 {c}")
+
+
 CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "db": ("DB · pgvector", check_db),
     "demo": ("데모 프로젝트", check_demo),
@@ -328,6 +442,13 @@ CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "search_ops": ("검색 연산자", check_search_ops),
     "compare": ("문서 비교(신구대조)", check_compare),
     "embed_catalog": ("임베딩 모델 추천", check_embed_catalog),
+    "llm": ("LLM 연결", check_llm),
+    "llm_pii": ("외부 LLM 전송 가명처리", check_llm_pii),
+    "handover": ("인수인계서 규칙 초안·출처", check_handover),
+    "handover_store": ("인수인계서 판·비교", check_handover_store),
+    "verify": ("AI 문장 출처 대조", check_verify),
+    "qa": ("질의응답(근거 발췌)", check_qa),
+    "kinds": ("공식문서·개인메모 분류", check_kinds),
     "catalog": ("기술 스택·참고 자료 목록", check_catalog),
 }
 

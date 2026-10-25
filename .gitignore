@@ -1,6 +1,8 @@
 # ── 저장소에 올리지 않는 개인 자료 (설계 원칙 8, CLAUDE.md) ──
 gitignore file/
 /기본사항 정리.md
+# 실제 업무자료로 하는 로컬 시험(커밋 금지)
+/test_data/
 
 # ── 비밀값 (API 키·GitLab 토큰은 .env 에만) ──
 .env

@@ -121,6 +121,8 @@ def extract_xls(data: bytes) -> ExtractResult:
     try:
         book = xlrd.open_workbook(file_contents=data)
     except Exception as e:
+        if "encrypt" in str(e).lower():
+            raise ExtractError("암호가 걸린 문서입니다. 문서 프로그램에서 암호를 풀어 저장한 뒤 다시 올리세요.") from e
         raise ExtractError(f"XLS 파일을 열 수 없습니다: {e}") from e
     segments: list[Segment] = []
     for sheet in book.sheets():

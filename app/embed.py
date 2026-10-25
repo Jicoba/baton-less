@@ -13,7 +13,6 @@ from __future__ import annotations
 import gc
 import logging
 import math
-import os
 import threading
 import time
 from pathlib import Path
@@ -21,7 +20,7 @@ from typing import Callable
 
 import httpx
 
-from . import state
+from . import hf, state
 from .settings import EmbeddingProfile, get_settings
 
 log = logging.getLogger(__name__)
@@ -151,7 +150,7 @@ class OnnxEmbedder(Embedder):
 
     def __init__(self, key: str, profile: EmbeddingProfile, batch_size: int = 16):
         super().__init__(key, profile, batch_size)
-        self.dir = get_settings().data_path / "models" / key
+        self.dir = get_settings().models_path / key
         self._lock = threading.Lock()
         self._session = None
         self._tokenizer = None
@@ -194,36 +193,19 @@ class OnnxEmbedder(Embedder):
         return {"state": "missing", "message": "모델 파일 없음(처음 쓸 때 자동으로 내려받음)"}
 
     def download(self, progress: Progress | None = None) -> None:
-        """Hugging Face 에서 모델 파일을 내려받는다. HF_ENDPOINT 로 미러 주소를 바꿀 수 있다."""
-        if get_settings().app.offline:
-            raise EmbeddingError(f"오프라인 모드라 모델을 내려받지 않습니다. 모델 파일을 {self.dir} 에 넣으세요.")
-        endpoint = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
-        self.dir.mkdir(parents=True, exist_ok=True)
-        todo = [(name, path) for name, path in self.files.items() if not (path.exists() and path.stat().st_size > 0)]
+        """Hugging Face 에서 모델 파일을 내려받는다(app/hf.py)."""
+        def report(frac: float, msg: str) -> None:
+            self._download.update(progress=round(frac, 3), message=msg)
+            if progress:
+                progress(frac, msg)
+
         self._download.update(state="downloading", progress=0.0, message="임베딩 모델 내려받는 중")
         try:
-            for i, (name, path) in enumerate(todo):
-                url = f"{endpoint}/{self.profile.repo}/resolve/{self.profile.revision or 'main'}/{name}"
-                tmp = path.with_suffix(path.suffix + ".part")
-                with httpx.stream("GET", url, follow_redirects=True, timeout=httpx.Timeout(30, read=120)) as resp:
-                    if resp.status_code >= 400:
-                        raise EmbeddingError(f"모델 파일을 내려받지 못했습니다({resp.status_code}): {url}")
-                    total = int(resp.headers.get("content-length") or 0)
-                    done = 0
-                    with tmp.open("wb") as f:
-                        for block in resp.iter_bytes(1 << 20):
-                            f.write(block)
-                            done += len(block)
-                            frac = (i + (done / total if total else 0)) / len(todo)
-                            msg = f"임베딩 모델 내려받는 중: {Path(name).name} {done / 1e6:.0f}/{total / 1e6:.0f}MB"
-                            self._download.update(progress=round(frac, 3), message=msg)
-                            if progress:
-                                progress(frac, msg)
-                tmp.replace(path)
+            hf.download(self.profile.repo, self.profile.revision, self.files, report, "임베딩 모델")
             self._download.update(state="", progress=1.0, message="")
-        except (httpx.HTTPError, OSError, EmbeddingError) as e:
-            self._download.update(state="error", message=f"모델 내려받기 실패: {e}")
-            raise EmbeddingError(self._download["message"]) from e
+        except hf.DownloadError as e:
+            self._download.update(state="error", message=str(e))
+            raise EmbeddingError(str(e)) from e
 
     def ensure_ready(self, progress: Progress | None = None) -> None:
         if self._session is not None:
