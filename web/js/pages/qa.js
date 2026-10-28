@@ -23,7 +23,7 @@ export async function render(main, { project }) {
       <form id="qa-form" class="stack" style="gap:10px">
         <textarea class="input" id="qa-q" rows="2" maxlength="1000" placeholder="예: ${project.is_demo ? DEMO_EXAMPLES[1] : EXAMPLES[0]}" aria-label="질문"></textarea>
         <div class="row">
-          <div style="flex:1 1 240px;min-width:0;max-width:420px">${aiSelect("qa-ai", opts)}</div>
+          <div style="flex:1 1 240px;min-width:0;max-width:420px">${aiSelect("qa-ai", opts, "", "qa")}</div>
           <span class="spacer"></span>
           <button class="btn primary" id="qa-ask">묻기</button>
         </div>

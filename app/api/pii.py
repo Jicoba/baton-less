@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -115,12 +116,14 @@ def redetect(pid: int, db: Session = Depends(get_db)):
 
 
 @router.get("/documents/{did}/deidentified")
-def download_deidentified(did: int, db: Session = Depends(get_db)):
-    """문서 하나의 비식별본(엑셀·CSV 는 같은 형식, 그 밖은 텍스트)."""
+def download_deidentified(did: int, inline: bool = False, db: Session = Depends(get_db)):
+    """문서 하나의 비식별본(엑셀·CSV 는 같은 형식, 그 밖은 텍스트). inline=true 면 PDF 를 브라우저에서 바로 연다(미리보기)."""
     doc = get_document_or_404(db, did)
     if doc.status != "done":
         raise HTTPException(400, "처리가 끝난 문서만 내려받을 수 있습니다.")
     name, data, media = deidentified_file(db, doc, Context(db, db.get(Project, doc.project_id)))
+    if inline and media == "application/pdf":
+        return Response(data, media_type=media, headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff"})
     return download(data, name.rsplit("/", 1)[-1], media)
 
 

@@ -12,13 +12,14 @@ export async function aiOptions(force = false) {
   return cache;
 }
 
-/** AI 고르기 상자. value: ""(지금 설정) | "none"(규칙) | 프로필 이름 */
-export function aiSelect(id, opts, value = "") {
-  const active = opts.options.find((o) => o.key === opts.active);
+/** AI 고르기 상자. value: ""(지금 설정) | "none"(규칙) | 프로필 이름. task: 기능(draft·review·qa·manual) — 그 기능의 기본 모델을 보인다 */
+export function aiSelect(id, opts, value = "", task = "") {
+  const key = (task && opts.tasks?.[task]) || opts.active;
+  const active = opts.options.find((o) => o.key === key && o.kind !== "none");
   const groups = ["api", "local", "server"].map((k) => [k, opts.options.filter((o) => o.kind === k)]).filter(([, l]) => l.length);
   const note = (o) => (o.state === "error" ? ` — ${o.message}` : o.state === "missing" ? " — 처음 쓸 때 내려받음" : "");
   return html`<select class="select input" id="${id}" aria-label="쓸 AI">
-    <option value="" ${value === "" ? "selected" : ""}>지금 설정: ${active ? active.label : "AI 없이(규칙 기반)"}</option>
+    <option value="" ${value === "" ? "selected" : ""}>${task && key !== opts.active ? "이 기능 설정" : "지금 설정"}: ${active ? active.label : "AI 없이(규칙 기반)"}</option>
     <option value="none" ${value === "none" ? "selected" : ""}>AI 없이(규칙 기반 — 모델·키 없이)</option>
     ${groups.map(([k, list]) => html`<optgroup label="${KIND_LABEL[k]}">${list.map((o) => html`
       <option value="${o.key}" ${value === o.key ? "selected" : ""} ${o.state === "error" ? "disabled" : ""}>${o.label}${note(o)}</option>`)}</optgroup>`)}
@@ -51,13 +52,13 @@ export function showSource(pid, c, statement = "") {
         ${statement ? html`<div class="small"><span class="muted">이 근거로 쓴 문장:</span> ${statement}</div>` : ""}
         <div class="foot" style="margin-top:4px">
           ${pdfPage && c.document_id ? html`<a class="btn" href="/api/documents/${c.document_id}/original?inline=true#page=${pdfPage[1]}" target="_blank" rel="noopener">원본 PDF ${pdfPage[1]}쪽 ↗</a>` : ""}
-          ${c.document_id ? html`<a class="btn primary" id="src-open" href="#/p/${pid}/doc/${c.document_id}?seg=${c.seg || 0}&q=${encodeURIComponent(words)}">원문에서 보기 →</a>` : ""}
+          ${c.document_id ? html`<a class="btn" data-src-go href="#/p/${pid}/doc/${c.document_id}?seg=${c.seg || 0}&view=preview">원본 모양으로 보기</a>
+            <a class="btn primary" id="src-open" data-src-go href="#/p/${pid}/doc/${c.document_id}?seg=${c.seg || 0}&q=${encodeURIComponent(words)}">원문에서 보기 →</a>` : ""}
           <button class="btn" id="src-close">닫기</button>
         </div>
       </div>`);
     body.querySelector("#src-close").onclick = close;
-    const open = body.querySelector("#src-open");
-    if (open) open.addEventListener("click", () => close());
+    body.querySelectorAll("[data-src-go]").forEach((a) => a.addEventListener("click", () => close()));
   });
 }
 

@@ -416,6 +416,36 @@ stages:
         status: done
         done: 2026-10-27
 
+  - id: S9
+    title: 기능 시험실 · 기능별 AI · 원문 미리보기 · 같은 망 협업
+    goal: 기능마다 규칙·이 PC 모델(CPU/GPU)·상용 API 를 같은 입력으로 재어 고르고, 원본을 원래 모양으로 대조한다(docs/04)
+    items:
+      - id: S9-1
+        title: 기능 시험실 — 초안 섹션·초안 검토·질의응답·업무매뉴얼을 모델 여러 개로 나란히(시간·토큰·장치·보낸 글, 데모 정답셋 채점, 저장 안 함)
+        status: done
+        done: 2026-10-28
+      - id: S9-2
+        title: 기능별 AI(llm.tasks · 화면 [AI 설정]) — CPU 로 느린 기능만 GPU·상용 API 로
+        status: done
+        done: 2026-10-28
+      - id: S9-3
+        title: 초안 AI 검토 — 항목을 출처 원문과 대조(규칙 값 대조 + AI 뜻 대조 · 고칠 문장 제안), 섹션별 [AI 검토]
+        status: done
+        done: 2026-10-28
+        check: review
+      - id: S9-4
+        title: 원문 미리보기 — PDF(내장 보기) · HWPX(글자·문단 모양·표·그림) · 엑셀(서식·합치기) · 워드 · 그 밖은 추출 결과, 출처 위치로 이동 · 개인정보 가리기
+        status: done
+        done: 2026-10-28
+        check: preview
+      - id: S9-5
+        title: 같은 망 여러 PC 에서 함께 쓰기 — run-lan.bat · 접속 주소 출력 · 다른 PC 가 저장한 새 판 알림
+        status: done
+        done: 2026-10-28
+      - id: S9-6
+        title: 시험실로 기능별 기본 모델 정하기(GPU·상용 API 실측 후 config.yaml llm.tasks 권장값)
+        status: todo
+
   - id: S8
     title: 배포·제출
     goal: 심사위원이 웹 URL 또는 자기 PC 에서 구동안내서대로 실행할 수 있다

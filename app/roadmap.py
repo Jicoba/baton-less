@@ -401,6 +401,48 @@ def check_questions(db: Session) -> CheckResult:
     return CheckResult("ok" if ok else "warn", " · ".join(f"{questions.KIND_LABELS.get(k, k)} {n}" for k, n in kinds.items()))
 
 
+def check_preview(db: Session) -> CheckResult:
+    """데모 문서(HWPX·엑셀·워드)의 원문 미리보기가 그려지고, 출처 위치 id 가 추출 단위와 맞는지."""
+    from . import preview
+    from .models import DocumentFile, Segment
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    docs = db.scalars(select(Document).where(Document.project_id == p.id, Document.status == "done",
+                                             Document.ext.in_(("hwpx", "xlsx", "docx")))).all()
+    if not docs:
+        return CheckResult("warn", "미리보기를 시험할 HWPX·엑셀·워드 문서가 없습니다.")
+    missing, done = 0, []
+    for d in docs:
+        row = db.get(DocumentFile, d.id)
+        segs = db.scalars(select(Segment).where(Segment.document_id == d.id).order_by(Segment.ord)).all()
+        html = preview.render(d.ext, d.filename, row.data, lambda: segs, d.meta)
+        sheets = (d.meta or {}).get("sheets") or []
+        for s_ in segs:
+            loc = s_.loc or {}
+            want = (f"x{sheets.index(loc['sheet']) if loc.get('sheet') in sheets else 0}-r-{loc['row']}" if "sheet" in loc and "row" in loc
+                    else f"t-{loc['table']}-r-{loc['row']}" if "table" in loc and "row" in loc
+                    else f"p-{loc['para']}" if "para" in loc else "")
+            missing += bool(want) and f'id="{want}"' not in html
+        done.append(d.ext)
+    return CheckResult("ok" if not missing else "warn", f"{len(done)}개 문서({', '.join(sorted(set(done)))}) · 위치 못 찾음 {missing}")
+
+
+def check_review(db: Session) -> CheckResult:
+    """데모 인수인계서를 규칙으로 검토(출처에 없는 값 찾기, 저장하지 않음)."""
+    from .handover import review, store
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    if store.get(db, p.id) is None:
+        return CheckResult("warn", "데모 인수인계서가 아직 없습니다.")
+    r = review.review(db, p, None, "none")
+    c = r["counts"]
+    return CheckResult("ok" if r["items"] else "warn", f"항목 {len(r['items'])} · 맞음 {c['ok']} · 일부 {c['partial']} · 출처 없음 {c['uncited']}")
+
+
 def check_handover_store(db: Session) -> CheckResult:
     """데모 인수인계서의 판(버전) 기록과 판 비교."""
     from .handover import store
@@ -489,6 +531,8 @@ CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "qa": ("질의응답(근거 발췌)", check_qa),
     "kinds": ("공식문서·개인메모 분류", check_kinds),
     "catalog": ("기술 스택·참고 자료 목록", check_catalog),
+    "preview": ("원문 미리보기(위치 이동)", check_preview),
+    "review": ("초안 검토(규칙 대조)", check_review),
 }
 
 

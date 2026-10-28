@@ -908,9 +908,9 @@ def make_context(db: Session, project: Project, info: dict) -> Context:
 
 def generate(db: Session, project: Project, info: dict, profile: str | None = None, keys: list[str] | None = None,
              progress=None) -> list[SectionResult]:
-    """초안을 만든다. profile: 쓸 LLM(None 이면 지금 설정, 'none' 이면 규칙만). keys 를 주면 그 섹션만."""
+    """초안을 만든다. profile: 쓸 LLM(None 이면 기능별 설정 — llm.task_key('draft'), 'none' 이면 규칙만). keys 를 주면 그 섹션만."""
     progress = progress or (lambda p, m: None)
-    profile = llm.active_key() if profile is None else profile
+    profile = llm.task_key("draft") if profile is None else profile
     if profile != "none" and get_settings().llm.profiles.get(profile) is None:
         raise ValueError(f"config.yaml 에 없는 LLM 프로필입니다: {profile}")
     if profile != "none" and get_settings().llm.profiles[profile].provider == "none":

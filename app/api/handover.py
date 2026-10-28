@@ -16,7 +16,7 @@ from ..handover.dates import next_occurrence
 from ..handover.export import (calendar_ics, contacts_xlsx, package_zip, report_hwpx, report_markdown, to_hwpx_bytes,
                                to_markdown, version_label)
 from ..jobs import JobBusy, job_out, start_job
-from ..models import Document, HandoverQuestion, Project, QALog
+from ..models import Document, HandoverQuestion, HandoverRevision, Project, QALog
 from ..settings import get_settings
 from .common import download, get_document_or_404, get_project_or_404
 
@@ -51,6 +51,19 @@ def get_handover(pid: int, db: Session = Depends(get_db)):
     return store.out(db, h) | {"exists": True, "sections": sections}
 
 
+@router.get("/projects/{pid}/handover/head")
+def handover_head(pid: int, db: Session = Depends(get_db)):
+    """지금 판 번호·상태·마지막으로 바꾼 사람(가벼운 조회) — 같은 망의 여러 PC 에서 함께 검토할 때 화면이 새 판을 알아챈다."""
+    get_project_or_404(db, pid)
+    h = store.get(db, pid)
+    if h is None:
+        return {"exists": False}
+    rev = db.scalar(select(HandoverRevision).where(HandoverRevision.handover_id == h.id)
+                    .order_by(HandoverRevision.version_no.desc()).limit(1))
+    return {"exists": True, "version_no": h.version_no, "status": h.status,
+            "author": rev.author if rev else "", "action": rev.action if rev else "", "at": rev.created_at if rev else None}
+
+
 class GenerateIn(BaseModel):
     profile: str | None = None            # 비우면 지금 설정한 AI, 'none' 이면 규칙만
     sections: list[str] = Field(default_factory=list)  # 비우면 모든 섹션
@@ -73,7 +86,7 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
     info = store.clean_info(body.info or (h.info if h else store.default_info(project)))
     keys = [k for k in body.sections if k in {s.key for s in get_settings().handover.sections}]
 
-    use_ai = (profile or llm.active_key()) != "none"
+    use_ai = (profile or llm.task_key("draft")) != "none"
 
     def run(s: Session, prog):
         p = s.get(Project, pid)
@@ -97,7 +110,7 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
                            f"AI 섹션 {ai}/{len(results)}" + (f" · {saved.generated_with}" if ai else " · 규칙 기반"),
                 "version_no": saved.version_no}
 
-    label = "규칙 기반" if profile == "none" else (profile or llm.active_key())
+    label = "규칙 기반" if profile == "none" else (profile or llm.task_key("draft"))
     try:
         job = start_job(db, pid, "handover", run, f"인수인계서 초안 대기 중({label})")
     except JobBusy as e:

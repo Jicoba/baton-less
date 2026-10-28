@@ -47,10 +47,33 @@ export async function render(main) {
         <button type="button" class="mode-card ${mode === k ? "on" : ""}" data-mode="${k}" aria-pressed="${mode === k}">
           <span class="mode-dot"></span><b>${title}</b><span class="small muted">${desc}</span></button>`)}</div>
       <div id="mode-body" style="margin-top:14px">${mode === "none" ? noneBody() : mode === "local" ? localBody() : apiBody()}</div>
+      ${tasksCard()}
       ${testCard()}
       <p class="tiny faint" style="margin-top:14px">자세한 설정(폴백 모델 · 호출 기록 · 외부 API 시간당 상한)은 관리자 화면 [LLM 모델]에서 봅니다.
         설정 파일로 정하려면 <code>.env</code> 의 <code>LLM_ACTIVE</code> 를 고칩니다.</p>`);
     bind();
+  }
+
+  // 기능별 AI: CPU 로 느리거나 품질이 모자란 기능만 GPU·상용 API 로 돌린다(비우면 지금 쓰는 AI)
+  function tasksCard() {
+    const usable = st.profiles.filter((p) => p.kind !== "none" && p.status.state !== "error");
+    const hint = { draft: "자료를 많이 읽고 길게 씀 — CPU 에서 가장 느림(GPU·상용 API 권장)", review: "항목마다 출처와 대조 — 항목이 많으면 느림",
+      qa: "짧은 답 — 이 PC 모델(CPU)로도 쓸 만함", manual: "초안 항목을 묶어 정리 — 출력이 길어 CPU 에서 느림" };
+    const src = { screen: "화면에서 고름", config: "설정 파일(llm.tasks)", active: "지금 쓰는 AI 따름" };
+    return html`<div class="card" style="margin-top:14px">
+      <div class="card-head"><h2>기능별 AI</h2><span class="spacer"></span><a class="small" href="${location.hash.includes("/p/") ? "" : "#/"}" id="lab-link">기능 시험실에서 재어 보기 →</a></div>
+      <p class="small muted" style="margin:0 0 10px">이 PC CPU 로 느리거나 품질이 모자란 기능만 GPU(이 PC 모델) 또는 상용 API 로 돌릴 수 있습니다. 비워 두면 위에서 고른 AI 를 씁니다.
+        AI 가 실패하면 늘 규칙 결과를 씁니다.</p>
+      <div class="task-grid">${st.tasks.map((t) => html`<div class="task-row">
+        <div><b>${t.label}</b><div class="tiny muted">${hint[t.key] || ""}</div></div>
+        <select class="select input" data-task="${t.key}" aria-label="${t.label}에 쓸 AI" ${st.can_edit ? "" : "disabled"}>
+          <option value="" ${t.source !== "screen" ? "selected" : ""}>지금 쓰는 AI 따름${t.config ? ` (설정 파일: ${t.config})` : ""}</option>
+          <option value="none" ${t.source === "screen" && t.profile === "none" ? "selected" : ""}>AI 없이(규칙 기반)</option>
+          ${usable.map((p) => html`<option value="${p.key}" ${t.source === "screen" && t.profile === p.key ? "selected" : ""}>${p.label}</option>`)}
+        </select>
+        <span class="tiny faint">${src[t.source]} · 지금: ${st.profiles.find((p) => p.key === t.profile)?.label || t.profile}</span>
+      </div>`)}</div>
+    </div>`;
   }
 
   function useBtn(p) {
@@ -180,6 +203,23 @@ export async function render(main) {
       } catch (err) { test = { error: err.message, label: p.label }; }
       if (!stopped) { draw(); $("#test-card")?.scrollIntoView({ block: "nearest" }); }
     }));
+    $$("[data-task]").forEach((sel) => (sel.onchange = async () => {
+      try {
+        st = await api.put("/settings/ai/task", { task: sel.dataset.task, key: sel.value || null });
+        await aiOptions(true);
+        toast("기능별 AI 를 바꿨습니다.");
+        draw();
+      } catch (err) { toast(err.message, true); }
+    }));
+    const lab = $("#lab-link");
+    if (lab) lab.onclick = async (e) => {
+      e.preventDefault();
+      try {
+        const list = await api.get("/projects");
+        const p = list.find((x) => x.is_demo) || list[0];
+        location.hash = p ? `#/p/${p.id}/lab` : "#/";
+      } catch { location.hash = "#/"; }
+    };
     const af = $("#admin-form");
     if (af) af.onsubmit = async (e) => {
       e.preventDefault();

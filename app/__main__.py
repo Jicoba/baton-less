@@ -39,9 +39,45 @@ def serve(args) -> None:
     shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     url = f"http://{shown}:{port}"
     print(f"\n  Baton-less 실행 중 → {url}  (끝내려면 이 창을 닫거나 Ctrl+C)\n", flush=True)
+    if host in ("0.0.0.0", "::"):
+        _print_lan(port, s)
     if args.open:
         _open_when_ready(url)
     uvicorn.run("app.main:app", host=host, port=port, log_level="info")
+
+
+def lan_addresses() -> list[str]:
+    """이 PC 의 내부망 IPv4 주소(같은 망의 다른 PC 가 들어올 주소). UDP connect 는 경로만 고르고 패킷을 보내지 않는다."""
+    import socket
+
+    main_ip, ips = "", set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("10.255.255.255", 1))
+            main_ip = sock.getsockname()[0]
+    except OSError:
+        pass
+    try:
+        ips.update(i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET))
+    except OSError:
+        pass
+    ok = lambda ip: ip and not ip.startswith(("127.", "169.254.", "0."))  # noqa: E731
+    return ([main_ip] if ok(main_ip) else []) + sorted(ip for ip in ips if ok(ip) and ip != main_ip)  # 기본 경로 주소를 먼저
+
+
+def _print_lan(port: int, s) -> None:
+    from . import workspace
+
+    urls = [f"http://{ip}:{port}" for ip in lan_addresses()]
+    if not urls:
+        return
+    print("  같은 망의 다른 PC 브라우저에서: " + "  ".join(urls), flush=True)
+    print("    · 처음 한 번 Windows 방화벽 창이 뜨면 '개인 네트워크' 허용을 누르세요(안 뜨면 이 포트의 인바운드를 허용).", flush=True)
+    if not s.app.access_code:
+        print("    · 접근 코드가 없어 같은 망의 누구나 들어올 수 있습니다 — .env 에 APP_ACCESS_CODE 를 정하세요.", flush=True)
+    elif workspace.enabled():
+        print("    · 접근 코드가 있어 브라우저마다 작업공간이 나뉩니다. 같은 과에서 함께 쓰려면 .env 에 ISOLATE_PROJECTS=false.", flush=True)
+    print(flush=True)
 
 
 def _open_when_ready(url: str) -> None:

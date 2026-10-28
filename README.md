@@ -41,7 +41,7 @@ uv run baton            # uv 가 있을 때. 끝내려면 Ctrl + C
 | 명령 | 하는 일 |
 |---|---|
 | `uv run baton --open` | 실행하고 준비되면 브라우저 열기 |
-| `uv run baton --host 0.0.0.0` | 같은 망의 다른 PC 에서도 접속 |
+| `uv run baton --host 0.0.0.0` | 같은 망의 다른 PC 에서도 접속(`run-lan.bat` 과 같음 — 접속 주소를 창에 보여 줌) |
 | `uv run --with "onnxruntime-gpu[cuda,cudnn]" baton` | NVIDIA GPU 로 이 PC 모델 실행(`run-gpu.bat` 과 같음) |
 | `uv run baton download-llm exaone3.5-2.4b` | 이 PC 에서 돌릴 공통기반 모델 미리 내려받기(`gemma3-1b` 도) |
 | `uv run baton ask "질문" --profile claude` | LLM 연결 시험(설정한 모델에 바로 묻기) |
@@ -58,6 +58,21 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 
 [운영 URL] — Google Cloud Run + Neon PostgreSQL(무료 한도). 배포·유지 방법과 무료 호스팅 검토는 [docs/03_배포_및_실행환경.md](docs/03_배포_및_실행환경.md).
 
+### 같은 망(내부망)의 여러 PC 에서 함께 쓰기
+
+한 PC 에서 **`run-lan.bat`**(또는 `uv run baton --host 0.0.0.0`)으로 켜면 창에 `http://내부IP:8000` 주소가 뜹니다.
+같은 망의 다른 PC 는 브라우저로 그 주소에 들어와 **자료 올리기 · 인수인계서 검토·저장 · 전임자 질문함 질문·답 · 질의응답**을 함께 씁니다
+(자료·판·질문은 실행한 PC 의 DB 하나에 모임 — 다른 PC 에 설치할 것 없음).
+
+- 처음 한 번 Windows 방화벽 창이 뜨면 **개인 네트워크 허용**(안 뜨면 그 포트의 인바운드 허용)
+- `.env` 에 **`APP_ACCESS_CODE`**(접근 코드)를 정하고, 같은 프로젝트를 함께 보려면 **`ISOLATE_PROJECTS=false`**
+  (접근 코드가 있으면 기본으로 브라우저마다 작업공간을 나눔 — 웹 체험판용). 설정 변경을 막으려면 `APP_ADMIN_CODE`
+- 둘이 같은 판을 고쳐도 덮어쓰지 않습니다: 먼저 저장한 사람이 새 판을 남기면, 다른 사람 화면에 **'다른 곳에서 새 판 vN'** 알림이 뜨고
+  그 사람이 저장하려 하면 다시 불러오라고 묻습니다. 누가 고쳤는지는 판 기록의 검토자 이름으로 남습니다(계정 로그인은 없음)
+- 이 PC 모델(AI)은 실행한 PC 의 CPU·GPU 로 돕니다 — GPU 가 있는 PC 에서 `run-gpu.bat --host 0.0.0.0` 으로 켜면 모두가 그 GPU 를 씁니다.
+  AI 작업(초안·검토·매뉴얼·시험)은 프로젝트마다 한 번에 하나씩 돌아갑니다
+- 통신은 HTTP(암호화 없음)입니다. 내부망 밖으로 열려면 `deploy/compose.web.yml`(Caddy HTTPS)을 쓰세요
+
 ## AI 설정과 API 키
 
 왼쪽 메뉴 **AI 설정**에서 고릅니다(초안·질의응답·매뉴얼 화면에서도 그때그때 따로 고를 수 있음).
@@ -66,21 +81,26 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 2. **이 PC 의 공통기반 모델** — Gemma 3 1B · EXAONE 3.5 2.4B 를 이 PC 에서 직접 실행(처음 쓸 때 Hugging Face 에서 자동 내려받기, 자료가 밖으로 나가지 않음). NVIDIA GPU 면 `run-gpu.bat` 으로 약 7배 빠르게
 3. **상용 AI API** — Claude · ChatGPT. **'API 키' 칸에 붙여 넣고 [저장] → [연결 시험]**. 키는 `.env` 에만 저장되고 화면에는 끝 4자리만 보입니다
 
+**기능별 AI** — 같은 화면 아래에서 인수인계서 초안 · 초안 AI 검토 · 질의응답 · 업무매뉴얼마다 다른 모델을 고를 수 있습니다
+(예: CPU 로 느린 초안·매뉴얼만 상용 API 나 GPU, 질의응답은 이 PC 모델). 비우면 위에서 고른 AI 를 씁니다. 설정 파일은 `config.yaml` 의 `llm.tasks`
+(`.env` 의 `LLM_TASK_DRAFT` 등). 고르기 전에 **기능 시험실**에서 같은 입력으로 모델들을 재어 보세요.
+
 ## 화면
 
 | 메뉴 | 내용 |
 |---|---|
 | 프로젝트 | 업무 폴더 하나 = 프로젝트 하나. 첫 실행 때 **데모 · 가온시 디지털교육 업무**(합성 모의데이터) |
-| ① 자료 투입·문서 | 폴더 업로드, 처리 진행률, 문서별 상태·**성격(공식문서·개인메모 등, 눌러서 바꿈)**·개인정보 수, 이 PC·서버의 처리 한도. 원문 보기·다른 판과 비교·마크다운 |
+| ① 자료 투입·문서 | 폴더 업로드, 처리 진행률, 문서별 상태·**성격(공식문서·개인메모 등, 눌러서 바꿈)**·개인정보 수, 이 PC·서버의 처리 한도. **원문 미리보기**(PDF·한글 HWPX·엑셀·워드를 원래 모양 그대로, 출처 위치로 이동, 개인정보 가리기) · 추출 원문 · 다른 판과 비교 · 마크다운 |
 | ② 검색 | 하이브리드 / 의미(벡터) / 키워드, 형식·폴더 필터, 검색 연산자, 개인정보 가리기 |
 | ③ 개인정보 | 유형별 건수, 값별 검토, 직접 지정, 비식별 방식, 미리보기, 비식별본 |
-| ④ 인수인계서 초안·검토 | 초안 만들기(AI 고르기 · 섹션만 다시 · AI 를 고르면 규칙 초안이 먼저 나와 바로 검토) · 항목별 출처 · 검증 필요/충돌/불확실/개인메모/누락/원문 바뀜 표시 · 고치기·출처 붙이기·확인 · 저장(판) · 판 비교·복원 · 승인 전 점검 · 승인 · 게시 · 내려받기(한글·마크다운·달력·연락망·완료 보고·꾸러미) |
+| ④ 인수인계서 초안·검토 | 초안 만들기(AI 고르기 · 섹션만 다시 · AI 를 고르면 규칙 초안이 먼저 나와 바로 검토) · 항목별 출처 · 검증 필요/충돌/불확실/개인메모/누락/원문 바뀜 표시 · 섹션별 **AI 검토**(출처 원문과 대조 → 맞음·일부·근거 없음 · 고칠 문장 제안) · 고치기·출처 붙이기·확인 · 저장(판) · 다른 PC 가 저장한 새 판 알림 · 판 비교·복원 · 승인 전 점검 · 승인 · 게시 · 내려받기(한글·마크다운·달력·연락망·완료 보고·꾸러미) |
 | ⑤ 전임자 질문함 | 초안의 빈 곳(누락·충돌·불확실·연락처)과 노하우 질문, 후임자가 자료에서 못 찾은 질문 → 전임자가 답하고 인수인계서에 반영(출처: 전임자 답변) |
 | ⑥ 후임자 홈 | 인계일부터 30일 안 마감(D-day) · 이번 달·다음 달 할 일 · 현안 · 먼저 인사할 관계자 · 섹션별 인수 확인 |
 | ⑦ 업무 달력 | 시기별 할 일을 달별로(이번 달부터), 늘 하는 일, 마감·충돌, 달력 파일(ICS) |
 | ⑧ 질의응답 | 자료·인수인계서·전임자 답변을 근거로 답, [E1] → 근거 원문, 자료에 없으면 '없음' + [전임자에게 묻기], 근거에 없는 값은 '검증 필요' |
 | ⑨ 업무매뉴얼 | 후임자 상황(신규·비슷한 경력·경력자)별 첫 주 할 일·달마다 할 일·꼭 챙길 점, 인쇄 |
-| AI 설정 | 규칙 · 이 PC 모델 · 상용 API 고르기, API 키, 모델 내려받기, GPU 여부, 연결 시험 |
+| 기능 시험실 | 초안 섹션 · 초안 AI 검토 · 질의응답 · 업무매뉴얼을 **하나씩**, 고른 모델 여러 개(규칙 · 이 PC CPU/GPU · 로컬 서버 · 상용 API)로 같은 입력에 돌려 결과 · 시간 · 토큰 · 초당 토큰 · 장치 · 보낸 글을 나란히. 데모는 정답셋으로 채점. 저장된 인수인계서·질문 기록은 바꾸지 않음 |
+| AI 설정 | 규칙 · 이 PC 모델 · 상용 API 고르기, **기능별 AI**, API 키, 모델 내려받기, GPU 여부, 연결 시험 |
 | 관리자 | 시스템 · 자가 점검 · 임베딩 모델 · LLM 모델(호출 기록). 개발 PC 는 `SHOW_DEV_ADMIN=true` 로 구현 단계·참고 사례 적용 현황·기술 스택·참고 자료도 |
 
 ## 설정
@@ -92,6 +112,7 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 |---|---|
 | `LLM_ACTIVE` | 쓸 AI: `none`(기본) · `claude` · `openai` · `gemma3-1b` · `exaone3.5-2.4b` · `local-server`. 화면 [AI 설정]이 우선 |
 | `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` | 상용 API 키(화면에서 넣어도 여기에 저장). 모델 이름은 `ANTHROPIC_MODEL` · `OPENAI_MODEL` |
+| `LLM_TASK_DRAFT` · `LLM_TASK_REVIEW` · `LLM_TASK_QA` · `LLM_TASK_MANUAL` | 기능별 AI(비우면 `LLM_ACTIVE`). 화면 [AI 설정 → 기능별 AI]가 우선 |
 | `LLM_DEVICE` | 이 PC 모델 장치: `auto`(GPU 런타임으로 실행하면 CUDA) · `cpu` |
 | `EMBED_ACTIVE` | 임베딩 모델(`e5-small` 기본 · `e5-small-ko` · `kure-v1` · `bge-m3` · …). 관리자 [임베딩 모델]이 우선 |
 | `OFFLINE` | `true` 면 외부 통신 차단(폐쇄망 — 모델 파일을 `data/models/` 에) |
@@ -145,12 +166,13 @@ baton-less/
 │  ├─ export.py          [1] 구조 보존 마크다운 · HWPX 만들기(python-hwpx)
 │  ├─ search.py          [2] 벡터 · 키워드(한국어 bi-gram) · 하이브리드(RRF) · 검색 연산자
 │  ├─ diff.py            [2] 문서 비교(신구대조): 문단·표 칸 단위
+│  ├─ preview/           원문 미리보기: hwpx · sheet(엑셀·CSV) · docx · 그 밖은 추출 결과(CSP · sandbox, 출처 위치 id)
 │  ├─ pii/               [3] detector(탐지) · deidentify(비식별) · service(DB·내려받기) · pdf(가림 PDF)
 │  ├─ llm/               [6] LLM 연결 계층: claude(공식 SDK) · openai_compat(ChatGPT·Ollama·vLLM) · local(이 PC, ONNX · CUDA)
-│  ├─ handover/          [4·5·7] 인수인계서: classify · dates · facts(규칙 단서) · draft(초안·출처 대조) · store(검토·판·인수 확인) · qa(질의응답·매뉴얼) · questions(전임자 질문함) · export(한글·달력·연락망·완료 보고) · evaluate(정답셋)
+│  ├─ handover/          [4·5·7] 인수인계서: classify · dates · facts(규칙 단서) · draft(초안·출처 대조) · store(검토·판·인수 확인) · qa(질의응답·매뉴얼) · questions(전임자 질문함) · export(한글·달력·연락망·완료 보고) · evaluate(정답셋) · review(초안 AI 검토) · lab(기능 시험실)
 │  ├─ hf.py              Hugging Face 모델 파일 내려받기(임베딩·LLM 공통, 커밋 고정)
 │  ├─ envfile.py         화면에서 넣은 API 키를 .env 에 저장
-│  ├─ api/               HTTP API: projects · search · pii · handover · ai · llm · admin
+│  ├─ api/               HTTP API: projects · search · pii · handover · lab · ai · llm · admin
 │  ├─ roadmap.py         관리자: 구현 단계 + 자가 점검
 │  ├─ catalog.py         관리자: 기술 스택 · 참고 자료 · 참고 사례 기능 적용 현황(DB, 기본 목록)
 │  ├─ workspace.py       웹 체험판 브라우저별 작업공간(공개 서버에서만)
@@ -161,7 +183,7 @@ baton-less/
 ├─ deploy/               웹 배포: Cloud Run(cloudrun.sh) · 서버 한 대 HTTPS(compose.web.yml + Caddyfile)
 ├─ scripts/              모의데이터 생성 · 데모 스냅샷 생성 · 임베딩 모델 측정 · 인수인계서 품질·속도 측정
 ├─ tests/                추출 · 개인정보 · 검색 · 인수인계서 · LLM · 전체 흐름(API) 테스트
-├─ run.bat · run-gpu.bat · run.sh   더블클릭 실행(uv 설치 → 실행 → 브라우저)
+├─ run.bat · run-gpu.bat · run-lan.bat · run.sh   더블클릭 실행(uv 설치 → 실행 → 브라우저, run-lan: 같은 망 공유)
 ├─ config.yaml · .env.example · pyproject.toml · uv.lock
 └─ Dockerfile · docker-compose.yml
 ```

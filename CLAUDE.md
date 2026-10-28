@@ -69,10 +69,12 @@
   앱 시작 때 DB 에 맞춘다(화면에서 고친 항목은 유지). 참고 사례에서 가져온 기능을 진행하면 여기 상태도 함께 고친다. 관리용 파일을 따로 늘리지 않는다.
 - 현재 완료: S0~S3 · S4 초안·출처(규칙 + AI, 출처 대조·보정, 원문 바뀜) · S5 검토·판·승인 전 점검·승인·게시·인수 확인·HWPX ·
   S6 LLM(Claude·ChatGPT·이 PC 의 Gemma·EXAONE, KV 캐시 재사용, 화면 [AI 설정]·API 키) · S7 달력(ICS)·R&R·연락망(엑셀)·성격 분류·
-  질의응답·업무매뉴얼·문서시스템 연계·전임자 질문함·후임자 홈·완료 보고 + 참고 사례 기능.
+  질의응답·업무매뉴얼·문서시스템 연계·전임자 질문함·후임자 홈·완료 보고 + 참고 사례 기능 ·
+  S9 기능 시험실(`#/p/{id}/lab`)·기능별 AI(`llm.tasks`)·초안 AI 검토(`handover/review.py`)·원문 미리보기(`app/preview/`)·같은 망 공유(`run-lan.bat`). 설계 `docs/04`.
   다음: S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상 · S1-13 제목 계층 · S1-12 OCR. 계획: 2026-10-27 보강 계획(L 트랙 우선).
 - **최우선 기준: 외부 서버·GPU 없이 이 PC CPU 로 정확도·품질·속도.** 바꾸면 `scripts/bench_handover.py`(정답셋 `app/handover/evaluate.py`)로
   규칙·Gemma·EXAONE(CPU)을 재서 확인한다. 결과는 `data/bench/`(저장소 제외). 정답셋은 모의데이터에서 뽑았으므로 모의데이터를 바꾸면 함께 고친다.
+- 기능별 모델은 `llm.task_key('draft'|'review'|'qa'|'manual')`(화면 > `config.yaml` `llm.tasks` > active). 시험실은 `llm.capture()` 로 호출을 모은다.
 - AI 기능은 `app.llm.generate()` 만 부르고, `LLMUnavailable`·실패면 규칙 결과를 쓴다. 이 PC 모델용 출력 한도·근거 양은
   `app/handover/draft.py` 의 `output_tokens`·`evidence_budget`·`focus_evidence`, 질의응답은 `qa.py` 의 `QA_LOCAL_CHARS`·`MIN_COVERAGE`.
   CPU 에서 AI 를 쓰지 않을 섹션은 `config.yaml` 의 `cpu: rules`, 이 PC 모델 응답 형식은 프로필의 `draft_format`(json|lines).
@@ -80,8 +82,8 @@
 - 인수인계서 섹션은 `config.yaml` 의 `handover.sections`('사무 인계·인수서' 표준 서식 + 시기별 할 일·R&R·노하우). 연락망·문서 목록·폴더·예산은
   정확성을 위해 늘 규칙(mode: rules). 초안·답에는 주민번호·계좌·카드 같은 민감정보를 남기지 않는다(`draft.mask_sensitive`).
 - 시제품 커밋 `06f8e18`(로컬 태그 `prototype-v0`)은 4~7단계를 옮길 때 참고했다. 태그는 예전 의존성 때문에 GitLab 보안 검사에 걸려 원격에 올리지 않는다.
-- 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `ingest.py`, `embed.py`, `search.py`, `pii/`, `llm/`, `handover/`, `connectors.py`),
-  API 는 `app/api/`, 화면은 `web/`(빌드 없음).
+- 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `preview/`, `ingest.py`, `embed.py`, `search.py`, `pii/`, `llm/`, `handover/`, `connectors.py`),
+  API 는 `app/api/`, 화면은 `web/`(빌드 없음). 미리보기 HTML 은 올린 파일로 만드므로 글자 이스케이프·CSP·sandbox iframe 을 지킨다.
 
 ## 7. 기술 구성과 명령
 

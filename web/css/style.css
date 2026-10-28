@@ -476,3 +476,48 @@ blockquote.quote { margin: 0; padding: 10px 14px; border-left: 3px solid var(--b
   .card { box-shadow: none; break-inside: avoid; }
 }
 select.input, .select { max-width: 100%; text-overflow: ellipsis; }
+
+/* ── 원문 미리보기 ── */
+.preview-card { padding: 12px; }
+.preview-frame { display: block; width: 100%; height: calc(100vh - 250px); min-height: 460px; border: 1px solid var(--border); border-radius: 8px; background: #e9ecef; }
+.seg-preview { margin-left: 8px; vertical-align: middle; }
+@media (max-width: 760px) { .preview-frame { height: 70vh; min-height: 360px; } }
+
+/* ── AI 설정: 기능별 AI ── */
+.task-grid { display: grid; gap: 8px; }
+.task-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, .9fr); gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.task-row:first-child { border-top: 0; }
+@media (max-width: 760px) { .task-row { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+
+/* ── 기능 시험실 ── */
+.lab-tabs { flex-wrap: wrap; }
+.lab-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.lab-model { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--surface); min-width: 0; }
+.lab-model > span { display: grid; min-width: 0; }
+.lab-model b { font-size: 13px; overflow-wrap: anywhere; }
+.lab-model.on { border-color: var(--brand); background: var(--brand-50); }
+.lab-model.off { opacity: .5; cursor: not-allowed; }
+.lab-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.lab-run { min-width: 0; }
+.lab-run h3 { font-size: 15px; margin: 0; overflow-wrap: anywhere; }
+.lab-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; margin: 10px 0; font-size: 12px; }
+.lab-metrics dt { color: var(--faint); }
+.lab-metrics dd { margin: 0; font-weight: 600; }
+.lab-score { padding: 6px 10px; border-radius: 8px; background: var(--ok-bg); font-size: 13px; margin-bottom: 8px; }
+.lab-output { border-top: 1px solid var(--border); padding-top: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.lab-items { margin: 6px 0; padding-left: 20px; display: grid; gap: 6px; }
+.lab-items li .srcs { display: flex; margin-top: 3px; }
+.lab-answer { white-space: pre-wrap; line-height: 1.6; margin-bottom: 6px; }
+.lab-fix { background: var(--warn-bg); border-radius: 6px; padding: 3px 6px; margin-top: 3px; }
+.lab-calls { margin-top: 10px; }
+.lab-call { border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 6px; }
+.lab-pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); padding: 8px; border-radius: 6px; font-size: 11px; margin: 4px 0; }
+.lab-recent { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.linkish { border: 0; background: none; padding: 4px 0; text-align: left; cursor: pointer; color: var(--text); font: inherit; overflow-wrap: anywhere; }
+.linkish:hover:not(:disabled) { color: var(--brand); text-decoration: underline; }
+.linkish:disabled { opacity: .6; cursor: default; }
+
+/* ── 인수인계서: AI 검토 ── */
+.rv-item { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.rv-item.partial { border-color: #f0d79a; }
+.rv-item.unsupported { border-color: #f3b8b2; background: #fffafa; }

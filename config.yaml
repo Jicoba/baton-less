@@ -274,6 +274,14 @@ llm:
   # 이 PC 모델 실행 장치. auto: GPU 판 런타임으로 실행하면 CUDA, 아니면 CPU (GPU PC: run-gpu.bat 또는
   #   uv run --with "onnxruntime-gpu[cuda,cudnn]" baton). cpu: 늘 CPU
   local_device: ${LLM_DEVICE:-auto}
+  # 기능별 모델 — 비우면 active 를 씁니다. CPU 로 느리거나 품질이 모자란 기능만 GPU·상용 API 로 돌릴 때(화면 [AI 설정]에서도 고름).
+  #  예) draft: claude   review: claude   qa: exaone3.5-2.4b   manual: claude
+  #  기능 시험실(왼쪽 메뉴)에서 같은 입력으로 모델들을 재어 보고 고르세요.
+  tasks:
+    draft: ${LLM_TASK_DRAFT:-}      # 인수인계서 초안
+    review: ${LLM_TASK_REVIEW:-}    # 초안 AI 검토(출처 대조)
+    qa: ${LLM_TASK_QA:-}            # 후임자 질의응답
+    manual: ${LLM_TASK_MANUAL:-}    # 업무매뉴얼
   profiles:
     claude:
       label: Claude (Anthropic API)

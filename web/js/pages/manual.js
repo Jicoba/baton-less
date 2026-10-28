@@ -26,7 +26,7 @@ export async function render(main, { project }) {
         <div class="field"><label for="m-level">후임자 상황</label>
           <select class="select input" id="m-level">${LEVELS.map(([k, l]) => html`<option value="${k}" ${manual?.level === k ? "selected" : ""}>${l}</option>`)}</select></div>
         <div class="field"><label for="m-note">덧붙일 말(선택)</label><input class="input" id="m-note" maxlength="300" placeholder="예: 예산 업무는 처음, 위탁 계약 경험 있음"></div>
-        <div class="field"><label for="m-ai">쓸 AI</label>${aiSelect("m-ai", opts)}</div>
+        <div class="field"><label for="m-ai">쓸 AI</label>${aiSelect("m-ai", opts, "", "manual")}</div>
         <div class="row" style="grid-column:1/-1"><span class="spacer"></span><button class="btn primary" id="m-make">매뉴얼 만들기</button></div>
       </form>
       <div id="m-job"></div>

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import workspace
+from .. import preview, workspace
 from ..db import get_db
 from ..diff import compare, segment_blocks, similar_names
 from ..export import markdown_file, project_markdown_zip
@@ -249,6 +249,25 @@ def download_original(did: int, inline: bool = False, db: Session = Depends(get_
         return Response(row.data, media_type="application/pdf",
                         headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff"})
     return download(row.data, doc.filename)
+
+
+@router.get("/documents/{did}/preview")
+def preview_document(did: int, deid: bool = False, db: Session = Depends(get_db)):
+    """원문 미리보기(HTML): 원본을 원래 모양에 가깝게 그린다. deid=true 면 글자의 개인정보를 프로젝트 방식으로 바꿔 보여 준다.
+    올린 파일로 만든 HTML 이므로 스크립트·외부 요청을 막는 CSP 를 붙인다(화면은 sandbox iframe 으로 띄운다)."""
+    doc = get_document_or_404(db, did)
+    row = db.get(DocumentFile, did)
+    if row is None:
+        raise HTTPException(404, "보관된 원본이 없습니다(처리 제외 파일).")
+    masker = preview.Masker(Context(db, db.get(Project, doc.project_id))) if deid else None
+
+    def segments():
+        return db.scalars(select(Segment).where(Segment.document_id == did).order_by(Segment.ord)).all()
+
+    body = preview.render(doc.ext, doc.filename, row.data, segments, doc.meta, masker)
+    return Response(body, media_type="text/html; charset=utf-8",
+                    headers={"Content-Security-Policy": preview.CSP, "X-Content-Type-Options": "nosniff",
+                             "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
 
 def _done_document(db: Session, did: int) -> Document:

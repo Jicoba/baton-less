@@ -13,6 +13,7 @@ AI 를 쓸 수 없으면 LLMUnavailable 을 던진다 — 호출한 쪽은 규�
 """
 from __future__ import annotations
 
+import contextvars
 import datetime as dt
 import logging
 import threading
@@ -25,11 +26,13 @@ from .claude import ClaudeLLM
 from .local import MEASURE_PREFIX, LocalLLM
 from .openai_compat import OpenAILLM
 
-__all__ = ["LLM", "LLMError", "LLMResponse", "LLMResult", "LLMUnavailable", "Message", "active_key", "generate",
-           "get_llm", "set_active"]
+__all__ = ["LLM", "LLMError", "LLMResponse", "LLMResult", "LLMUnavailable", "Message", "TASKS", "active_key", "capture",
+           "generate", "get_llm", "set_active", "set_task", "task_key"]
 
 log = logging.getLogger(__name__)
 ACTIVE_KEY = "llm.active"  # app_settings: 관리자 화면에서 고른 모델
+TASK_PREFIX = "llm.task."  # app_settings: 화면에서 고른 기능별 모델
+TASKS = {"draft": "인수인계서 초안", "review": "초안 AI 검토", "qa": "질의응답", "manual": "업무매뉴얼"}
 PROVIDERS: dict[str, type[LLM]] = {"none": NoneLLM, "anthropic": ClaudeLLM, "openai": OpenAILLM, "local": LocalLLM}
 PII_NOTICE = ("\n\n[개인정보 보호] 입력의 [인물1]·[휴대전화1] 같은 표시는 개인정보를 가린 가명입니다. "
               "표시를 바꾸지 말고 필요한 곳에 그대로 옮겨 쓰세요.")
@@ -37,6 +40,8 @@ PII_NOTICE = ("\n\n[개인정보 보호] 입력의 [인물1]·[휴대전화1] �
 _cache: dict[str, LLM] = {}
 _cache_lock = threading.Lock()
 _override: dict[str, str | None] = {"key": None}
+_task_override: dict[str, str] = {}
+_capture = contextvars.ContextVar("llm_capture", default=None)
 
 
 # ───────────────────────── 모델 고르기 ─────────────────────────
@@ -49,11 +54,43 @@ def active_key() -> str:
 
 
 def load_override() -> None:
-    """앱 시작 때 DB 에 저장된 화면 선택을 읽는다."""
+    """앱 시작 때 DB 에 저장된 화면 선택(지금 쓰는 AI · 기능별 AI)을 읽는다."""
     try:
         _override["key"] = state.get_value(ACTIVE_KEY)
+        _task_override.clear()
+        _task_override.update({k: v for k, v in state.values_with_prefix(TASK_PREFIX).items() if k in TASKS and v})
     except Exception as e:  # noqa: BLE001 — DB 를 아직 쓸 수 없으면 설정 파일 값을 쓴다
         log.warning("LLM 모델 선택을 읽지 못했습니다: %s", e)
+
+
+def task_key(task: str) -> str:
+    """기능별 모델: 화면에서 고른 값 > config.yaml 의 llm.tasks > 지금 쓰는 AI(active).
+    CPU 로 느린 기능(초안·매뉴얼)만 GPU·상용 API 로 돌리고 나머지는 이 PC 모델로 두는 식으로 나눠 쓴다."""
+    profiles = get_settings().llm.profiles
+    for key in (_task_override.get(task), (get_settings().llm.tasks or {}).get(task)):
+        if key and key in profiles:
+            return key
+    return active_key()
+
+
+def task_source(task: str) -> str:
+    """기능별 모델을 어디서 정했는지: screen | config | active"""
+    if _task_override.get(task) in get_settings().llm.profiles:
+        return "screen"
+    return "config" if (get_settings().llm.tasks or {}).get(task) in get_settings().llm.profiles else "active"
+
+
+def set_task(task: str, key: str | None) -> None:
+    """화면에서 기능별 모델을 고른다(None·빈 값이면 설정 파일 → 지금 쓰는 AI 를 따른다)."""
+    if task not in TASKS:
+        raise LLMError(f"알 수 없는 기능입니다: {task}")
+    if key and key not in get_settings().llm.profiles:
+        raise LLMError(f"config.yaml 에 없는 LLM 프로필입니다: {key}")
+    state.set_value(TASK_PREFIX + task, key or None)
+    if key:
+        _task_override[task] = key
+    else:
+        _task_override.pop(task, None)
 
 
 def set_active(key: str | None) -> LLM:
@@ -210,6 +247,29 @@ def _record(**row) -> None:
         log.debug("LLM 호출 기록 실패: %s", e)
 
 
+class capture:
+    """기능 시험실용: 이 블록 안에서 부른 AI 호출(모델·시간·토큰·보낸 글·응답)을 모은다.
+        with llm.capture() as calls: ...   → calls 는 dict 목록"""
+
+    def __enter__(self) -> list[dict]:
+        self.calls: list[dict] = []
+        self._token = _capture.set(self.calls)
+        return self.calls
+
+    def __exit__(self, *exc) -> None:
+        _capture.reset(self._token)
+
+
+def _captured(r: LLMResult, task: str) -> None:
+    box = _capture.get()
+    if box is None:
+        return
+    box.append({"task": task, "profile": r.profile, "model": r.model, "kind": r.kind, "external": r.external, "ok": True,
+                "elapsed_ms": r.elapsed_ms, "input_tokens": r.input_tokens, "output_tokens": r.output_tokens,
+                "pii_replaced": r.pii_replaced, "sent": r.sent, "text": r.text[:20000], "attempts": r.attempts,
+                "device": r.extra.get("device", ""), "tokens_per_s": r.extra.get("tokens_per_s")})
+
+
 def generate(prompt: str | None = None, *, messages: list[Message] | None = None, system: str = "",
              schema: dict | None = None, max_tokens: int | None = None, profile: str | None = None,
              task: str = "", project_id: int | None = None, fallback: bool = True) -> LLMResult:
@@ -250,11 +310,15 @@ def generate(prompt: str | None = None, *, messages: list[Message] | None = None
         _record(profile=key, model=resp.model, task=task, project_id=project_id, external=prof.external, ok=True,
                 input_tokens=resp.input_tokens, output_tokens=resp.output_tokens, elapsed_ms=resp.elapsed_ms,
                 pii_replaced=replaced)
-        return LLMResult(
+        result = LLMResult(
             text=text, data=data, profile=key, model=resp.model, kind=prof.kind, external=prof.external,
             elapsed_ms=resp.elapsed_ms, input_tokens=resp.input_tokens, output_tokens=resp.output_tokens,
             pii_replaced=replaced, sent=[sys_text, *(m["content"] for m in send)], attempts=attempts, extra=resp.extra,
         )
+        _captured(result, task)
+        return result
+    if (box := _capture.get()) is not None:
+        box.extend({"task": task, "profile": a["profile"], "ok": False, "error": a["error"]} for a in attempts)
     if attempts:
         raise LLMError("AI 호출에 실패했습니다 — " + "; ".join(f"{a['profile']}: {a['error']}" for a in attempts))
     raise LLMUnavailable("AI 미사용 설정입니다(관리자 화면 [LLM 모델] 또는 .env 의 LLM_ACTIVE 에서 모델을 고르세요).")

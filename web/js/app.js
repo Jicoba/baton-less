@@ -6,6 +6,7 @@ import * as calendarPage from "./pages/calendar.js";
 import * as comparePage from "./pages/compare.js";
 import * as documentsPage from "./pages/documents.js";
 import * as handoverPage from "./pages/handover.js";
+import * as labPage from "./pages/lab.js";
 import * as manualPage from "./pages/manual.js";
 import * as piiPage from "./pages/pii.js";
 import * as projectsPage from "./pages/projects.js";
@@ -30,6 +31,7 @@ const ROUTES = [
   [/^\/p\/(\d+)\/calendar$/, calendarPage, "calendar"],
   [/^\/p\/(\d+)\/qa$/, qaPage, "qa"],
   [/^\/p\/(\d+)\/manual$/, manualPage, "manual"],
+  [/^\/p\/(\d+)\/lab$/, labPage, "lab"],
   [/^\/settings$/, settingsPage, "settings"],
   [/^\/admin$/, adminPage, "admin"],
 ];
@@ -86,6 +88,8 @@ function renderNav(path) {
         <a class="nav-link ${key === "calendar" ? "active" : ""}" href="#/p/${p.id}/calendar">${step(7)}업무 달력</a>
         <a class="nav-link ${key === "qa" ? "active" : ""}" href="#/p/${p.id}/qa">${step(8)}질의응답</a>
         <a class="nav-link ${key === "manual" ? "active" : ""}" href="#/p/${p.id}/manual">${step(9)}업무매뉴얼</a>
+        <div class="nav-title" style="margin-top:10px">시험</div>
+        <a class="nav-link ${key === "lab" ? "active" : ""}" href="#/p/${p.id}/lab">기능 시험실<span class="num">모델 비교</span></a>
       </div>` : ""}
     <div class="nav-group">
       <div class="nav-title">운영</div>

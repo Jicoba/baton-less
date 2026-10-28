@@ -25,7 +25,7 @@ KEY_HELP = {
 @router.get("/ai/options")
 def ai_options():
     """초안·질의응답 화면에서 고를 AI 목록."""
-    return {"active": llm.active_key(), "options": llm.options()}
+    return {"active": llm.active_key(), "options": llm.options(), "tasks": {t: llm.task_key(t) for t in llm.TASKS}}
 
 
 def _state(request: Request) -> dict:
@@ -48,7 +48,9 @@ def _state(request: Request) -> dict:
         label, url, prefix = KEY_HELP.get(name, (name, "", ""))
         keys.append({"name": name, "label": label, "url": url, "prefix": prefix, "used_by": used_by,
                      "set": bool(envfile.masked(name)), "masked": envfile.masked(name)})
-    return {"active": llm.active_key(), "config_default": s.llm.active, "profiles": profiles, "keys": keys,
+    tasks = [{"key": t, "label": label, "profile": llm.task_key(t), "source": llm.task_source(t),
+              "config": (s.llm.tasks or {}).get(t) or ""} for t, label in llm.TASKS.items()]
+    return {"active": llm.active_key(), "config_default": s.llm.active, "profiles": profiles, "keys": keys, "tasks": tasks,
             "can_edit": is_admin(request), "admin_required": bool(s.app.admin_code), "offline": s.app.offline,
             "env_path": str(envfile.ENV_PATH), "runtime": runtime_info(), "memory": mem,
             "calls_per_hour": s.llm.calls_per_hour}
@@ -79,6 +81,21 @@ def save_key(body: KeyIn, request: Request):
 
 class ActiveIn(BaseModel):
     key: str | None = None
+
+
+class TaskIn(BaseModel):
+    task: str
+    key: str | None = None   # 비우면 설정 파일(llm.tasks) → 지금 쓰는 AI 를 따른다
+
+
+@router.put("/settings/ai/task")
+def choose_task(body: TaskIn, request: Request):
+    """기능별 AI(초안 · 검토 · 질의응답 · 업무매뉴얼)를 고른다."""
+    try:
+        llm.set_task(body.task, body.key or None)
+    except llm.LLMError as e:
+        raise HTTPException(400, str(e))
+    return _state(request)
 
 
 @router.put("/settings/ai/active")

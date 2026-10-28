@@ -1,5 +1,5 @@
-// 원문 보기: 추출 단위(문단·표 행·시트 행)와 위치, 개인정보 강조, 비식별 보기, 마크다운, 놓친 개인정보 직접 지정,
-// 다른 판과 비교(신구대조), PDF 원본 해당 쪽 열기
+// 원문 보기: 원본 모양 미리보기(PDF·HWPX·엑셀·워드 — 출처 위치로 이동), 추출 단위(문단·표 행·시트 행)와 위치, 개인정보 강조,
+// 비식별 보기, 마크다운, 놓친 개인정보 직접 지정, 다른 판과 비교(신구대조), PDF 원본 해당 쪽 열기
 import { api } from "../api.js";
 import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, modal, mount, raw, splitPath, toast } from "../ui.js";
 
@@ -16,9 +16,13 @@ export async function render(main, { params, query, project, refreshNav }) {
   const [pid, did] = params;
   const targetSeg = query.has("seg") ? Number(query.get("seg")) : null;
   const q = query.get("q") || "";
-  let view = query.get("view") === "md" ? "md" : query.get("deid") === "1" ? "deid" : "raw";
+  // 목록에서 열면 원본 모양(미리보기), 출처·검색에서 열면 추출 단위(그 위치 강조)부터 보여 준다
+  const asked = query.get("view");
+  let view = ["md", "preview", "raw"].includes(asked) ? asked : query.get("deid") === "1" ? "deid"
+    : targetSeg === null && !q ? "preview" : "raw";
   let deid = view === "deid";
   let mdDeid = true;
+  let pvDeid = query.get("pvdeid") === "1";
   let doc;
 
   async function load() {
@@ -26,6 +30,36 @@ export async function render(main, { params, query, project, refreshNav }) {
     doc = await api.get(`/documents/${did}?deid=${deid}`);
     draw();
     if (view === "md") loadMarkdown();
+  }
+
+  /** 미리보기 안에서 갈 위치: PDF 는 쪽(#page=), 나머지는 추출기 번호와 같은 요소 id(app/preview) */
+  function anchorOf(s) {
+    const loc = s?.loc || {};
+    if (doc.ext === "pdf") return loc.page ? `page=${loc.page}` : "";
+    if (loc.sheet !== undefined && loc.row) return `x${Math.max(0, (doc.meta?.sheets || []).indexOf(loc.sheet))}-r-${loc.row}`;
+    if (loc.table && loc.row) return `t-${loc.table}-r-${loc.row}`;
+    if (loc.para && !loc.attachment) return `p-${loc.para}`;
+    return s ? `seg-${s.ord}` : "";
+  }
+
+  function previewBox() {
+    const target = targetSeg !== null ? doc.segments.find((s) => s.ord === targetSeg) : null;
+    const anchor = anchorOf(target);
+    const pdf = doc.ext === "pdf";
+    const src = (pdf ? `/api/documents/${did}/${pvDeid ? "deidentified" : "original"}?inline=true`
+      : `/api/documents/${did}/preview?deid=${pvDeid}`) + (anchor ? `#${anchor}` : "");
+    const partial = ["hwp", "pptx", "eml", "txt", "md", "odt"].includes(doc.ext);
+    return html`<div class="card preview-card">
+      <div class="row small" style="margin-bottom:8px">
+        <label class="check"><input type="checkbox" id="pv-deid" ${pvDeid ? "checked" : ""}> 개인정보 가리기</label>
+        <span class="muted">${pdf ? "브라우저의 PDF 보기로 엽니다." : partial ? "이 형식은 추출한 문단·표로 문서 모양을 만듭니다(원본 서식과 다를 수 있음)."
+          : "원본의 글자 모양·표·칸 합치기·그림을 그대로 그립니다."}${target ? html` <b>${target.label}</b> 위치를 노랗게 표시했습니다.` : ""}</span>
+        <span class="spacer"></span>
+        <a class="btn sm" href="${src}" target="_blank" rel="noopener">새 창으로 ↗</a>
+      </div>
+      ${pdf ? html`<iframe class="preview-frame" src="${src}" title="원본 미리보기"></iframe>`
+        : html`<iframe class="preview-frame" src="${src}" title="원본 미리보기" sandbox referrerpolicy="no-referrer"></iframe>`}
+    </div>`;
   }
 
   async function loadMarkdown() {
@@ -98,7 +132,8 @@ export async function render(main, { params, query, project, refreshNav }) {
         </div>
         <div class="actions">
           <div class="tabs" id="view-tabs">
-            <button class="${view === "raw" ? "on" : ""}" data-v="raw">원문</button>
+            <button class="${view === "preview" ? "on" : ""}" data-v="preview">미리보기</button>
+            <button class="${view === "raw" ? "on" : ""}" data-v="raw">추출 원문</button>
             <button class="${view === "deid" ? "on" : ""}" data-v="deid">비식별 보기</button>
             <button class="${view === "md" ? "on" : ""}" data-v="md">마크다운</button>
           </div>
@@ -118,7 +153,7 @@ export async function render(main, { params, query, project, refreshNav }) {
           <span class="muted tiny">${deid ? "프로젝트의 비식별 방식으로 바꾼 모습입니다." : "강조된 값을 누르면 '개인정보 아님'으로 뺄 수 있고, 글자를 끌어 선택하면 개인정보로 지정할 수 있습니다."}</span>
         </div>
       </div>
-      ${view === "md" ? html`<div class="card" id="md-box"></div>` : html`<div class="card">
+      ${view === "preview" ? previewBox() : view === "md" ? html`<div class="card" id="md-box"></div>` : html`<div class="card">
         <div class="segments" id="segments">
           ${doc.segments.map((s) => {
             const g = groupKey(s);
@@ -134,16 +169,27 @@ export async function render(main, { params, query, project, refreshNav }) {
       view = b.dataset.v;
       const qs = new URLSearchParams(q ? { q } : {});
       if (view === "deid") qs.set("deid", "1");
-      if (view === "md") qs.set("view", "md");
+      if (view === "md" || view === "preview" || view === "raw") qs.set("view", view);
+      if (targetSeg !== null) qs.set("seg", targetSeg);
       history.replaceState(null, "", `#/p/${pid}/doc/${did}${qs.toString() ? "?" + qs : ""}`);
       load();
     }));
     $("#compare-btn").onclick = compareDialog;
+    const pv = $("#pv-deid");
+    if (pv) pv.onchange = (e) => { pvDeid = e.target.checked; draw(); };
     showSimilar();
     if (view === "raw") bindReview();
     if (targetSeg !== null) {
       const el = document.getElementById(`seg-${targetSeg}`);
-      if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); }
+      if (el) {
+        el.scrollIntoView({ block: "center" });
+        el.classList.add("flash");
+        const go = document.createElement("button");
+        go.className = "btn sm seg-preview";
+        go.textContent = "이 위치를 원본 모양으로 보기";
+        go.onclick = () => { view = "preview"; history.replaceState(null, "", `#/p/${pid}/doc/${did}?seg=${targetSeg}&view=preview`); draw(); };
+        el.querySelector(".txt")?.appendChild(go);
+      }
     }
   }
 

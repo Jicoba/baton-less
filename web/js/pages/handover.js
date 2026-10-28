@@ -1,5 +1,6 @@
 // ④ 인수인계서: 초안 만들기(규칙 · 이 PC 모델 · 상용 API) → 항목 검토·수정(출처 확인) → 승인 → 후임자에게 게시
-//    → 판 기록(비교·복원) → 내려받기(한글 HWPX · 마크다운)
+//    → 판 기록(비교·복원) → 내려받기(한글 HWPX · 마크다운). 섹션마다 AI 검토(출처 대조 제안),
+//    같은 망의 다른 PC 에서 새 판을 저장하면 알려 준다(덮어쓰기는 서버가 base_version 으로 막는다)
 import { api, waitJob } from "../api.js";
 import { aiOptions, aiSelect, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
 import { $, $$, esc, fmtDate, html, modal, mount, progressBar, raw, toast } from "../ui.js";
@@ -59,6 +60,7 @@ export async function render(main, { project, refreshNav }) {
         </div>
       </div>
       <div id="job"></div>
+      <div id="remote"></div>
       ${h.exists ? statusCard() : emptyCard()}
       ${h.exists ? html`
         ${infoCard()}
@@ -147,6 +149,7 @@ export async function render(main, { project, refreshNav }) {
         <h2>${si + 1}. ${sec.title}</h2>
         ${by ? html`<span class="badge info" title="${sec.generated_by}">AI · ${by}</span>` : html`<span class="badge muted">규칙</span>`}
         <div class="right">
+          <button class="btn ghost sm" data-review="${sec.key}" title="항목을 출처 원문과 대조해 맞지 않는 곳·고칠 문장을 제안합니다(저장된 판 기준)">AI 검토</button>
           <button class="btn ghost sm" data-regen="${sec.key}" title="이 섹션만 다시 만듭니다(다른 섹션은 그대로)">다시 만들기</button>
           <label class="check small"><input type="checkbox" data-sec-review="${si}" ${sec.review === "reviewed" ? "checked" : ""}> 검토 완료</label>
         </div>
@@ -245,6 +248,90 @@ export async function render(main, { project, refreshNav }) {
       $$("[data-src-more]", row).forEach((chip) => (chip.onclick = () => { expanded.add(key); redrawSections(); }));
     });
     $$("[data-regen]").forEach((b) => (b.onclick = () => generateDialog([b.dataset.regen])));
+    $$("[data-review]").forEach((b) => (b.onclick = () => reviewDialog(b.dataset.review)));
+  }
+
+  // ───────── AI 검토(출처 대조 제안) ─────────
+  const VERDICT = { ok: ["ok", "맞음"], partial: ["warn", "일부만 맞음"], unsupported: ["fail", "근거 없음"], uncited: ["muted", "출처 없음"] };
+  async function reviewDialog(key) {
+    let opts;
+    try { opts = await aiOptions(true); } catch (err) { return toast(err.message, true); }
+    const sec = sections.find((x) => x.key === key);
+    modal(`AI 검토 — ${sec?.title || ""}`, (body, close) => {
+      let alive = true;
+      const closeAll = () => { alive = false; close(); };
+      mount(body, html`<div class="stack" style="gap:10px">
+        <p class="small muted">저장된 v${h.version_no} 의 항목을 출처 원문과 대조합니다. 규칙(숫자·날짜·금액·이름)은 늘 보고, AI 는 문장 뜻을 봅니다. 결과는 제안이며 바로 저장되지 않습니다.
+          ${dirty ? html`<b>저장하지 않은 수정은 검토에 들어가지 않습니다.</b>` : ""}</p>
+        <div class="row"><div style="flex:1;min-width:0">${aiSelect("rv-ai", opts, "", "review")}</div><button class="btn primary" id="rv-run">검토</button></div>
+        <div id="rv-job"></div><div id="rv-out" class="stack" style="gap:6px"></div>
+        <div class="foot"><button class="btn" id="rv-close">닫기</button></div></div>`);
+      $("#rv-close", body).onclick = closeAll;
+      $("#rv-run", body).onclick = async () => {
+        const btn = $("#rv-run", body);
+        btn.disabled = true;
+        try {
+          const r = await api.post(`/projects/${pid}/handover/review`, { section: key, profile: $("#rv-ai", body).value || null });
+          const show = (j) => mount($("#rv-job", body), html`<div class="job"><div class="msg">${j.message}</div>${progressBar(j.progress)}</div>`);
+          show(r.job);
+          const final = await waitJob(r.job.id, (j) => (alive && !stopped ? show(j) : false), 900);
+          if (!alive) return;
+          mount($("#rv-job", body), "");
+          if (final.status !== "done") return toast(final.message, true);
+          showReview(body, final.result.review);
+          toast(final.message);
+        } catch (err) { toast(err.message, true); } finally { btn.disabled = false; }
+      };
+    }, { wide: true });
+  }
+
+  function showReview(body, rv) {
+    const out = $("#rv-out", body);
+    const c = rv.counts;
+    mount(out, html`<div class="row small">${Object.entries(VERDICT).map(([k, [cls, l]]) => html`<span class="badge ${cls}">${l} ${c[k] || 0}</span>`)}
+        <span class="tiny muted">${rv.mode === "llm" ? `AI ${rv.calls}회 · ${rv.model}` : "규칙 대조만"}</span></div>
+      ${rv.notice ? html`<div class="tiny muted">${rv.notice}</div>` : ""}
+      ${rv.items.map((it, i) => {
+        const [cls, l] = VERDICT[it.verdict] || ["muted", it.verdict];
+        return html`<div class="rv-item ${it.verdict}"><div><span class="badge ${cls}">${l}</span>${it.disagree ? html` <span class="badge outline" title="숫자·날짜 대조(규칙)와 AI 판정이 다릅니다 — 원문을 보세요">규칙과 다름</span>` : ""} ${it.text}</div>
+          ${it.rule.missing?.length ? html`<div class="tiny muted">출처에 없는 값: ${it.rule.missing.join(", ")}</div>` : ""}
+          ${it.ai?.reason ? html`<div class="tiny">AI: ${it.ai.reason}</div>` : ""}
+          ${it.ai?.fix ? html`<div class="lab-fix tiny">고칠 문장: ${it.ai.fix}${it.ai.fix_unverified?.length ? html` <span class="badge warn">근거에 없는 값 ${it.ai.fix_unverified.join(", ")}</span>` : ""}
+            <button class="btn sm" data-fix="${i}" style="margin-left:6px">이 문장으로 고치기</button></div>` : ""}</div>`;
+      })}`);
+    $$("[data-fix]", out).forEach((b) => (b.onclick = () => {
+      const it = rv.items[Number(b.dataset.fix)];
+      const target = sections.flatMap((s) => s.items).find((x) => x.id && x.id === it.item_id);
+      if (!target) return toast("그 항목을 찾지 못했습니다(그사이 지웠거나 다시 만들었을 수 있음).", true);
+      target.data = { ...(target.data || {}), original_text: target.data?.original_text || target.text };
+      target.text = it.ai.fix;
+      target.flags = target.flags.filter((f) => f !== "missing");
+      if (target.review !== "confirmed") target.review = "edited";
+      markDirty();
+      redrawSections();
+      b.disabled = true;
+      b.textContent = "고침(저장 전)";
+      toast("항목을 고쳤습니다. [저장]하면 새 판으로 남습니다.");
+    }));
+  }
+
+  // ───────── 같은 망의 다른 PC 에서 저장한 새 판 알림 ─────────
+  let jobRunning = false;
+  let headTimer = null;
+  async function watchHead() {
+    clearTimeout(headTimer);
+    if (stopped) return;
+    try {
+      const head = await api.get(`/projects/${pid}/handover/head`);
+      const box = $("#remote");
+      if (box && h?.exists && head.exists && head.version_no !== h.version_no && !jobRunning) {
+        mount(box, html`<div class="notice warn small" style="margin-bottom:12px">다른 곳에서 새 판 <b>v${head.version_no}</b>을(를) 남겼습니다
+          (${head.author || "이름 없음"} · ${fmtDate(head.at)}).${dirty ? " 지금 고친 내용을 저장하면 덮어쓰지 않도록 다시 불러오라고 묻습니다." : ""}
+          <button class="btn sm" id="remote-load" style="margin-left:6px">새 판 불러오기</button></div>`);
+        $("#remote-load").onclick = () => { if (!dirty || confirm("저장하지 않은 수정을 버리고 새 판을 불러올까요?")) load(); };
+      } else if (box) mount(box, "");
+    } catch { /* 연결이 잠깐 끊겨도 다음에 다시 본다 */ }
+    headTimer = setTimeout(watchHead, 15000);
   }
 
   function startEdit(key) {
@@ -379,7 +466,7 @@ export async function render(main, { project, refreshNav }) {
     try { opts = await aiOptions(true); } catch (err) { return toast(err.message, true); }
     modal(only ? "섹션 다시 만들기" : (h.exists ? "초안 다시 만들기" : "인수인계서 초안 만들기"), (body, close) => {
       mount(body, html`<form id="gen-form" class="stack" style="gap:12px">
-        <div class="field"><label for="gen-ai">쓸 AI</label>${aiSelect("gen-ai", opts)}
+        <div class="field"><label for="gen-ai">쓸 AI</label>${aiSelect("gen-ai", opts, "", "draft")}
           <div class="tiny muted" id="gen-ai-note"></div></div>
         ${only ? html`<div class="small">다시 만들 섹션: <b>${h.sections.find((s) => s.key === only[0])?.title}</b> — 다른 섹션(고친 내용 포함)은 그대로 둡니다.</div>` : html`
           <div class="field"><label>섹션</label>
@@ -421,6 +508,7 @@ export async function render(main, { project, refreshNav }) {
   }
 
   async function follow(job) {
+    jobRunning = true;
     let ruled = false;
     const show = (j) => {
       const box = $("#job");
@@ -433,6 +521,7 @@ export async function render(main, { project, refreshNav }) {
     };
     show(job);
     const final = await waitJob(job.id, (j) => (stopped ? false : show(j)), 900);
+    jobRunning = false;
     if (stopped) return;
     toast(final.status === "done" ? final.message : `초안 만들기 실패: ${final.message}`, final.status !== "done");
     if (dirty && final.status === "done") {  // 고치던 내용은 그대로 두고, 저장하면 서버가 AI 결과와 합친다
@@ -558,5 +647,6 @@ export async function render(main, { project, refreshNav }) {
     const p = await api.get(`/projects/${pid}`);
     if (p.job && p.job.kind === "handover") follow(p.job);
   } catch { /* 상태를 못 읽어도 화면은 쓸 수 있다 */ }
-  return () => { stopped = true; window.removeEventListener("beforeunload", onLeave); };
+  headTimer = setTimeout(watchHead, 15000);
+  return () => { stopped = true; clearTimeout(headTimer); window.removeEventListener("beforeunload", onLeave); };
 }

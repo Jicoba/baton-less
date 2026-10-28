@@ -171,6 +171,7 @@ class LLMSection(BaseModel):
     timeout_sec: int = 300
     calls_per_hour: int = 0     # 외부 API 시간당 호출 상한(0: 제한 없음, 공개 URL 운영 때 비용 보호)
     local_device: str = "auto"  # 이 PC 모델 실행 장치: auto(GPU 판 런타임이 있으면 CUDA, 없으면 CPU) | cpu | cuda
+    tasks: dict[str, str] = Field(default_factory=dict)  # 기능별 모델(draft·review·qa·manual, 비우면 active)
     profiles: dict[str, LLMProfile]
 
 

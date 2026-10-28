@@ -221,8 +221,9 @@ def _qa_prompt(question: str, evidence: list[dict], plain: bool = False) -> str:
     return f"[질문]\n{question}\n\n[근거]\n{block}\n\n{tail}"
 
 
-def answer(db: Session, project: Project, question: str, profile: str | None = None) -> dict:
-    """후임자 질문에 자료를 근거로 답한다. profile: 쓸 LLM(None: 지금 설정, 'none': AI 없이)."""
+def answer(db: Session, project: Project, question: str, profile: str | None = None, log: bool = True) -> dict:
+    """후임자 질문에 자료를 근거로 답한다. profile: 쓸 LLM(None: 기능별 설정, 'none': AI 없이).
+    log=False 면 질문 기록(qa_logs)에 남기지 않는다(기능 시험실)."""
     h = store.get(db, project.id)
     content, basis = store.published_content(db, h)
     kinds = ensure_kinds(db, project.id)
@@ -239,9 +240,9 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
         # 질문의 핵심 낱말이 자료에 거의 없으면 AI 를 부르지 않는다(지어낸 답을 막는다)
         result = {"answer": NOT_FOUND + " 질문의 핵심 낱말이 자료에 없습니다. 전임자 질문함에 물어보세요.", "citations": [],
                   "mode": "rules", "found": False, "model": ""}
-        return _log(db, project.id, question, result, basis)
+        return _log(db, project.id, question, result, basis, log)
 
-    profile = llm.active_key() if profile is None else profile
+    profile = llm.task_key("qa") if profile is None else profile
     notice = ""
     if profile != "none":
         local = is_local(profile)
@@ -278,13 +279,15 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
                 texts = [ev["text"] for ev in sent]
                 if missing := unsupported_facts(ans, texts) + unsupported_terms(ans, texts):  # 근거에 없는 숫자·날짜·이름
                     result["unverified"] = list(dict.fromkeys(missing))[:5]
-                return _log(db, project.id, question, result, basis)
+                return _log(db, project.id, question, result, basis, log)
             notice = "AI 응답에 답이 없어 근거 문장을 보여 드립니다."
             break
-    return _log(db, project.id, question, _extractive(question, evidence, notice), basis)
+    return _log(db, project.id, question, _extractive(question, evidence, notice), basis, log)
 
 
-def _log(db: Session, project_id: int, question: str, result: dict, basis: str) -> dict:
+def _log(db: Session, project_id: int, question: str, result: dict, basis: str, log: bool = True) -> dict:
+    if not log:
+        return result | {"id": None, "basis": basis, "question": question}
     row = QALog(project_id=project_id, question=question[:2000], answer=result["answer"], citations=result["citations"],
                 model=result.get("model", ""), mode=result.get("mode", "rules"), basis=basis,
                 unverified=result.get("unverified") or [])
@@ -352,7 +355,7 @@ def manual(db: Session, project: Project, level: str = "new", note: str = "", pr
     if not content or not content.get("sections"):
         raise ValueError("인수인계서 초안을 먼저 만들어 주세요.")
     items = [(sec, it) for sec in content["sections"] for it in sec.get("items", []) if "missing" not in it.get("flags", [])]
-    profile = llm.active_key() if profile is None else profile
+    profile = llm.task_key("manual") if profile is None else profile
     local = is_local(profile)
     if local:
         order = {k: i for i, k in enumerate(MANUAL_LOCAL_SECTIONS)}
