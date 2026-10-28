@@ -8,7 +8,8 @@
 #      PROJECT_ID=내프로젝트 DATABASE_URL='postgresql://…' ANTHROPIC_API_KEY='sk-ant-…' APP_ADMIN_CODE='…' \
 #      APP_ACCESS_CODE='심사위원에게 알릴 코드' sh deploy/cloudrun.sh
 #    ChatGPT 를 쓰려면 ANTHROPIC_API_KEY 대신 OPENAI_API_KEY 와 LLM_ACTIVE=openai.
-#  · 한도(웹 체험판): 프로젝트 30개 · 프로젝트당 파일 200개 · 한 번에 100MB · 외부 API 시간당 100회. 아래 값으로 바꾼다.
+#  · 한도(웹 체험판): 프로젝트 30개 · 프로젝트당 파일 200개 · 한 번에 100MB · 외부 API 시간당 100회 · 보관 7일. 아래 값으로 바꾼다.
+#  · 접근 코드가 있으면 브라우저마다 작업공간을 나눈다(ISOLATE_PROJECTS=auto) — 다른 접속자의 자료가 보이지 않고 데모는 사본.
 # ─────────────────────────────────────────────────────────────
 set -e
 : "${PROJECT_ID:?PROJECT_ID(gcloud 프로젝트 ID)를 지정하세요}"
@@ -41,7 +42,7 @@ NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)'
 gcloud projects add-iam-policy-binding "$PROJECT_ID" --quiet \
   --member "serviceAccount:${NUMBER}-compute@developer.gserviceaccount.com" --role roles/secretmanager.secretAccessor >/dev/null
 
-NOTICE="${APP_NOTICE:-웹 체험판입니다. 올린 자료는 접속한 다른 사람도 볼 수 있으니 실제 업무자료·개인정보는 올리지 마세요(합성 데모 자료로 체험). 처리 한도: 파일 200개·한 번에 100MB.}"
+NOTICE="${APP_NOTICE:-웹 체험판입니다. 올린 자료는 이 브라우저에서만 보이고 ${PROJECT_TTL_DAYS:-7}일 뒤 지워집니다. 실제 업무자료·개인정보는 올리지 마세요(합성 데모 자료로 체험). 처리 한도: 파일 200개·한 번에 100MB.}"
 
 # --no-cpu-throttling: 자료 처리·초안 만들기는 응답 뒤 백그라운드로 돈다(CPU 를 계속 준다).
 # --max-instances 1: 작업 상태·모델을 한 인스턴스에 둔다. --min-instances 0: 쓰지 않으면 꺼져 무료 한도 안에 둔다
@@ -50,6 +51,6 @@ gcloud run deploy "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --source
   --allow-unauthenticated --memory "$MEMORY" --cpu 1 --no-cpu-throttling \
   --min-instances 0 --max-instances 1 --concurrency 40 --timeout 900 \
   --set-secrets "$SECRETS" \
-  --set-env-vars "^|^LOAD_DEMO=true|LLM_ACTIVE=${LLM_ACTIVE}|LLM_CALLS_PER_HOUR=${LLM_CALLS_PER_HOUR:-100}|MAX_FILES=${MAX_FILES:-200}|MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-100}|MAX_PROJECTS=${MAX_PROJECTS:-30}|APP_NOTICE=${NOTICE}"
+  --set-env-vars "^|^LOAD_DEMO=true|LLM_ACTIVE=${LLM_ACTIVE}|LLM_CALLS_PER_HOUR=${LLM_CALLS_PER_HOUR:-100}|MAX_FILES=${MAX_FILES:-200}|MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-100}|MAX_PROJECTS=${MAX_PROJECTS:-30}|PROJECT_TTL_DAYS=${PROJECT_TTL_DAYS:-7}|APP_NOTICE=${NOTICE}"
 
 gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)'

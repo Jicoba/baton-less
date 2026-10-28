@@ -12,7 +12,7 @@ _DATE_KO = re.compile(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일")
 _SPLIT = re.compile(r"\n|(?<=다\.)\s+|(?<=[가-힣a-zA-Z)][.!?])\s+")
 
 
-def _numbers(text: str) -> set[str]:
+def numbers(text: str) -> set[str]:
     out = set()
     for m in _NUM.finditer(text):
         v = m.group(0).replace(",", "").rstrip(".")
@@ -21,7 +21,7 @@ def _numbers(text: str) -> set[str]:
     return out
 
 
-def _date_keys(text: str) -> set[tuple[int, int]]:
+def date_keys(text: str) -> set[tuple[int, int]]:
     keys = {(int(a), int(b)) for a, b in _DATE_KO.findall(text)}
     for _y, mo, d in re.findall(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})", text):
         keys.add((int(mo), int(d)))
@@ -36,7 +36,7 @@ _AMOUNT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(억|천만|백만|만|천)?\s*원
 _UNITS = {"억": 10**8, "천만": 10**7, "백만": 10**6, "만": 10**4, "천": 10**3, None: 1}
 
 
-def _amounts(text: str) -> set[int]:
+def amounts(text: str) -> set[int]:
     """'7,200,000원' · '720만원' · '0.72억 원' 을 모두 원 단위 정수로."""
     out = set()
     for m in _AMOUNT.finditer(text):
@@ -53,14 +53,14 @@ def unsupported_facts(statement: str, evidence_texts: list[str]) -> list[str]:
     금액은 원 단위로 바꿔 대조한다(근거 '7,200,000원'을 '7200만원'으로 쓰면 걸린다).
     """
     joined = "\n".join(evidence_texts)
-    ev_nums, ev_dates = _numbers(joined), _date_keys(joined)
-    ev_amounts = _amounts(joined) | {int(v) for v in ev_nums if v.isdigit() and len(v) >= 4}
-    missing = [f"{mo}월 {d}일" for mo, d in _date_keys(statement) if (mo, d) not in ev_dates]
+    ev_nums, ev_dates = numbers(joined), date_keys(joined)
+    ev_amounts = amounts(joined) | {int(v) for v in ev_nums if v.isdigit() and len(v) >= 4}
+    missing = [f"{mo}월 {d}일" for mo, d in date_keys(statement) if (mo, d) not in ev_dates]
     for m in _AMOUNT.finditer(statement):
-        if m.group(2) and (won := next(iter(_amounts(m.group(0))), None)) is not None and won not in ev_amounts:
+        if m.group(2) and (won := next(iter(amounts(m.group(0))), None)) is not None and won not in ev_amounts:
             missing.append(m.group(0).strip())
     statement = _AMOUNT.sub(lambda m: " " if m.group(2) else m.group(0), statement)  # 단위 금액은 위에서 대조했다
-    for v in _numbers(_DATE_KO.sub(" ", statement)):
+    for v in numbers(_DATE_KO.sub(" ", statement)):
         if len(v) == 1:  # 한 자리 수(1회·2명)는 흔해서 대조하지 않는다
             continue
         if v not in ev_nums and not any(v in n for n in ev_nums):

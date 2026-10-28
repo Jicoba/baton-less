@@ -99,3 +99,38 @@ def test_admin_roadmap_and_checks(client, project):
         assert results[name]["status"] == "skip", results[name]  # 시험 환경은 데모를 불러오지 않음
     system = client.get("/api/admin/system").json()
     assert system["database"]["pgvector"]
+
+
+def test_workspace_isolation(client, project, monkeypatch):
+    """웹 체험판(작업공간 격리): 브라우저마다 자기 프로젝트만 보고, 다른 브라우저의 프로젝트·문서·작업은 '없음'(404)이다.
+    보관 기간이 지난 작업공간 프로젝트는 지운다. 내 PC 실행(격리 꺼짐)은 그대로."""
+    import datetime as dt
+
+    from fastapi.testclient import TestClient
+
+    from app.db import SessionLocal
+    from app.main import app
+    from app.models import Document, Project
+    from app.settings import get_settings
+
+    monkeypatch.setattr(get_settings().app, "isolate_projects", "true")
+    a, b = TestClient(app), TestClient(app)
+    assert a.get("/api/session").status_code == 200 and "baton_ws" in a.cookies
+    b.get("/api/session")
+    pa = a.post("/api/projects", json={"name": "A 의 업무"}).json()["id"]
+    assert [p["id"] for p in a.get("/api/projects").json()] == [pa]
+    assert pa not in [p["id"] for p in b.get("/api/projects").json()]
+    assert b.get(f"/api/projects/{pa}").status_code == 404 and a.get(f"/api/projects/{pa}").status_code == 200
+    assert b.get(f"/api/projects/{project}").status_code == 404  # 공용(내 PC) 프로젝트도 보이지 않는다
+    doc = SessionLocal().query(Document).filter(Document.project_id == project).first()
+    assert b.get(f"/api/documents/{doc.id}").status_code == 404
+    assert b.get(f"/api/projects/{project}/handover").status_code == 404
+
+    monkeypatch.setattr(get_settings().app, "project_ttl_days", 7)
+    db = SessionLocal()
+    db.get(Project, pa).created_at = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=8)
+    db.commit()
+    db.close()
+    assert a.get("/api/projects").json() == []  # 보관 기간이 지나 지워짐
+    monkeypatch.setattr(get_settings().app, "isolate_projects", "false")
+    assert client.get(f"/api/projects/{project}").status_code == 200

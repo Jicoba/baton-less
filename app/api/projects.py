@@ -9,12 +9,13 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import workspace
 from ..db import get_db
 from ..diff import compare, segment_blocks, similar_names
 from ..export import markdown_file, project_markdown_zip
 from ..ingest import Registered, expand_zip, process_project, register_file
 from ..jobs import JobBusy, active_job, job_out, start_job
-from ..models import Chunk, Document, DocumentFile, Job, PIIFinding, Project, Segment
+from ..models import Chunk, Document, DocumentFile, Handover, HandoverQuestion, Job, PIIFinding, Project, Segment
 from ..pii import TYPE_LABELS
 from ..pii.service import Context, detect_project, segment_matches
 from ..settings import get_settings
@@ -41,14 +42,25 @@ def _stats(db: Session, pid: int) -> dict:
 
 
 def _project_out(db: Session, p: Project) -> dict:
+    h = db.scalar(select(Handover).where(Handover.project_id == p.id))
+    handover = {"status": h.status, "version_no": h.version_no, "published_version": h.published_version} if h else None
+    open_q = db.scalar(select(func.count(HandoverQuestion.id)).where(HandoverQuestion.project_id == p.id,
+                                                                     HandoverQuestion.status == "open")) or 0
     return {"id": p.id, "name": p.name, "description": p.description, "is_demo": p.is_demo,
-            "created_at": p.created_at, "stats": _stats(db, p.id), "job": job_out(active_job(db, p.id))}
+            "created_at": p.created_at, "stats": _stats(db, p.id), "job": job_out(active_job(db, p.id)), "handover": handover,
+            "questions_open": open_q}
 
 
 @router.get("/projects")
 def list_projects(db: Session = Depends(get_db)):
-    projects = db.scalars(select(Project).order_by(Project.is_demo.desc(), Project.id.desc())).all()
-    return [_project_out(db, p) for p in projects]
+    stmt = select(Project).order_by(Project.is_demo.desc(), Project.id.desc())
+    if workspace.enabled():  # 웹 체험판: 이 브라우저의 프로젝트만(처음이면 데모 사본을 만든다)
+        workspace.remove_expired(db)
+        if get_settings().app.load_demo:
+            from ..demo import load_demo
+            load_demo(db, owner=workspace.current())
+        stmt = stmt.where(Project.owner == workspace.current())
+    return [_project_out(db, p) for p in db.scalars(stmt).all()]
 
 
 @router.post("/projects")
@@ -58,7 +70,7 @@ def create_project(body: ProjectIn, db: Session = Depends(get_db)):
     limit = get_settings().app.max_projects
     if limit and (db.scalar(select(func.count(Project.id)).where(Project.is_demo.is_(False))) or 0) >= limit:
         raise HTTPException(400, f"이 서버에서는 프로젝트를 {limit}개까지 만들 수 있습니다(처리 한도). 쓰지 않는 프로젝트를 지우세요.")
-    p = Project(name=body.name.strip()[:200], description=body.description.strip())
+    p = Project(name=body.name.strip()[:200], description=body.description.strip(), owner=workspace.current())
     db.add(p)
     db.commit()
     return _project_out(db, p)
@@ -191,6 +203,8 @@ def get_job(job_id: int, db: Session = Depends(get_db)):
     job = db.get(Job, job_id)
     if job is None:
         raise HTTPException(404, "작업을 찾을 수 없습니다.")
+    if job.project_id is not None:
+        get_project_or_404(db, job.project_id)
     return job_out(job)
 
 

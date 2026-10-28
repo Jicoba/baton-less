@@ -132,6 +132,23 @@ def init_db(retries: int = 30) -> None:
             log.info("DB 연결 대기 중... (%s)", e.__class__.__name__)
             time.sleep(2)
     Base.metadata.create_all(engine)
+    ensure_columns(engine)
+
+
+# 기존 테이블에 나중에 더한 열(create_all 은 있는 테이블을 바꾸지 않는다). 열을 더할 때 여기에 한 줄을 보탠다.
+ADDED_COLUMNS = [
+    ("projects", "owner", "VARCHAR(64) NOT NULL DEFAULT ''"),
+    ("qa_logs", "unverified", "JSONB NOT NULL DEFAULT '[]'::jsonb"),
+]
+ADDED_INDEXES = ["CREATE INDEX IF NOT EXISTS ix_projects_owner ON projects (owner)"]
+
+
+def ensure_columns(engine) -> None:
+    with engine.begin() as conn:
+        for table, column, ddl in ADDED_COLUMNS:
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {ddl}"))
+        for ddl in ADDED_INDEXES:
+            conn.execute(text(ddl))
 
 
 def db_info() -> dict:

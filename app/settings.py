@@ -29,6 +29,9 @@ class AppSection(BaseModel):
     max_file_mb: int = 50
     max_files: int = 0        # 프로젝트 하나에 올릴 수 있는 파일 수(0: 제한 없음)
     max_projects: int = 0     # 만들 수 있는 프로젝트 수(데모 제외, 0: 제한 없음)
+    show_dev_admin: bool = False  # 관리자 화면에 개발 관리 탭(구현 단계·사례 적용·기술 스택·참고 자료)을 보임(개발 PC 용)
+    isolate_projects: str = "auto"  # 브라우저별 작업공간: auto(접근 코드가 있으면 켬) | true | false (app/workspace.py)
+    project_ttl_days: int = 0       # 작업공간 프로젝트 보관 기간(일, 0: 지우지 않음) — 웹 체험판용
 
 
 class DatabaseSection(BaseModel):
@@ -144,6 +147,8 @@ class LLMProfile(BaseModel):
     max_context: int = 4096     # 입력+출력 토큰 상한(CPU 메모리·속도 보호)
     max_context_gpu: int = 0    # GPU(CUDA)로 돌 때 상한(0 이면 max_context). GPU 는 긴 입력도 빨리 읽는다
     repetition_penalty: float = 1.1
+    # 인수인계서 초안 응답 형식: json | lines(줄마다 '- 문장 [E1]' — 출력 토큰이 적고 작은 모델이 잘 따른다. 일정 섹션은 늘 json)
+    draft_format: str = "json"
     info: LLMInfo = Field(default_factory=LLMInfo)
 
     @property
@@ -187,6 +192,8 @@ class HandoverSectionCfg(BaseModel):
     key: str
     title: str
     mode: str = "ai"            # ai: AI 를 쓸 수 있으면 AI 로 정리 | rules: 늘 규칙(연락처·문서 목록처럼 정확성이 중요한 것)
+    cpu: str = "ai"             # 이 PC 모델이 CPU 로 돌 때: ai | rules(규칙이 정확하고 AI 출력이 길어 느린 섹션 — 예: 일정)
+    focus: str = ""             # predecessor: 전임자 본인이 나오는 줄(업무분장 표의 내 행)을 먼저 쓴다(담당 업무 현황)
     builder: str = "cue"        # 규칙으로 만드는 방법: schedule | issues | roles | contacts | documents | folders | budget | cue
     queries: list[str] = Field(default_factory=list)  # 근거를 찾을 검색어
     cues: list[str] = Field(default_factory=list)     # 규칙 모드에서 문장을 고르는 단서 낱말
@@ -200,6 +207,7 @@ class HandoverSection(BaseModel):
     evidence_chars: int = 12000   # 상용 API 로 섹션마다 보낼 근거 글자 수 상한(이 PC 모델은 max_context 에 맞춰 줄인다)
     evidence_count: int = 14      # 섹션마다 고를 근거 청크 수 상한
     sections: list[HandoverSectionCfg] = Field(default_factory=list)
+    questions: list[str] = Field(default_factory=list)  # 전임자 질문함에 늘 넣는 노하우 질문(자료에 잘 남지 않는 것)
 
 
 class ConnectorCfg(BaseModel):

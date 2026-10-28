@@ -9,6 +9,7 @@ import pytest
 
 from app import llm
 from app.handover.dates import find_dates
+from app.handover.draft import parse_lines
 from app.handover.facts import issue_signal
 from app.handover.verify import unsupported_facts
 from tests.conftest import wait_job
@@ -33,6 +34,12 @@ def test_date_and_issue_rules():
     assert find_dates("시행일자 2026. 1. 15.")[0].is_doc_date
     assert issue_signal("위탁운영사 회신 대기 중")[0] == "WAIT"
     assert unsupported_facts("10월 28일까지 300명 모집", ["10. 31.까지 300명"]) == ["10월 28일"]
+    # 이 PC 모델의 줄 형식 응답
+    d = parse_lines("다음과 같습니다.\n- 대강당 대관 회신 확인 필요함 [E1, E3]\n2) 강사 계약 11월 2일까지 완료 예정 (E2)\n"
+                    "- 없음: 지시 근거 없음")
+    assert d["items"] == [{"text": "대강당 대관 회신 확인 필요함", "evidence": ["E1", "E3"], "certainty": "medium"},
+                          {"text": "강사 계약 11월 2일까지 완료 예정", "evidence": ["E2"], "certainty": "medium"}]
+    assert d["missing"] == "지시 근거 없음"
 
 
 def test_rules_draft_with_sources(client, project):
@@ -86,8 +93,14 @@ def test_review_approve_publish_diff_restore(client, project):
 
     assert client.post(f"/api/projects/{project}/handover/status", json={"action": "publish", "author": "김도윤"}).status_code == 400
     assert client.post(f"/api/projects/{project}/handover/status", json={"action": "approve", "author": ""}).status_code == 400
-    ok = client.post(f"/api/projects/{project}/handover/status", json={"action": "approve", "author": "김도윤"}).json()
-    assert ok["status"] == "approved" and ok["approved_by"] == "김도윤"
+    # 승인 전 점검: 규칙 초안에는 확인하지 않은 충돌(대관 기한·연락처)과 누락이 남아 있다 → 사유 없이는 승인 못 함
+    ready = client.get(f"/api/projects/{project}/handover/readiness").json()
+    assert not ready["ok"] and any("conflict" in b["flags"] for b in ready["blocking"])
+    r = client.post(f"/api/projects/{project}/handover/status", json={"action": "approve", "author": "김도윤"})
+    assert r.status_code == 409 and "확인하지 않은" in r.json()["detail"]
+    ok = client.post(f"/api/projects/{project}/handover/status",
+                     json={"action": "approve", "author": "김도윤", "override": "충돌 기한은 후임자와 함께 확인 예정"}).json()
+    assert ok["status"] == "approved" and ok["approved_by"] == "김도윤" and "사유" in ok["revisions"][0]["comment"]
     pub = client.post(f"/api/projects/{project}/handover/status", json={"action": "publish", "author": "김도윤"}).json()
     assert pub["status"] == "published" and pub["published_version"] == pub["version_no"]
 
@@ -183,3 +196,153 @@ def test_docsys_connector_import(client):
     assert ref["meta"]["kind"] == "reference" and plan["meta"]["kind"] == "official"
     assert plan["rel_path"].startswith(listing["system"] + "/교육훈련 운영(2026)/")
     assert client.delete(f"/api/projects/{pid}").json()["ok"]
+
+
+def test_regenerate_keeps_human_work_and_stale_saves(client, project):
+    """다시 만들어도 사람이 고치거나 확인한 항목은 남는다. 옛 판으로 저장하면 — 그사이 초안 생성만 있었으면 합쳐 저장하고,
+    사람이 저장했으면 409(나중 저장이 앞 저장을 덮어쓰지 않게)."""
+    h = client.get(f"/api/projects/{project}/handover").json()
+    if not h.get("exists"):
+        h = _generate(client, project)
+    tips = _section(h, "tips")
+    mine = {"text": "대강당은 9월 첫 주에 시설관리과에 가예약한다(전임자 직접 작성)", "citations": []}
+    confirmed = dict(tips["items"][0], review="confirmed")
+    put = lambda items, base: client.put(f"/api/projects/{project}/handover",  # noqa: E731
+                                         json={"sections": [dict(tips, items=items)], "author": "김도윤", "base_version": base})
+    r = put([confirmed, mine, *tips["items"][1:]], h["version_no"])
+    assert r.status_code == 200, r.text
+    v1 = r.json()
+    v1_tips = _section(v1, "tips")["items"]
+
+    h2 = _generate(client, project, sections=["tips"])  # 규칙으로 다시 만들기
+    sec = _section(h2, "tips")
+    assert sec["items"][0]["review"] == "confirmed" and "그대로 두었습니다" in sec["notice"]
+    assert any(it["origin"] == "user" and "가예약" in it["text"] for it in sec["items"])
+
+    # v1 을 보던 화면이 저장: 그사이 초안 생성만 있었다 → 고친 항목을 새 초안에 합쳐 저장
+    edited = dict(v1_tips[2], text=v1_tips[2]["text"] + " (후임자에게 꼭 전달)")
+    merged = client.put(f"/api/projects/{project}/handover",
+                        json={"sections": [dict(tips, items=[*v1_tips[:2], edited, *v1_tips[3:]])], "author": "김도윤",
+                              "base_version": v1["version_no"]})
+    assert merged.status_code == 200, merged.text
+    assert "AI 초안과 합쳐" in merged.json()["revisions"][0]["comment"]
+    texts = [it["text"] for it in _section(merged.json(), "tips")["items"]]
+    assert any(t.endswith("(후임자에게 꼭 전달)") for t in texts) and any("가예약" in t for t in texts)
+    # 같은 v1 으로 또 저장: 그사이 사람이 저장했다 → 409, 승인도 마찬가지
+    assert put(v1_tips, v1["version_no"]).status_code == 409
+    r = client.post(f"/api/projects/{project}/handover/status",
+                    json={"action": "approve", "author": "김도윤", "base_version": v1["version_no"]})
+    assert r.status_code == 409
+
+
+def test_ai_generate_saves_rules_draft_first(client, project, monkeypatch):
+    """AI 를 고르면 규칙 초안을 먼저 판으로 남기고(바로 검토), AI 결과는 끝나면 새 판으로 합친다."""
+    def fake_generate(prompt=None, *, system="", schema=None, profile=None, task="", project_id=None, **kw):
+        assert "month" not in schema["properties"]["items"]["items"]["properties"]  # 일정이 아닌 섹션은 시기 칸 없음
+        data = {"items": [{"text": "위탁운영사 강사 섭외 진행 상황 확인 필요함", "evidence": ["E1"], "certainty": "high"}],
+                "missing": ""}
+        return llm.LLMResult(text="{}", data=data, profile="claude", model="fake-model", kind="api", external=True)
+
+    monkeypatch.setattr(llm, "generate", fake_generate)
+    before = client.get(f"/api/projects/{project}/handover").json().get("version_no", 0)
+    h = _generate(client, project, profile="claude", sections=["issues"])
+    revs = [r for r in h["revisions"] if r["version_no"] > before]
+    assert [r["action"] for r in revs] == ["generate", "generate"] and "규칙 초안" in revs[-1]["comment"]
+    assert _section(h, "issues")["generated_by"] == "claude:fake-model"
+
+
+def test_stale_citation_after_reupload(client):
+    """출처를 붙인 뒤 같은 경로에 내용이 다른 파일을 다시 올리면 그 출처에 '원문 바뀜'(stale)이 붙는다(저장 내용은 그대로)."""
+    pid = client.post("/api/projects", json={"name": "원문 바뀜 시험"}).json()["id"]
+
+    def upload(text: str):
+        r = client.post(f"/api/projects/{pid}/files", files=[("files", ("메모.md", text.encode("utf-8"))),
+                                                               ("paths", (None, "개인메모/업무_메모.md"))])
+        assert r.status_code == 200, r.text
+        assert wait_job(client, client.post(f"/api/projects/{pid}/process").json()["job"]["id"])["status"] == "done"
+
+    upload("# 업무 메모\n- [ ] 대강당 대관 회신 확인 필요(10월 28일까지)\n- 꼭 챙길 것: 매월 말일 실적 입력\n")
+    h = _generate(client, pid)
+    cites = [c for s in h["content"]["sections"] for it in s["items"] for c in it["citations"]]
+    assert cites and all(c.get("sha") and not c.get("stale") for c in cites if c["document_id"])
+    upload("# 업무 메모\n- 대관은 시설관리과와 확정함\n")
+    after = client.get(f"/api/projects/{pid}/handover").json()
+    cites = [c for s in after["content"]["sections"] for it in s["items"] for c in it["citations"] if c["document_id"]]
+    assert cites and all(c["stale"] == "changed" for c in cites)
+    assert client.get(f"/api/projects/{pid}/handover/readiness").json()["warnings"]["stale"] >= 1
+    assert client.delete(f"/api/projects/{pid}").json()["ok"]
+
+
+def test_question_box_auto_answer_apply_and_qa(client, project):
+    """전임자 질문함: 초안의 빈 곳(충돌·누락 등)과 노하우 질문이 생기고, 답을 반영하면 항목이 바뀐다(출처: 전임자 답변).
+    후임자가 자료로 답을 못 얻은 질문도 넣을 수 있고, 반영하지 않은 답도 질의응답 근거가 된다."""
+    if not client.get(f"/api/projects/{project}/handover").json().get("exists"):
+        _generate(client, project)
+    data = client.get(f"/api/projects/{project}/questions").json()
+    kinds = {q["kind"] for q in data["questions"]}
+    assert {"conflict", "fixed"} <= kinds and data["counts"]["open"] >= 2
+    conflict = next(q for q in data["questions"] if q["kind"] == "conflict" and q["status"] == "open")
+    assert client.post(f"/api/questions/{conflict['id']}/apply", json={"by": "김도윤"}).status_code == 400  # 답 없이 반영 못 함
+    client.post(f"/api/questions/{conflict['id']}/answer", json={"answer": "공문의 날짜가 맞음", "by": "김도윤"})
+    assert client.post(f"/api/questions/{conflict['id']}/apply", json={"by": "김도윤"}).json()["status"] == "applied"
+    h = client.get(f"/api/projects/{project}/handover").json()
+    it = next(i for i in _section(h, conflict["section_key"])["items"] if i["id"] == conflict["item_id"])
+    assert "전임자 확인: 공문의 날짜가 맞음" in it["text"] and "conflict" not in it["flags"] and it["review"] == "confirmed"
+    assert it["citations"][-1]["kind"] == "interview" and h["revisions"][0]["comment"].startswith("전임자 답변 반영")
+
+    a = client.post(f"/api/projects/{project}/qa", json={"question": "직원 출장비 정산 규정은 어떻게 되나요?", "profile": "none"}).json()
+    q = client.post(f"/api/qa/{a['id']}/ask-predecessor", json={"by": "이하늘"}).json()
+    assert q["source"] == "successor" and q["kind"] == "qa" and q["status"] == "open"
+    assert client.get(f"/api/projects/{project}").json()["questions_open"] >= 1
+    client.post(f"/api/questions/{q['id']}/answer", json={"answer": "출장비는 여비 규정에 따라 출장 뒤 5일 안에 정산함", "by": "김도윤"})
+    again = client.post(f"/api/projects/{project}/qa", json={"question": "출장비 정산은 어떻게 하나요?", "profile": "none"}).json()
+    assert any(c["kind"] == "interview" for c in again["citations"])
+
+
+def test_successor_home_and_acknowledge(client):
+    """게시 → 후임자 홈(30일 안 마감·현안·관계자) → 섹션마다 확인 → 인수 확인. 서명란(인계자·인수자·입회자)이 문서에 들어간다."""
+    pid = client.post("/api/projects", json={"name": "인수 확인 시험"}).json()["id"]
+    memo = "# 업무 메모\n- [ ] 대강당 대관 회신 확인(11월 5일까지)\n- 꼭 챙길 것: 매월 말일 실적 입력\n- 시설관리과 박지훈 주무관 031-8000-2314\n"
+    r = client.post(f"/api/projects/{pid}/files", files=[("files", ("m.md", memo.encode("utf-8"))), ("paths", (None, "메모/업무_메모.md"))])
+    assert r.status_code == 200
+    assert wait_job(client, client.post(f"/api/projects/{pid}/process").json()["job"]["id"])["status"] == "done"
+    info = {"task": "교육 운영", "predecessor": "김도윤", "successor": "이하늘", "witness": "서민재 팀장", "date": "2026-11-01"}
+    h = _generate(client, pid, info=info)
+    assert h["info"]["witness"] == "서민재 팀장"
+    st = lambda **b: client.post(f"/api/projects/{pid}/handover/status", json=b)  # noqa: E731
+    assert st(action="acknowledge", author="이하늘").status_code == 400  # 게시 전
+    assert st(action="approve", author="김도윤", override="시험").status_code == 200
+    assert st(action="publish", author="김도윤").status_code == 200
+    home = client.get(f"/api/projects/{pid}/successor").json()
+    assert home["published"] and home["start"] == "2026-11-01"
+    assert any(x["date"] == "2026-11-05" and x["display"] for x in home["soon"])  # 인계일부터 30일 안
+    keys = [s["key"] for s in home["acks"]["sections"]]
+    assert keys and not home["acks"]["done"]
+    assert st(action="acknowledge", author="이하늘").status_code == 409  # 확인하지 않은 섹션이 남음
+    for k in keys:
+        client.post(f"/api/projects/{pid}/handover/acks", json={"section_key": k, "by": "이하늘"})
+    done = st(action="acknowledge", author="이하늘").json()
+    assert done["status"] == "acknowledged" and done["revisions"][0]["action"] == "acknowledge"
+    md = client.get(f"/api/projects/{pid}/handover/export", params={"format": "md", "published": True}).text
+    assert "| 입회자 | 서민재 팀장 |" in md and "| 인수자 | 이하늘 |" in md
+    assert client.delete(f"/api/projects/{pid}").json()["ok"]
+
+
+def test_successor_downloads(client, project):
+    """후임자용 내려받기: 업무 달력(ICS, 75바이트 줄 접기) · 연락망(엑셀) · 완료 보고(기안문) · 이관 꾸러미(ZIP)."""
+    import openpyxl
+
+    if not client.get(f"/api/projects/{project}/handover").json().get("exists"):
+        _generate(client, project)
+    ics = client.get(f"/api/projects/{project}/calendar.ics")
+    assert ics.status_code == 200 and ics.text.startswith("BEGIN:VCALENDAR\r\n") and ics.text.count("BEGIN:VEVENT") >= 5
+    assert all(len(line.encode("utf-8")) <= 75 for line in ics.text.split("\r\n"))
+    assert "BEGIN:VALARM" in ics.text  # 마감 알림
+    wb = openpyxl.load_workbook(io.BytesIO(client.get(f"/api/projects/{project}/handover/contacts.xlsx").content))
+    rows = list(wb.active.iter_rows(values_only=True))
+    assert rows[0][:3] == ("소속", "직", "성명") and any("박지훈" in str(r) for r in rows[1:])
+    md = client.get(f"/api/projects/{project}/handover/report", params={"format": "md"}).text
+    assert md.startswith("# 업무 인수인계 결과 보고") and "붙임" in md and "끝." in md and "| 인계자 |" in md
+    pkg = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{project}/handover/package").content))
+    names = pkg.namelist()
+    assert {"업무_달력.ics", "연락망.xlsx", "인수인계_결과_보고.hwpx"} <= set(names) and any(n.endswith(".hwpx") and "인계" in n for n in names)

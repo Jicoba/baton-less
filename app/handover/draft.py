@@ -74,6 +74,8 @@ class Evidence:
     kind: str
     text: str
     title: str = ""
+    sha: str = ""  # 문서 SHA-256 앞 12자(나중에 원문이 바뀌었는지 알아보는 데 쓴다)
+    heading: str = ""  # 청크의 제목 경로(예: '추진 일정' · '안건 2. 학습관리시스템 계정 연동 오류')
 
     def header(self) -> str:
         return f"[{self.eid}] ({KIND_LABELS.get(self.kind, '미분류')}) {self.rel_path} · {self.label}"
@@ -94,7 +96,8 @@ class Context:
 
 def cite(doc: Document | None, kind: str, chunk_id: int | None, seg: int, label: str, quote: str) -> dict:
     return {"document_id": doc.id if doc else None, "chunk_id": chunk_id, "seg": seg, "label": label or "",
-            "rel_path": doc.rel_path if doc else "", "quote": (quote or "")[:240], "kind": kind}
+            "rel_path": doc.rel_path if doc else "", "quote": (quote or "")[:240], "kind": kind,
+            "sha": (doc.sha256 or "")[:12] if doc else ""}
 
 
 def cite_fact(ctx: Context, f: Fact) -> dict:
@@ -103,7 +106,8 @@ def cite_fact(ctx: Context, f: Fact) -> dict:
 
 def cite_evidence(ev: Evidence, statement: str) -> dict:
     return {"document_id": ev.document_id, "chunk_id": ev.chunk_id, "seg": ev.seg, "label": ev.label,
-            "rel_path": ev.rel_path, "quote": best_quote(statement, ev.text), "kind": ev.kind}
+            "rel_path": ev.rel_path, "quote": best_quote(statement, ev.text), "kind": ev.kind, "sha": ev.sha,
+            "heading": ev.heading}
 
 
 # ───────────────────────── 근거 고르기 ─────────────────────────
@@ -130,15 +134,14 @@ def gather(ctx: Context, sec: HandoverSectionCfg, max_chars: int, max_count: int
 
     def key(cid: int):
         doc = ctx.docs.get(doc_of.get(cid))
-        return (pref.get(ctx.kinds.get(doc_of.get(cid), "unknown"), len(pref)) if pref else 0,
-                bool(doc and doc.id in ctx.drafts), rank[cid])  # 같은 문서의 최종판이 있으면 초안은 뒤로
+        return (pref.get(ctx.kinds.get(doc_of.get(cid), "unknown"), len(pref)) if pref else 0, rank[cid])
     order.sort(key=key)
     rows = {c.id: c for c in ctx.db.scalars(select(Chunk).where(Chunk.id.in_(order)))}
     out: list[Evidence] = []
     total = 0
     for cid in order:
         c = rows.get(cid)
-        if c is None:
+        if c is None or c.document_id in ctx.drafts:  # 최종판이 있는 초안 문서는 근거로 쓰지 않는다
             continue
         text = mask_sensitive(c.text[:1200])  # 주민번호·계좌 등은 AI 에도 초안에도 넣지 않는다
         if out and total + len(text) > max_chars:
@@ -146,7 +149,8 @@ def gather(ctx: Context, sec: HandoverSectionCfg, max_chars: int, max_count: int
         doc = ctx.docs.get(c.document_id)
         total += len(text)
         out.append(Evidence(f"E{len(out) + 1}", c.id, c.document_id, c.seg_start, doc.rel_path if doc else "", c.label,
-                            ctx.kinds.get(c.document_id, "unknown"), text, doc.title if doc else ""))
+                            ctx.kinds.get(c.document_id, "unknown"), text, doc.title if doc else "",
+                            (doc.sha256 or "")[:12] if doc else "", c.heading or ""))
         if len(out) >= max_count:
             break
     return out
@@ -154,6 +158,7 @@ def gather(ctx: Context, sec: HandoverSectionCfg, max_chars: int, max_count: int
 
 # ───────────────────────── 규칙으로 쓰기 ─────────────────────────
 
+_CONTACT_IN_ROW = re.compile(r"0\d{1,2}-\d{3,4}-\d{4}|[\w.+-]+@[\w-]+\.[\w.]+")  # 표 행 속 전화·이메일
 _ROW_KEY = re.compile(r"^\s*([^:|]{1,12}?)\s*:\s*")
 _MONTH_ONLY = re.compile(r"^\s*(\d{1,2}\s*월|매년|매월|분기|상반기|하반기)\s*$")
 
@@ -195,6 +200,8 @@ def rules_schedule(ctx: Context, sec: HandoverSectionCfg) -> list[dict]:
         doc = ctx.docs.get(f.document_id)
         if ctx.kinds.get(f.document_id) == "reference" and not d.get("deadline"):
             continue  # 참고자료(법령·지침)의 날짜는 마감 규정만 일정으로 쓴다
+        if "|" in f.quote and _CONTACT_IN_ROW.search(f.quote):
+            continue  # 연락망 표 행의 비고('11월 인사이동 예정')는 할 일이 아니다
         title = clean_row(f.quote)
         if not title:
             continue
@@ -418,6 +425,8 @@ def rules_budget(ctx: Context, sec: HandoverSectionCfg, evidence: list[Evidence]
     """예산·집행·잔액 같은 금액이 든 문장·표 행(엑셀·한글 표)을 옮긴다."""
     items: list[dict] = []
     for ev in sorted(evidence, key=lambda e: "|" not in e.text):  # 표(엑셀) 먼저
+        if ev.kind in ("memo", "email"):  # 예산·집행액은 공식 자료의 숫자만(메모의 '~것 같음(25만원?)'은 노하우로)
+            continue
         for line in ev.text.splitlines():
             line = line.strip()
             table = "|" in line
@@ -441,11 +450,16 @@ _HEADER_ROW = re.compile(r"^[^:]*\|[^:]*$")  # 'a | b | c' 처럼 값 없이 이
 _SCHEDULE_ROW = re.compile(r"^(시기|월|일자|날짜|일정)\s*:")
 _ITEM_PREFIX = re.compile(r"^\s*(?:\d{1,2}[.)]|[-*•·○□※])\s*")
 _PERSON_ROW = re.compile(r"(?:^|\|)\s*(?:성명|이름|강사명|담당자명)\s*:")
+_META_LINE = re.compile(r"^(?:문서번호|시행일자|수신\s*[:：]|발신|관련\s*[:：]|기안자|검토\s*[:：]|결재|작성\s*[:：]|작성일|기준일|붙임|"
+                        r"담당\s*[:：]|일시\s*[:：]|참석자?\s*[:：])")
+_NUMBER_CELL = re.compile(r"^[\d,.]+\s*(?:원|명|%)?$")
+_TITLE_LINE = re.compile(r"\(\s*(?:20\d{2}\.\s*)?\d{1,2}\.\s*\d{1,2}\.?\s*기준\s*\)\s*$")  # '집행 현황 (2026. 10. 15. 기준)'
+_DUTY_KEY = re.compile(r"(?:업무|역할|담당)\s*:")
 
 
-def _candidate_lines(text: str, split_sentences: bool = True) -> list[tuple[str, str, bool]]:
-    """(줄, 바로 위 소제목, 목록 항목 여부). 표 머리행·일정표 행·너무 짧은 줄은 뺀다."""
-    out, heading = [], ""
+def _candidate_lines(text: str, split_sentences: bool = True, heading: str = "") -> list[tuple[str, str, bool]]:
+    """(줄, 바로 위 소제목, 목록 항목 여부). 표 머리행·일정표 행·너무 짧은 줄은 뺀다. heading: 청크가 이어받은 소제목."""
+    out = []
     for raw in text.split("\n"):
         raw = raw.strip()
         if not raw:
@@ -464,26 +478,39 @@ def _candidate_lines(text: str, split_sentences: bool = True) -> list[tuple[str,
     return out
 
 
+def _numeric_cells(line: str) -> int:
+    """표 행에서 값이 숫자뿐인 칸의 수(예산 표 행 '강사료 | 18000000 | 7200000 | …')."""
+    return sum(bool(_NUMBER_CELL.match(_ROW_KEY.sub("", cell.strip()))) for cell in line.split("|")) if "|" in line else 0
+
+
 def rules_cue(ctx: Context, sec: HandoverSectionCfg, evidence: list[Evidence]) -> list[dict]:
     """근거 청크에서 단서 낱말이 든 문장을 골라 항목으로 만든다(개요·업무 현황·유의사항 등)."""
     cue = re.compile("|".join(re.escape(c).replace(r"\ ", r"\s*") for c in sec.cues)) if sec.cues else None
     prefer_memo = "memo" in sec.prefer
+    owner = (ctx.info.get("predecessor") or "").split()[0] if sec.focus == "predecessor" and ctx.info.get("predecessor") else ""
     cands: list[tuple[float, str, Evidence, bool]] = []
     for ev in evidence:
-        for line, heading, is_item in _candidate_lines(ev.text, not (prefer_memo and ev.kind == "memo")):
+        for line, heading, is_item in _candidate_lines(ev.text, not (prefer_memo and ev.kind == "memo"),
+                                                       ev.heading.split(" > ")[-1]):
+            if _META_LINE.match(line) or _TITLE_LINE.search(line) or _numeric_cells(line) >= 2:  # 공문 머리 · 표 제목 · 숫자 행
+                continue
             score = 1.0
-            matched = bool(cue and cue.search(line))
+            # 전임자 본인의 업무: 업무분장 표에서 첫 칸(성명)이 전임자이고 업무·역할 칸이 있는 행(연락처 행은 아님)
+            mine = bool(owner) and "|" in line and owner in line.split("|")[0] and bool(_DUTY_KEY.search(line))
+            if mine:
+                score += 3
+            matched = mine or bool(cue and cue.search(line))
             if matched:
                 score += 2
-            elif cue and heading and cue.search(heading):  # '□ 추진 목적' 아래 문장
-                score += 1.5
+            if cue and heading and cue.search(heading):  # '□ 추진 목적' 아래 문장은 그 소제목의 내용이다
+                score += 2.5
                 matched = True
             if ev.kind in sec.prefer:
                 score += 1 - 0.5 * min(sec.prefer.index(ev.kind), 1)  # 앞에 적은 성격일수록 더
                 if ev.kind == "memo" and is_item:  # 메모는 번호·글머리 목록 항목을 쓴다
                     matched = True
             score -= int(ev.eid[1:]) * 0.05  # 검색 순위
-            if line.strip() == (ev.title or "").strip() or _PERSON_ROW.search(line):  # 문서 제목 · 사람 명단 행은 빼고
+            if line.strip() == (ev.title or "").strip() or (_PERSON_ROW.search(line) and not mine):  # 문서 제목 · 사람 명단 행은 빼고
                 continue
             cands.append((score, line, ev, matched))
     cands.sort(key=lambda x: -x[0])
@@ -546,33 +573,45 @@ SYSTEM_DRAFT = """당신은 공공기관 인수인계서 초안을 쓰는 보조
 4. 근거 종류가 '개인메모'인 근거에서만 나온 내용은 문장 끝에 '(개인 메모)'를 붙이고 certainty 를 low 로 둡니다.
 5. 근거끼리 날짜·숫자·담당자가 서로 다르면 두 값을 모두 적고 certainty 를 low 로 둡니다.
 6. 같은 내용은 하나로 합칩니다. 근거가 부족하면 items 를 비우고 missing 에 무엇이 부족한지 한 문장으로 적습니다.
-7. month, day, recurrence 는 일정 항목에서만 채우고, 다른 항목은 month=0, day=0, recurrence="none" 으로 둡니다.
+7. 형식에 month·day·recurrence 칸이 있으면(일정) 시기를 그 칸에 숫자로 씁니다(모르면 0).
 출력은 지정한 JSON 하나만 씁니다."""
 
-DRAFT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "items": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "text": {"type": "string"},
-                    "evidence": {"type": "array", "items": {"type": "string"}},
-                    "certainty": {"type": "string", "enum": ["high", "medium", "low"]},
-                    "month": {"type": "integer"},
-                    "day": {"type": "integer"},
-                    "recurrence": {"type": "string", "enum": ["once", "yearly", "monthly", "quarterly", "half", "weekly", "none"]},
-                },
-                "required": ["text", "evidence", "certainty", "month", "day", "recurrence"],
-                "additionalProperties": False,
-            },
-        },
-        "missing": {"type": "string"},
-    },
-    "required": ["items", "missing"],
-    "additionalProperties": False,
+# 이 PC 모델용 줄 형식(draft_format: lines) — JSON 보다 출력 토큰이 적고 작은 모델이 형식을 잘 지킨다. 일정 섹션은 JSON(시기 칸).
+SYSTEM_DRAFT_LINES = """당신은 공공기관 인수인계서 초안을 쓰는 보조자입니다. 다음 규칙을 지킵니다.
+1. [근거] 목록에 있는 내용만 씁니다. 근거에 없는 사실·숫자·날짜·이름을 만들지 않습니다.
+2. 항목 하나를 한 줄에 '- 문장 [E1]' 형식으로 씁니다. 여러 근거를 합친 항목은 [E1,E3] 처럼 모두 적습니다.
+3. 후임자가 바로 일을 이어갈 수 있게 '무엇을, 언제까지, 누구와' 중심의 짧은 개조식 문장으로 씁니다.
+   문장은 '~함', '~임', '~필요', '~예정'처럼 끝냅니다. 한 항목은 한두 문장입니다.
+4. 근거 종류가 '개인메모'인 근거에서만 나온 내용은 문장 끝에 '(개인 메모)'를 붙입니다.
+5. 근거끼리 날짜·숫자·담당자가 서로 다르면 두 값을 모두 적습니다.
+6. 같은 내용은 하나로 합칩니다. 근거가 부족하면 '- 없음: 부족한 점' 한 줄만 씁니다.
+목록 말고 다른 말은 쓰지 않습니다."""
+
+_ITEM_PROPS = {
+    "text": {"type": "string"},
+    "evidence": {"type": "array", "items": {"type": "string"}},
+    "certainty": {"type": "string", "enum": ["high", "medium", "low"]},
 }
+_WHEN_PROPS = {
+    "month": {"type": "integer"},
+    "day": {"type": "integer"},
+    "recurrence": {"type": "string", "enum": ["once", "yearly", "monthly", "quarterly", "half", "weekly", "none"]},
+}
+
+
+def draft_schema(sec: HandoverSectionCfg) -> dict:
+    """섹션의 응답 형식. 시기 칸(month·day·recurrence)은 일정 섹션에만 둔다(다른 섹션은 출력 토큰만 늘린다)."""
+    props = _ITEM_PROPS | (_WHEN_PROPS if sec.builder == "schedule" else {})
+    return {
+        "type": "object",
+        "properties": {
+            "items": {"type": "array", "items": {"type": "object", "properties": props, "required": list(props),
+                                                 "additionalProperties": False}},
+            "missing": {"type": "string"},
+        },
+        "required": ["items", "missing"],
+        "additionalProperties": False,
+    }
 
 
 def info_text(info: dict) -> str:
@@ -581,18 +620,60 @@ def info_text(info: dict) -> str:
     return "\n".join(f"- {k}: {v}" for k, v in rows if v) or "- (정보 없음)"
 
 
-def build_prompt(ctx: Context, sec: HandoverSectionCfg, evidence: list[Evidence], hints: list[dict]) -> str:
+def build_prompt(ctx: Context, sec: HandoverSectionCfg, evidence: list[Evidence], hints: list[dict],
+                 lines: bool = False) -> str:
     parts = [f"[인수인계 정보]\n{info_text(ctx.info)}", f"[작성할 항목] {sec.title}\n{sec.guide}".strip()]
     if hints:
         lines = [f"- {(h['data'].get('display') or '')}: {h['text'][:80]}" for h in hints]
         parts.append("[자동 추출 참고(규칙 기반 — 근거 번호와 함께 확인할 것)]\n" + "\n".join(lines))
     parts.append("[근거]\n" + "\n\n".join(f"{ev.header()}\n{ev.text}" for ev in evidence))
-    parts.append('JSON 형식: {"items":[{"text":"…","evidence":["E1"],"certainty":"high|medium|low","month":0,"day":0,'
-                 '"recurrence":"none"}],"missing":""}')
+    # 형식 본보기는 시스템 지시(또는 API 의 JSON 스키마)에 있다
+    parts.append("위 [근거]만으로, '- 문장 [E1]' 목록으로 답하세요." if lines else "위 [근거]만으로, 지정한 JSON 형식 하나로 답하세요.")
     return "\n\n".join(parts)
 
 
 _EVID_REF = re.compile(r"\s*[\[(]\s*(E\d+(?:\s*,\s*E\d+)*)\s*[\])]")
+
+
+_LIST_LINE = re.compile(r"^\s*(?:[-*•·]|\d{1,2}[.)])\s*(.+?)\s*$")
+
+
+_MD_BOLD = re.compile(r"\*\*|__")
+_REF_NOTE = re.compile(r"\s*\((?:[^()]*\s)?E\d+(?:\s*,\s*E\d+)*\s*(?:참조|참고)?\)")  # '(공식문서 E4 참조)'
+_HEADER_ONLY = re.compile(r"^[^.。]{1,20}[:：]$")
+
+
+def clean_ai_text(text: str) -> str:
+    """AI 문장 다듬기: 마크다운 굵은 글씨·근거 참조 찌꺼기를 지운다."""
+    text = _REF_NOTE.sub("", _MD_BOLD.sub("", text or ""))
+    return re.sub(r"\s{2,}", " ", text).strip(" -·")
+
+
+def parse_lines(text: str) -> dict:
+    """줄 형식 응답('- 문장 [E1,E3]')을 JSON 형식과 같은 {"items", "missing"} 으로 바꾼다."""
+    items, missing = [], ""
+    for raw in (text or "").splitlines():
+        m = _LIST_LINE.match(raw)
+        if m:
+            body = m.group(1)
+        elif _EVID_REF.search(raw):  # 작은 모델은 '[E1] 문장'처럼 근거 번호를 줄 앞에 쓰기도 한다
+            body = raw.strip()
+        else:
+            continue
+        if body.startswith("없음"):
+            missing = body.split(":", 1)[-1].strip()
+            continue
+        ids = [x.strip() for g in _EVID_REF.finditer(body) for x in g.group(1).split(",")]
+        sentence = _EVID_REF.sub("", body).strip()
+        if sentence:
+            items.append({"text": sentence, "evidence": ids, "certainty": "low" if "(개인 메모)" in sentence else "medium"})
+    return {"items": items, "missing": missing}
+
+
+def draft_format(sec: HandoverSectionCfg, profile: str | None) -> str:
+    """이 섹션의 AI 응답 형식: 프로필이 lines 여도 일정 섹션은 시기 칸 때문에 json."""
+    prof = get_settings().llm.profiles.get(profile or "")
+    return "lines" if prof is not None and prof.draft_format == "lines" and sec.builder != "schedule" else "json"
 
 
 def repair_citations(text: str, cited: list[Evidence], evidence: list[Evidence]) -> tuple[list[Evidence], bool]:
@@ -625,7 +706,9 @@ def ai_items(data: dict, evidence: list[Evidence], sec: HandoverSectionCfg) -> l
         ids = [str(e).strip().strip("[]()") for e in raw.get("evidence") or []]
         for m in _EVID_REF.finditer(text):  # 문장 안에 쓴 '(E1)' · '[E2, E3]'
             ids += [x.strip() for x in m.group(1).split(",")]
-        text = _EVID_REF.sub("", text).strip()
+        text = clean_ai_text(_EVID_REF.sub("", text))
+        if not text or _HEADER_ONLY.match(text):  # '실수하기 쉬운 점:' 처럼 제목만 있는 줄
+            continue
         cited, repaired = repair_citations(text, [by_id[i] for i in dict.fromkeys(ids) if i in by_id], evidence)
         flags: list[str] = []
         detail: dict = {"citation_repaired": True} if repaired else {}
@@ -635,8 +718,11 @@ def ai_items(data: dict, evidence: list[Evidence], sec: HandoverSectionCfg) -> l
         elif missing := unsupported_facts(text, [c.text for c in cited]) + unsupported_terms(text, [c.text for c in cited]):
             flags.append("unverified")
             detail["unverified"] = "근거에서 확인되지 않는 값: " + ", ".join(missing[:5])
-        certainty, cues = certainty_from(text, [c.text for c in cited], str(raw.get("certainty", "medium")))
-        if certainty == "low" or cues:
+        # 불확실: 문장과 그 근거 인용문에 '~것 같음'·'미정' 같은 표현이 있을 때(근거 청크의 다른 줄은 보지 않는다).
+        # AI 가 개인메모라서 low 로 둔 것은 '개인메모 근거' 표시로 충분하다.
+        certainty, cues = certainty_from(text, [best_quote(text, c.text) for c in cited], str(raw.get("certainty", "medium")))
+        memo_only = bool(cited) and all(c.kind == "memo" for c in cited)
+        if cues or (certainty == "low" and not memo_only):
             flags.append("uncertain")
             if cues:
                 detail["uncertain"] = "불확실 표현: " + ", ".join(cues)
@@ -716,28 +802,58 @@ class SectionResult:
     notice: str = ""
 
 
+def focus_evidence(evidence: list[Evidence], rules: list[dict], max_chars: int, max_count: int) -> list[Evidence]:
+    """AI 에 줄 근거: 규칙 항목이 인용한 청크를 먼저(규칙이 고른 곳이 그 섹션의 핵심일 가능성이 크다), 그다음 검색 순위.
+    글자 수·개수 한도 안에서 고르고 근거 번호(E1…)를 다시 매긴다."""
+    cited = dict.fromkeys(c.get("chunk_id") for it in rules for c in it.get("citations") or [] if c.get("chunk_id"))
+    rank = {cid: i for i, cid in enumerate(cited)}
+    ordered = sorted(evidence, key=lambda ev: (rank.get(ev.chunk_id, len(rank)), int(ev.eid[1:])))
+    out, total = [], 0
+    for ev in ordered:
+        if out and total + len(ev.text) > max_chars:
+            continue
+        out.append(ev)
+        total += len(ev.text)
+        if len(out) >= max_count:
+            break
+    return [replace(ev, eid=f"E{i + 1}") for i, ev in enumerate(out)]
+
+
+def uses_ai(sec: HandoverSectionCfg, profile: str | None) -> bool:
+    """이 섹션을 AI 로 쓸지. 이 PC 모델이 CPU 로 돌 때는 cpu: rules 섹션(일정처럼 규칙이 정확하고 AI 출력이 긴 것)을 뺀다."""
+    if profile in (None, "none") or sec.mode != "ai":
+        return False
+    prof = get_settings().llm.profiles.get(profile)
+    return not (sec.cpu == "rules" and prof is not None and prof.provider == "local" and not llm.get_llm(profile).on_gpu)
+
+
 def build_section(ctx: Context, sec: HandoverSectionCfg, profile: str | None) -> SectionResult:
     """섹션 하나: 근거 고르기 → 규칙 항목 → (AI 를 쓰면) AI 항목. AI 가 실패하면 규칙 항목을 쓴다."""
-    use_ai = profile not in (None, "none") and sec.mode == "ai"
-    chars, count = evidence_budget(profile, output_tokens(sec) or 1500) if use_ai else (get_settings().handover.evidence_chars,
-                                                            get_settings().handover.evidence_count)
-    evidence = gather(ctx, sec, chars, count) if sec.builder not in ("documents", "folders", "contacts") else []
+    use_ai = uses_ai(sec, profile)
+    cfg = get_settings().handover
+    # 규칙은 넉넉한 근거로 만들고, AI 에는 문맥에 맞게 고른 근거만 준다(규칙이 인용한 청크를 먼저 — 이 PC 모델은 근거를 4~5개만 읽는다)
+    evidence = gather(ctx, sec, cfg.evidence_chars, cfg.evidence_count) if sec.builder not in ("documents", "folders", "contacts") else []
     rules = rule_items(ctx, sec, evidence)
-    if use_ai and sec.builder == "cue" and sec.cues:
+    if not use_ai:
+        return SectionResult(sec.key, sec.title, rules)
+    chars, count = evidence_budget(profile, output_tokens(sec, profile) or 1500)
+    if sec.builder == "cue" and sec.cues:
         # 단서 낱말(예: '지시')이 든 근거만 AI 에 준다. 하나도 없으면 AI 가 지어내지 않게 부르지 않는다('누락'으로 남김).
         cue = re.compile("|".join(re.escape(c).replace(r"\ ", r"\s*") for c in sec.cues))
-        evidence = [replace(ev, eid=f"E{i + 1}") for i, ev in enumerate(e for e in evidence if cue.search(e.text))]
-    if not use_ai or not evidence:
+        evidence = [e for e in evidence if cue.search(e.text)]
+    evidence = focus_evidence(evidence, rules, chars, count)
+    if not evidence:
         return SectionResult(sec.key, sec.title, rules)
     hints = rules if sec.builder == "schedule" else []
     if hints:  # 규칙 힌트도 입력 길이에 든다 — 근거 글자 수의 1/3 안에서만(줄마다 약 90글자)
         hints = hints[:max(5, min(30, chars // 270))]
     notice = ""
+    lines = draft_format(sec, profile) == "lines"
     for attempt in range(3):
         try:
-            res = llm.generate(build_prompt(ctx, sec, evidence, hints), system=SYSTEM_DRAFT, schema=DRAFT_SCHEMA,
-                               profile=profile, task=f"초안·{sec.title}", project_id=ctx.project.id,
-                               max_tokens=output_tokens(sec, profile))
+            res = llm.generate(build_prompt(ctx, sec, evidence, hints, lines), system=SYSTEM_DRAFT_LINES if lines else SYSTEM_DRAFT,
+                               schema=None if lines else draft_schema(sec), profile=profile, task=f"초안·{sec.title}",
+                               project_id=ctx.project.id, max_tokens=output_tokens(sec, profile))
         except llm.LLMUnavailable as e:
             return SectionResult(sec.key, sec.title, rules, notice=str(e))
         except llm.LLMError as e:
@@ -748,14 +864,32 @@ def build_section(ctx: Context, sec: HandoverSectionCfg, profile: str | None) ->
                 continue
             log.warning("섹션 %s AI 작성 실패: %s", sec.key, e)
             return SectionResult(sec.key, sec.title, rules, notice=f"AI 작성 실패로 규칙 결과를 씁니다: {e}")
-        items = ai_items(res.data if isinstance(res.data, dict) else {}, evidence, sec)
+        data = parse_lines(res.text) if lines else (res.data if isinstance(res.data, dict) else {})
+        items = ai_items(data, evidence, sec)
         if not items:
-            missing = (res.data or {}).get("missing", "") if isinstance(res.data, dict) else ""
+            missing = data.get("missing", "")
             notice = f"AI 가 근거에서 항목을 찾지 못했습니다{(': ' + missing) if missing else ''}. 규칙 결과를 보여 줍니다."
             return SectionResult(sec.key, sec.title, rules, notice=notice)
         return SectionResult(sec.key, sec.title, merge_rules(items, rules, sec), generated_by=f"{res.profile}:{res.model}",
                              notice=res.notice)
     return SectionResult(sec.key, sec.title, rules, notice=notice)
+
+
+def dedupe_across(results: list[SectionResult], sections: list[HandoverSectionCfg]) -> None:
+    """같은 문서의 같은 줄을 개조식(cue) 섹션 두 곳에 쓰지 않는다(규칙 항목만 — 앞 섹션이 먼저 갖는다).
+    예: 추진 목적이 '담당 사무'와 '업무 현황'에 겹침. 노하우는 일정·연락망과 겹쳐도 그 섹션의 뜻이 달라 남긴다."""
+    builder = {s.key: s.builder for s in sections}
+    seen: list[tuple[str, set]] = []  # (문장, 출처 문서)
+
+    def docs(it: dict) -> set:
+        return {c.get("document_id") for c in it.get("citations") or []}
+
+    for r in results:
+        if builder.get(r.key) != "cue":
+            continue
+        r.items = [it for it in r.items if it.get("origin") != "rule"
+                   or not any(docs(it) & d and similar(it["text"], t) >= 0.8 for t, d in seen)]
+        seen += [(it["text"], docs(it)) for it in r.items]
 
 
 _DRAFT_NAME = re.compile(r"\s*[(_\[]?\s*(초안|가안|draft|안)\s*[)\]]?\s*$", re.I)
@@ -767,7 +901,9 @@ def make_context(db: Session, project: Project, info: dict) -> Context:
     stems = {PurePosixPath(d.rel_path).stem: d.id for d in docs.values()}
     drafts = {d.id for d in docs.values() if (m := _DRAFT_NAME.search(PurePosixPath(d.rel_path).stem))
               and PurePosixPath(d.rel_path).stem[:m.start()].strip() in stems}
-    return Context(db, project, info, kinds, docs, collect(db, project.id, kinds), get_embedder(), drafts)
+    # 최종판이 있는 초안(결재 전 문서)의 일정·현안·연락처는 쓰지 않는다 — 예산·일정이 최종판과 달라 틀린 값이 섞인다
+    facts = {k: [f for f in v if f.document_id not in drafts] for k, v in collect(db, project.id, kinds).items()}
+    return Context(db, project, info, kinds, docs, facts, get_embedder(), drafts)
 
 
 def generate(db: Session, project: Project, info: dict, profile: str | None = None, keys: list[str] | None = None,
@@ -798,7 +934,7 @@ def generate(db: Session, project: Project, info: dict, profile: str | None = No
             local.close()
         done[0] += 1
         progress(0.08 + 0.88 * done[0] / len(sections), f"초안 작성 중 ({done[0]}/{len(sections)}): {sec.title}"
-                 + (" — AI" if profile != "none" and sec.mode == "ai" else ""))
+                 + (" — AI" if uses_ai(sec, profile) else ""))
 
     progress(0.08, f"초안 작성 중: {sections[0].title}" if sections else "초안 작성 중")
     if kind == "api":  # 외부 API 는 섹션을 함께 보낸다(이 PC 모델은 한 번에 하나씩)
@@ -808,6 +944,7 @@ def generate(db: Session, project: Project, info: dict, profile: str | None = No
         for i in range(len(sections)):
             run(i)
     out = [r for r in results if r is not None]
+    dedupe_across(out, sections)
     for r in out:
         for it in r.items:  # 주민번호·외국인번호·여권·면허·카드·계좌는 초안에 남기지 않는다(이름·연락처는 인수인계에 필요해 둔다)
             it["text"] = mask_sensitive(it["text"])

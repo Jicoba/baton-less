@@ -7,20 +7,22 @@ from fastapi import HTTPException
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from .. import workspace
 from ..extract import FORMAT_LABELS
 from ..models import Document, Project
 
 
 def get_project_or_404(db: Session, pid: int) -> Project:
+    """프로젝트를 찾는다. 웹 체험판(작업공간 격리)에서는 다른 브라우저의 프로젝트도 '없음'으로 본다."""
     p = db.get(Project, pid)
-    if p is None:
+    if p is None or not workspace.visible(p):
         raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
     return p
 
 
 def get_document_or_404(db: Session, did: int) -> Document:
     d = db.get(Document, did)
-    if d is None:
+    if d is None or not workspace.visible(db.get(Project, d.project_id)):
         raise HTTPException(404, "문서를 찾을 수 없습니다.")
     return d
 

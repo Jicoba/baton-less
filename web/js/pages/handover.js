@@ -12,9 +12,11 @@ const FLAG = {
   missing: ["muted", "누락", "자료에서 근거를 찾지 못했습니다. 직접 채우거나 '해당사항 없음'으로 고치세요."],
 };
 const ORIGIN = { llm: ["info", "AI"], rule: ["muted", "규칙"], user: ["ok", "직접 작성"] };
-const STATUS = { draft: ["muted", "초안"], in_review: ["warn", "검토 중"], approved: ["ok", "승인"], published: ["info", "게시"] };
-const INFO = [["org", "기관"], ["dept", "부서"], ["task", "담당 업무"], ["predecessor", "전임자(인계자)"], ["successor", "후임자(인수자)"], ["date", "인계일"]];
-const STEPS = [["draft", "① 초안"], ["in_review", "② 전임자 검토·수정"], ["approved", "③ 승인"], ["published", "④ 후임자에게 게시"]];
+const STATUS = { draft: ["muted", "초안"], in_review: ["warn", "검토 중"], approved: ["ok", "승인"], published: ["info", "게시"],
+  acknowledged: ["ok", "인수 확인"] };
+const INFO = [["org", "기관"], ["dept", "부서"], ["task", "담당 업무"], ["predecessor", "전임자(인계자)"], ["successor", "후임자(인수자)"], ["witness", "입회자(감독자)"], ["date", "인계일"]];
+const STEPS = [["draft", "① 초안"], ["in_review", "② 전임자 검토·수정"], ["approved", "③ 승인"], ["published", "④ 후임자에게 게시"],
+  ["acknowledged", "⑤ 후임자 인수 확인"]];
 
 export async function render(main, { project, refreshNav }) {
   const pid = project.id;
@@ -52,8 +54,7 @@ export async function render(main, { project, refreshNav }) {
         <div class="actions">
           ${h.exists ? html`
             <button class="btn" id="history">판 기록 ${h.revisions.length}</button>
-            <a class="btn" href="/api/projects/${pid}/handover/export?format=hwpx" title="사무 인계·인수서 서식의 한글 문서">한글(HWPX)</a>
-            <a class="btn" href="/api/projects/${pid}/handover/export?format=md">마크다운</a>` : ""}
+            <button class="btn" id="downloads" title="인수인계서(한글·마크다운) · 업무 달력 · 연락망 · 완료 보고 · 꾸러미">내려받기</button>` : ""}
           <button class="btn primary" id="generate">${h.exists ? "다시 만들기" : "초안 만들기"}</button>
         </div>
       </div>
@@ -87,8 +88,11 @@ export async function render(main, { project, refreshNav }) {
       <button class="btn primary" id="generate2">초안 만들기</button></div>`;
   }
 
+  // 확인할 곳: 개인메모 근거 말고 다른 표시가 있거나, 출처 원문이 바뀐 항목
+  const needsLook = (it) => it.flags.some((f) => f !== "memo_only") || (it.citations || []).some((c) => c.stale);
+
   function flaggedCount() {
-    return sections.reduce((n, s) => n + s.items.filter((it) => it.flags.some((f) => f !== "memo_only")).length, 0);
+    return sections.reduce((n, s) => n + s.items.filter(needsLook).length, 0);
   }
 
   function statusCard() {
@@ -107,7 +111,7 @@ export async function render(main, { project, refreshNav }) {
         <input class="input" id="reviewer" value="${reviewer()}" placeholder="이름" style="width:120px;height:32px">
         ${h.status === "approved" ? html`<button class="btn primary sm" data-action="publish">후임자에게 게시</button>` : ""}
         ${["draft", "in_review"].includes(h.status) ? html`<button class="btn sm" data-action="approve" title="저장한 내용을 전임자가 확인했다고 표시">승인</button>` : ""}
-        ${["approved", "published"].includes(h.status) ? html`<button class="btn ghost sm" data-action="reopen">검토 다시 열기</button>` : ""}
+        ${["approved", "published", "acknowledged"].includes(h.status) ? html`<button class="btn ghost sm" data-action="reopen">검토 다시 열기</button>` : ""}
       </div>
       <div class="row small" style="margin-top:10px">
         <span>항목 <b>${st.items}</b></span><span class="faint">·</span>
@@ -130,7 +134,7 @@ export async function render(main, { project, refreshNav }) {
   }
 
   function visible(it) {
-    if (filter === "flagged") return it.flags.some((f) => f !== "memo_only");
+    if (filter === "flagged") return needsLook(it);
     if (filter === "todo") return it.review !== "confirmed";
     return true;
   }
@@ -166,6 +170,7 @@ export async function render(main, { project, refreshNav }) {
           ${it.review === "edited" || it.data?.original_text ? html`<span class="badge outline" title="${it.data?.original_text ? "원래 문장: " + it.data.original_text : ""}">고침</span>` : ""}
           ${it.flags.map((f) => FLAG[f] ? html`<span class="badge ${FLAG[f][0]}" title="${FLAG[f][2]}">${FLAG[f][1]}</span>` : "")}
           ${it.data?.citation_repaired ? html`<span class="badge outline" title="AI 가 붙인 근거 번호가 문장과 맞지 않아 가장 많이 겹치는 근거로 바로잡았습니다">출처 보정</span>` : ""}
+          ${(it.citations || []).some((c) => c.stale) ? html`<span class="badge warn" title="출처를 붙인 뒤 원문 파일이 바뀌었거나 지워졌습니다. 원문과 다시 대조하세요.">원문 바뀜</span>` : ""}
           <span class="srcs">${sourceChips(it.citations, expanded.has(key) ? 99 : 3)}</span>
           <span class="spacer"></span>
           <button class="btn ghost sm" data-cite="${key}" title="검색해서 출처 붙이기">출처 추가</button>
@@ -191,6 +196,7 @@ export async function render(main, { project, refreshNav }) {
     if ($("#generate2")) $("#generate2").onclick = gen;
     if (!h.exists) return;
     $("#history").onclick = historyDialog;
+    $("#downloads").onclick = downloadsDialog;
     $("#reviewer").onchange = (e) => setReviewer(e.target.value.trim());
     $$("[data-action]").forEach((b) => (b.onclick = () => setStatus(b.dataset.action)));
     $$("[data-info]").forEach((el) => (el.oninput = () => { info[el.dataset.info] = el.value; markDirty(); }));
@@ -281,12 +287,17 @@ export async function render(main, { project, refreshNav }) {
         sections: sections.map((s) => ({ key: s.key, review: s.review, note: s.note || "",
           items: s.items.filter((it) => it.text.trim()).map((it) => ({ id: it.id, text: it.text, flags: it.flags, review: it.review,
             citations: it.citations, data: s.key === "schedule" ? { month: it.data?.month, day: it.data?.day } : undefined })) })),
-        info, author: reviewer(), comment: $("#save-comment")?.value || "",
+        info, author: reviewer(), comment: $("#save-comment")?.value || "", base_version: h.version_no,
       };
-      await api.put(`/projects/${pid}/handover`, body);
-      toast("저장했습니다(새 판이 남았습니다).");
+      const saved = await api.put(`/projects/${pid}/handover`, body);
+      const merged = (saved.revisions?.[0]?.comment || "").includes("AI 초안과 합쳐");
+      toast(merged ? "AI 가 다듬은 초안에 고친 내용을 합쳐 저장했습니다." : "저장했습니다(새 판이 남았습니다).");
       await load();
-    } catch (err) { toast(err.message, true); btn.disabled = false; }
+    } catch (err) {
+      btn.disabled = false;
+      if (err.status === 409 && confirm(`${err.message}\n\n지금 판을 다시 불러올까요? (저장하지 않은 수정은 사라집니다)`)) return load();
+      toast(err.message, true);
+    }
   }
 
   async function setStatus(action) {
@@ -297,13 +308,68 @@ export async function render(main, { project, refreshNav }) {
       if (!name) return;
       setReviewer(name);
     }
+    let override = "";
+    if (action === "approve") {
+      let ready;
+      try { ready = await api.get(`/projects/${pid}/handover/readiness`); } catch (err) { return toast(err.message, true); }
+      override = await approveDialog(ready);
+      if (override === null) return;
+    }
     if (action === "publish" && !confirm("후임자 화면(업무 달력·질의응답·업무매뉴얼)에 이 판을 게시합니다.")) return;
     try {
-      await api.post(`/projects/${pid}/handover/status`, { action, author: name });
+      await api.post(`/projects/${pid}/handover/status`, { action, author: name, base_version: h.version_no, override });
       toast({ approve: "승인했습니다.", publish: "후임자에게 게시했습니다.", reopen: "검토를 다시 열었습니다." }[action]);
       await load();
       refreshNav();
     } catch (err) { toast(err.message, true); }
+  }
+
+  // 승인 전 점검: 확인하지 않은 검증 필요·충돌·누락이 있으면 목록을 보여 주고(눌러서 그 항목으로), 그대로 승인하려면 사유를 받는다.
+  // 돌려주는 값: 사유(없으면 "") · 취소하면 null
+  function approveDialog(ready) {
+    return new Promise((resolve) => {
+      const w = ready.warnings;
+      modal("승인 전 점검", (body, close) => {
+        mount(body, html`<div class="stack" style="gap:10px">
+          ${ready.blocking.length ? html`
+            <div class="notice warn small">확인하지 않은 항목이 <b>${ready.blocking.length}개</b> 있습니다. 눌러서 그 항목으로 가 확인하거나 고치세요.</div>
+            <div class="stack" style="gap:4px;max-height:260px;overflow:auto">${ready.blocking.map((b, i) => html`
+              <button type="button" class="hit-pick" data-go="${i}"><div class="small"><b>${b.section_title}</b>
+                ${b.flags.map((f) => html` <span class="badge ${FLAG[f]?.[0] || "muted"}">${FLAG[f]?.[1] || f}</span>`)}</div>
+                <div class="tiny muted">${b.text}</div></button>`)}</div>
+            <div class="field"><label for="ap-reason">그래도 지금 승인하려면 사유를 적으세요(판 기록과 한글 문서에 남습니다)</label>
+              <input class="input" id="ap-reason" maxlength="300" placeholder="예: 충돌한 기한은 후임자와 함께 확인 예정"></div>`
+          : html`<div class="notice ok small">확인할 곳(검증 필요·충돌·누락)이 모두 정리되었습니다.</div>`}
+          <div class="tiny muted">참고: 확인함 표시 안 한 항목 ${w.unconfirmed}개 · 검토 완료 안 한 섹션 ${w.unreviewed_sections.length}개 · 출처 없는 자동 항목 ${w.uncited}개${w.stale ? ` · 원문이 바뀐 출처가 있는 항목 ${w.stale}개` : ""}</div>
+          <div class="foot"><button type="button" class="btn" id="ap-cancel">취소</button><button type="button" class="btn primary" id="ap-ok">승인</button></div></div>`);
+        $("#ap-cancel", body).onclick = () => { close(); resolve(null); };
+        $("#ap-ok", body).onclick = () => {
+          const reason = ($("#ap-reason", body)?.value || "").trim();
+          if (ready.blocking.length && !reason) return toast("확인하지 않은 항목을 남기고 승인하려면 사유를 적어 주세요.", true);
+          close();
+          resolve(reason);
+        };
+        $$("[data-go]", body).forEach((b) => (b.onclick = () => {
+          const item = ready.blocking[Number(b.dataset.go)];
+          close();
+          resolve(null);
+          goToItem(item.section, item.id);
+        }));
+      });
+    });
+  }
+
+  function goToItem(key, id) {
+    filter = "all";
+    $$("#filter button").forEach((x) => x.classList.toggle("on", x.dataset.filter === "all"));
+    redrawSections();
+    const si = sections.findIndex((s) => s.key === key);
+    const ii = si < 0 ? -1 : sections[si].items.findIndex((it) => it.id === id);
+    const row = ii < 0 ? null : $(`[data-item="${si}:${ii}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: "center" });
+    row.classList.add("flash");
+    setTimeout(() => row.classList.remove("flash"), 2000);
   }
 
   // ───────── 초안 만들기 ─────────
@@ -321,7 +387,8 @@ export async function render(main, { project, refreshNav }) {
             <div class="tiny muted">연락망·문서 목록·폴더·예산은 정확성을 위해 늘 규칙으로 만듭니다(config.yaml 의 handover.sections).</div></div>
           <details><summary class="small">인계·인수 정보</summary>
             <div class="info-grid" style="margin-top:8px">${INFO.map(([k, l]) => html`<div class="field"><label>${l}</label><input class="input" data-ginfo="${k}" value="${info[k] || ""}" ${k === "date" ? 'type="date"' : ""}></div>`)}</div></details>`}
-        ${h.exists ? html`<div class="notice small">지금 내용은 판 기록에 남아 있어 언제든 복원할 수 있습니다.</div>` : ""}
+        ${h.exists ? html`<label class="check small"><input type="checkbox" id="gen-keep" checked> 고치거나 확인한 항목은 그대로 두기</label>
+          <div class="notice small">지금 내용은 판 기록에 남아 있어 언제든 복원할 수 있습니다. AI 를 고르면 규칙 초안이 먼저 나오고, AI 가 다듬는 사이에도 검토할 수 있습니다.</div>` : ""}
         <div class="foot"><button type="button" class="btn" id="gen-cancel">취소</button><button class="btn primary">만들기</button></div>
       </form>`);
       const note = () => {
@@ -346,7 +413,7 @@ export async function render(main, { project, refreshNav }) {
         close();
         try {
           const r = await api.post(`/projects/${pid}/handover/generate`, { profile: $("#gen-ai", body).value || null,
-            sections: all ? [] : keys, info, author: reviewer() });
+            sections: all ? [] : keys, info, author: reviewer(), keep_edits: $("#gen-keep", body)?.checked ?? true });
           follow(r.job);
         } catch (err) { toast(err.message, true); }
       };
@@ -354,15 +421,25 @@ export async function render(main, { project, refreshNav }) {
   }
 
   async function follow(job) {
+    let ruled = false;
     const show = (j) => {
       const box = $("#job");
       if (box) mount(box, html`<div class="job" style="margin-bottom:12px"><div class="row"><b>인수인계서 초안</b><span class="spacer"></span>
         <span class="small muted">${Math.round((j.progress || 0) * 100)}%</span></div>${progressBar(j.progress)}<div class="msg">${j.message}</div></div>`);
+      if (!ruled && (j.message || "").startsWith("규칙 초안 저장")) {  // 규칙 초안을 먼저 보여 줘 AI 가 도는 사이 검토하게 한다
+        ruled = true;
+        if (!dirty) load().then(() => show(j));
+      }
     };
     show(job);
     const final = await waitJob(job.id, (j) => (stopped ? false : show(j)), 900);
     if (stopped) return;
     toast(final.status === "done" ? final.message : `초안 만들기 실패: ${final.message}`, final.status !== "done");
+    if (dirty && final.status === "done") {  // 고치던 내용은 그대로 두고, 저장하면 서버가 AI 결과와 합친다
+      toast("AI 다듬기가 끝났습니다. [저장]하면 지금 고친 내용이 AI 결과와 합쳐집니다.");
+      $("#job") && mount($("#job"), "");
+      return refreshNav();
+    }
     await load();
     refreshNav();
   }
@@ -400,6 +477,26 @@ export async function render(main, { project, refreshNav }) {
       $("#cs-form", body).onsubmit = (e) => { e.preventDefault(); run(); };
       run();
     }, { wide: true });
+  }
+
+  // ───────── 내려받기 ─────────
+  function downloadsDialog() {
+    const base = `/api/projects/${pid}`;
+    const files = [
+      [`${base}/handover/export?format=hwpx`, "인수인계서 — 한글(HWPX)", "사무 인계·인수서 서식, 항목마다 출처, 끝에 인계자·인수자·입회자 서명란"],
+      [`${base}/handover/export?format=md`, "인수인계서 — 마크다운", "다른 문서·AI 도구에 붙여 넣기 좋은 글"],
+      [`${base}/calendar.ics`, "업무 달력 — iCalendar(ICS)", "Outlook·구글·네이버 달력으로 가져오기(해마다 하는 일은 반복, 마감은 사흘 전 알림)"],
+      [`${base}/handover/contacts.xlsx`, "연락망 — 엑셀", "소속·직·성명·전화·이메일·담당 업무·출처"],
+      [`${base}/handover/report?format=hwpx`, "인수인계 완료 보고 — 기안문 초안(한글)", "인계·인수 내용, 주요 인계 사항, 현안, 미해결 사항, 붙임"],
+      [`${base}/handover/package`, "이관 꾸러미 — ZIP", "위 파일을 한 번에(후임자·기록물 이관용)"],
+    ];
+    modal("내려받기", (body, close) => {
+      mount(body, html`<div class="stack" style="gap:8px">
+        <div class="small muted">${h.published_version ? `게시판 v${h.published_version} 기준입니다(인수인계서 한글·마크다운은 지금 판 v${h.version_no}).` : `지금 판 v${h.version_no} 기준입니다(아직 게시 전).`}</div>
+        ${files.map(([href, label, desc]) => html`<a class="hit-pick" href="${href}"><div class="small"><b>${label}</b></div><div class="tiny muted">${desc}</div></a>`)}
+        <div class="foot"><button class="btn" id="dl-close">닫기</button></div></div>`);
+      $("#dl-close", body).onclick = close;
+    });
   }
 
   // ───────── 판 기록 · 비교 · 복원 ─────────

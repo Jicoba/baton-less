@@ -364,6 +364,43 @@ def check_handover(db: Session) -> CheckResult:
                                                f"({100 * cited // max(len(items), 1)}%) · 충돌 표시 {conflicts}건 · {time.time() - t0:.1f}초")
 
 
+def check_quality(db: Session) -> CheckResult:
+    """정답셋(app/handover/evaluate.py)으로 규칙 초안의 재현율·출처 일치·금지 값(민감정보·초안 문서 값)을 잰다(저장하지 않음)."""
+    from .demo import DEMO_INFO
+    from .handover import draft, evaluate
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    t0 = time.time()
+    results = draft.generate(db, p, DEMO_INFO, profile="none")
+    sc = evaluate.score_draft({"sections": [{"key": r.key, "title": r.title, "items": r.items} for r in results]})
+    ok = sc["recall"] >= 0.9 and sc["cite_ok"] >= 0.95 and not sc["leaked"] and not sc["stale"]
+    missed = [r["id"] for r in sc["rows"] if not r["found"]]
+    return CheckResult("ok" if ok else "warn",
+                       f"정답 {len(sc['rows'])}개 중 재현율 {sc['recall']:.0%} · 출처 일치 {sc['cite_ok']:.0%} · 민감정보 {len(sc['leaked'])} · "
+                       f"초안 문서 값 {len(sc['stale'])} · {time.time() - t0:.1f}초" + (f" · 놓침: {', '.join(missed[:4])}" if missed else ""))
+
+
+def check_questions(db: Session) -> CheckResult:
+    """데모 인수인계서의 빈 곳(누락·충돌·불확실·연락처)으로 전임자 질문함 질문이 만들어지는지(저장하지 않음)."""
+    from .handover import questions, store
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    h = store.get(db, p.id)
+    if h is None:
+        return CheckResult("warn", "데모 인수인계서가 아직 없습니다.")
+    qs = questions.auto_questions(h.content)
+    kinds: dict[str, int] = {}
+    for q in qs:
+        k = q["key"].split(":", 1)[0]
+        kinds[k] = kinds.get(k, 0) + 1
+    ok = kinds.get("conflict", 0) >= 1 and kinds.get("fixed", 0) >= 1
+    return CheckResult("ok" if ok else "warn", " · ".join(f"{questions.KIND_LABELS.get(k, k)} {n}" for k, n in kinds.items()))
+
+
 def check_handover_store(db: Session) -> CheckResult:
     """데모 인수인계서의 판(버전) 기록과 판 비교."""
     from .handover import store
@@ -443,6 +480,8 @@ CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "compare": ("문서 비교(신구대조)", check_compare),
     "embed_catalog": ("임베딩 모델 추천", check_embed_catalog),
     "llm": ("LLM 연결", check_llm),
+    "quality": ("인수인계서 정답셋(규칙)", check_quality),
+    "questions": ("전임자 질문함", check_questions),
     "llm_pii": ("외부 LLM 전송 가명처리", check_llm_pii),
     "handover": ("인수인계서 규칙 초안·출처", check_handover),
     "handover_store": ("인수인계서 판·비교", check_handover_store),

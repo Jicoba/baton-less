@@ -5,16 +5,18 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import llm
 from ..db import get_db
-from ..handover import draft, qa, store
+from ..handover import draft, qa, questions, store
 from ..handover.classify import KIND_LABELS, ensure_kinds
-from ..handover.export import to_hwpx_bytes, to_markdown
+from ..handover.dates import next_occurrence
+from ..handover.export import (calendar_ics, contacts_xlsx, package_zip, report_hwpx, report_markdown, to_hwpx_bytes,
+                               to_markdown, version_label)
 from ..jobs import JobBusy, job_out, start_job
-from ..models import Document, Project, QALog
+from ..models import Document, HandoverQuestion, Project, QALog
 from ..settings import get_settings
 from .common import download, get_document_or_404, get_project_or_404
 
@@ -31,6 +33,7 @@ def _profile(key: str | None) -> str | None:
 
 
 def _handover_or_404(db: Session, pid: int):
+    get_project_or_404(db, pid)
     h = store.get(db, pid)
     if h is None:
         raise HTTPException(404, "아직 인수인계서 초안이 없습니다. [초안 만들기]를 누르세요.")
@@ -53,6 +56,10 @@ class GenerateIn(BaseModel):
     sections: list[str] = Field(default_factory=list)  # 비우면 모든 섹션
     info: dict = Field(default_factory=dict)
     author: str = ""
+    keep_edits: bool = True               # 다시 만드는 섹션에서도 사람이 고치거나 확인한 항목은 남긴다
+
+
+RULES_SAVED = "규칙 초안 저장"  # 화면은 이 진행 문구를 보면 규칙 초안을 먼저 불러와 검토를 시작하게 한다
 
 
 @router.post("/projects/{pid}/handover/generate")
@@ -66,10 +73,24 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
     info = store.clean_info(body.info or (h.info if h else store.default_info(project)))
     keys = [k for k in body.sections if k in {s.key for s in get_settings().handover.sections}]
 
+    use_ai = (profile or llm.active_key()) != "none"
+
     def run(s: Session, prog):
         p = s.get(Project, pid)
-        results = draft.generate(s, p, info, profile, keys or None, prog)
-        saved = store.save_generated(s, p, results, info, body.author, partial=bool(keys))
+        step = prog
+        if use_ai:  # 규칙 초안(몇 초)을 먼저 판으로 남겨 바로 검토하게 하고, AI 결과는 끝나면 합친다
+            prog(0.02, "규칙 초안 만드는 중")
+            first = draft.generate(s, p, info, "none", keys or None)
+            ruled = store.save_generated(s, p, first, info, body.author, partial=bool(keys), keep_edits=body.keep_edits,
+                                         comment="규칙 초안 — AI 로 다듬는 중")
+            prog(0.06, f"{RULES_SAVED} v{ruled.version_no} — AI 로 다듬는 중(그사이 고친 항목은 남습니다)")
+
+            def step(x: float, m: str) -> None:
+                prog(0.06 + 0.94 * x, m)
+        results = draft.generate(s, p, info, profile, keys or None, step)
+        # AI 를 도는 사이 화면에서 고친 항목은 늘 남긴다(규칙 초안 단계에서 이미 keep_edits 를 적용했다)
+        saved = store.save_generated(s, p, results, info, body.author, partial=bool(keys), keep_edits=use_ai or body.keep_edits)
+        questions.sync(s, p)  # 새 초안의 빈 곳으로 전임자 질문함을 맞춘다
         st = store.stats(saved.content)
         ai = sum(1 for r in results if r.generated_by != "rules")
         return {"message": f"초안 v{saved.version_no} — 항목 {st['items']}개(출처 연결 {st['cited']}) · "
@@ -90,6 +111,7 @@ class EditIn(BaseModel):
     title: str = ""
     author: str = ""
     comment: str = ""
+    base_version: int | None = None       # 화면이 읽은 판(다른 곳에서 먼저 저장했으면 409)
 
 
 @router.put("/projects/{pid}/handover")
@@ -98,24 +120,58 @@ def save(pid: int, body: EditIn, db: Session = Depends(get_db)):
     payload = {"sections": body.sections, "title": body.title}
     if body.info is not None:
         payload["info"] = body.info
-    store.apply_edit(db, h, payload, body.author, body.comment)
+    try:
+        store.apply_edit(db, h, payload, body.author, body.comment, body.base_version)
+    except store.StaleEdit as e:
+        raise HTTPException(409, str(e))
+    questions.sync(db, get_project_or_404(db, pid))
     return store.out(db, h) | {"exists": True}
 
 
 class StatusIn(BaseModel):
-    action: str  # approve | publish | reopen
+    action: str  # approve | publish | acknowledge(후임자 인수 확인) | reopen
     author: str = ""
     comment: str = ""
+    base_version: int | None = None
+    override: str = ""                    # 확인하지 않은 항목을 남기고 승인하는 사유
+
+
+@router.get("/projects/{pid}/handover/readiness")
+def readiness(pid: int, db: Session = Depends(get_db)):
+    """승인 전 점검: 확인하지 않은 검증 필요·충돌·누락(막음)과 참고할 것."""
+    return store.readiness(store.mark_stale(db, pid, _handover_or_404(db, pid).content))
 
 
 @router.post("/projects/{pid}/handover/status")
 def set_status(pid: int, body: StatusIn, db: Session = Depends(get_db)):
     h = _handover_or_404(db, pid)
     try:
-        store.set_status(db, h, body.action, body.author, body.comment)
+        store.set_status(db, h, body.action, body.author, body.comment, body.base_version, body.override)
+    except (store.StaleEdit, store.NotReady) as e:
+        raise HTTPException(409, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
     return store.out(db, h) | {"exists": True}
+
+
+@router.get("/projects/{pid}/handover/acks")
+def ack_status(pid: int, db: Session = Depends(get_db)):
+    """후임자의 섹션별 인수 확인(게시판 기준)."""
+    return store.ack_status(db, _handover_or_404(db, pid))
+
+
+class AckIn(BaseModel):
+    section_key: str
+    by: str = ""
+    undo: bool = False
+
+
+@router.post("/projects/{pid}/handover/acks")
+def ack_section(pid: int, body: AckIn, db: Session = Depends(get_db)):
+    try:
+        return store.ack_section(db, _handover_or_404(db, pid), body.section_key, body.by, body.undo)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.get("/projects/{pid}/handover/versions/{version_no}")
@@ -153,6 +209,7 @@ def restore(pid: int, body: RestoreIn, db: Session = Depends(get_db)):
         store.restore(db, h, body.version_no, body.author)
     except ValueError as e:
         raise HTTPException(404, str(e))
+    questions.sync(db, get_project_or_404(db, pid))
     return store.out(db, h) | {"exists": True}
 
 
@@ -166,6 +223,51 @@ def export(pid: int, format: str = "hwpx", published: bool = False, db: Session 
     if format == "md":
         return download(to_markdown(h, content, published).encode("utf-8"), f"{name}.md", "text/markdown; charset=utf-8")
     return download(to_hwpx_bytes(h, content, published), f"{name}.hwpx", "application/hwp+zip")
+
+
+def _for_successor(db: Session, pid: int):
+    """후임자용 내려받기의 기준: 게시판이 있으면 게시판, 없으면 지금 내용."""
+    h = _handover_or_404(db, pid)
+    content, _ = store.published_content(db, h)
+    published = bool(h.published_version)
+    stamp = dt.date.today().strftime("%Y%m%d")
+    name = f"{h.title}_{(h.info or {}).get('task') or 'Baton-less'}_{stamp}".replace("/", "_")
+    open_q = db.scalar(select(func.count(HandoverQuestion.id)).where(HandoverQuestion.project_id == pid,
+                                                                     HandoverQuestion.status == "open")) or 0
+    return h, content, published, name, open_q
+
+
+@router.get("/projects/{pid}/calendar.ics")
+def calendar_file(pid: int, db: Session = Depends(get_db)):
+    """업무 달력을 Outlook·구글·네이버 달력에 넣는 iCalendar 파일로."""
+    h, content, _, name, _ = _for_successor(db, pid)
+    text = calendar_ics(content, h.info or {}, f"{(h.info or {}).get('task') or name} 업무 달력")
+    return download(text.encode("utf-8"), f"{name}_업무달력.ics", "text/calendar; charset=utf-8")
+
+
+@router.get("/projects/{pid}/handover/contacts.xlsx")
+def contacts_file(pid: int, db: Session = Depends(get_db)):
+    _, content, _, name, _ = _for_successor(db, pid)
+    return download(contacts_xlsx(content), f"{name}_연락망.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@router.get("/projects/{pid}/handover/report")
+def report_file(pid: int, format: str = "hwpx", db: Session = Depends(get_db)):
+    """인수인계 완료 보고(기안문) 초안: format=hwpx(한글) | md."""
+    h, content, published, name, open_q = _for_successor(db, pid)
+    version = version_label(h, published)
+    if format == "md":
+        return download(report_markdown(h, content, version, open_q).encode("utf-8"), f"인수인계_결과_보고_{name}.md",
+                        "text/markdown; charset=utf-8")
+    return download(report_hwpx(h, content, version, open_q), f"인수인계_결과_보고_{name}.hwpx", "application/hwp+zip")
+
+
+@router.get("/projects/{pid}/handover/package")
+def package_file(pid: int, db: Session = Depends(get_db)):
+    """이관 꾸러미 ZIP: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글)."""
+    h, content, published, name, open_q = _for_successor(db, pid)
+    return download(package_zip(h, content, published, name, open_q), f"{name}_인수인계_꾸러미.zip", "application/zip")
 
 
 @router.get("/projects/{pid}/calendar")
@@ -194,6 +296,47 @@ def calendar(pid: int, db: Session = Depends(get_db)):
     for m in months:
         months[m].sort(key=lambda e: e["day"] or 15)
     return {"basis": basis, "months": months, "recurring": recurring, "today": dt.date.today().isoformat()}
+
+
+@router.get("/projects/{pid}/successor")
+def successor_home(pid: int, db: Session = Depends(get_db)):
+    """후임자 홈: 인계일부터 30일 안 마감(D-day) · 이번 달·다음 달 할 일 · 현안 · 먼저 인사할 관계자 · 질문함 · 인수 확인."""
+    get_project_or_404(db, pid)
+    h = store.get(db, pid)
+    content, basis = store.published_content(db, h)
+    info = (h.info if h else {}) or {}
+    today = dt.date.today()
+    try:
+        start = dt.date.fromisoformat(info.get("date") or "")
+    except ValueError:
+        start = today
+    secs = {s["key"]: s for s in (content or {}).get("sections", [])}
+
+    def live(key: str) -> list[dict]:
+        return [it for it in secs.get(key, {}).get("items", []) if "missing" not in (it.get("flags") or [])]
+
+    def brief(it: dict, **extra) -> dict:
+        return {"id": it["id"], "text": it["text"], "flags": it.get("flags", []), "citations": it.get("citations", [])} | extra
+
+    soon, months = [], {today.month: [], today.month % 12 + 1: []}
+    for it in live("schedule"):
+        d = it.get("data") or {}
+        for m in [m for m in (d.get("months") or [d.get("month")]) if m]:
+            if int(m) in months:
+                months[int(m)].append(brief(it, display=d.get("display", "")))
+            when = next_occurrence(int(m), d.get("day"), start, d.get("year")) if d.get("day") else None
+            if when and (when - start).days <= 30:
+                soon.append(brief(it, display=d.get("display", ""), date=when.isoformat(), d_day=(when - today).days,
+                                  deadline=bool(d.get("deadline"))))
+    soon.sort(key=lambda x: x["date"])
+    contacts = [brief(it, data={k: (it.get("data") or {}).get(k) for k in ("name", "title", "org", "phones", "emails")})
+                for it in live("contacts")][:8]
+    qs = questions.listing(db, db.get(Project, pid))["counts"]
+    return {"basis": basis, "published": bool(h and h.published_version), "info": info, "start": start.isoformat(),
+            "today": today.isoformat(), "soon": soon[:15],
+            "months": [{"month": m, "items": v[:10]} for m, v in months.items()],
+            "issues": [brief(it) for it in live("issues")][:8], "contacts": contacts, "questions": qs,
+            "acks": store.ack_status(db, h) if h else None, "status": h.status if h else ""}
 
 
 # ───────────────────────── 문서 성격(공식문서 · 개인메모 …) ─────────────────────────
@@ -251,9 +394,76 @@ def qa_feedback(qid: int, body: FeedbackIn, db: Session = Depends(get_db)):
     row = db.get(QALog, qid)
     if row is None:
         raise HTTPException(404, "질문 기록이 없습니다.")
+    get_project_or_404(db, row.project_id)
     row.feedback = body.value if body.value in ("up", "down") else ""
     db.commit()
     return {"ok": True}
+
+
+# ───────────────────────── 전임자 질문함 ─────────────────────────
+
+def _question_or_404(db: Session, qid: int) -> HandoverQuestion:
+    q = db.get(HandoverQuestion, qid)
+    if q is None:
+        raise HTTPException(404, "질문을 찾을 수 없습니다.")
+    get_project_or_404(db, q.project_id)
+    return q
+
+
+@router.get("/projects/{pid}/questions")
+def list_questions(pid: int, db: Session = Depends(get_db)):
+    """전임자 질문함: 초안의 빈 곳에서 만든 질문(지금 초안에 맞춤) + 후임자 질문."""
+    return questions.listing(db, get_project_or_404(db, pid))
+
+
+class AskPredecessorIn(BaseModel):
+    question: str = Field(min_length=2, max_length=1000)
+    asked_by: str = ""
+
+
+@router.post("/projects/{pid}/questions")
+def ask_predecessor(pid: int, body: AskPredecessorIn, db: Session = Depends(get_db)):
+    q = questions.ask(db, get_project_or_404(db, pid), body.question, body.asked_by)
+    return questions.out(q)
+
+
+class ByIn(BaseModel):
+    by: str = ""
+
+
+@router.post("/qa/{qid}/ask-predecessor")
+def ask_from_qa(qid: int, body: ByIn, db: Session = Depends(get_db)):
+    """질의응답에서 자료로 답을 얻지 못한 질문을 전임자 질문함에 넣는다."""
+    row = db.get(QALog, qid)
+    if row is None:
+        raise HTTPException(404, "질문 기록이 없습니다.")
+    return questions.out(questions.ask(db, get_project_or_404(db, row.project_id), row.question, body.by, qa_log_id=row.id))
+
+
+class AnswerIn(BaseModel):
+    answer: str = Field(min_length=1, max_length=4000)
+    by: str = ""
+
+
+@router.post("/questions/{qid}/answer")
+def answer_question(qid: int, body: AnswerIn, db: Session = Depends(get_db)):
+    return questions.out(questions.answer(db, _question_or_404(db, qid), body.answer, body.by))
+
+
+@router.post("/questions/{qid}/apply")
+def apply_answer(qid: int, body: ByIn, db: Session = Depends(get_db)):
+    """답을 인수인계서에 반영한다(새 판)."""
+    q = _question_or_404(db, qid)
+    try:
+        questions.apply(db, db.get(Project, q.project_id), q, body.by)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return questions.out(q)
+
+
+@router.post("/questions/{qid}/dismiss")
+def dismiss_question(qid: int, db: Session = Depends(get_db)):
+    return questions.out(questions.dismiss(db, _question_or_404(db, qid)))
 
 
 class ManualIn(BaseModel):

@@ -98,6 +98,11 @@ def schema_instruction(schema: dict) -> str:
 def check_shape(data, schema: dict):
     """응답 JSON 의 맨 바깥 형태(객체·배열)가 스키마와 맞는지 확인한다."""
     want = {"object": dict, "array": list}.get(schema.get("type", ""))
+    if want is dict and isinstance(data, list):
+        # 작은 모델이 {"items": [...]} 대신 목록만 내놓는 경우: 스키마의 배열 칸이 하나면 그 칸에 넣는다
+        arrays = [k for k, v in schema.get("properties", {}).items() if v.get("type") == "array"]
+        if len(arrays) == 1:
+            data = {arrays[0]: data}
     if want and not isinstance(data, want):
         raise LLMError("모델 응답이 요청한 JSON 형식과 다릅니다.")
     return data

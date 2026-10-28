@@ -62,14 +62,21 @@
 
 ## 6. 구현 방식
 
-- **단계별로 만든다.** 단계표 원본은 `docs/roadmap.yaml`(관리자 화면 `/#/admin` 이 읽음, 상태: todo·ready(구현 준비)·doing·done).
+- **단계별로 만든다.** 단계표 원본은 `docs/roadmap.yaml`(관리자 화면 `/#/admin` 이 읽음 — 개발 PC `.env` 에 `SHOW_DEV_ADMIN=true`,
+  상태: todo·ready(구현 준비)·doing·done).
   기능을 끝내면 `status: done`·`done:` 날짜를 고치고, 가능하면 `app/roadmap.py` 의 `CHECKS` 에 자가 점검을 추가해 `check:` 로 연결한다.
 - **기술 스택·참고 자료·참고 사례 기능 적용 현황은 DB(`catalog_items`)로 관리한다.** 기본 목록은 `app/catalog.py` 한 곳에 두고
   앱 시작 때 DB 에 맞춘다(화면에서 고친 항목은 유지). 참고 사례에서 가져온 기능을 진행하면 여기 상태도 함께 고친다. 관리용 파일을 따로 늘리지 않는다.
-- 현재 완료: S0~S3 · S4 초안·출처(규칙 + AI, 출처 대조·보정) · S5 검토·판·승인·게시·HWPX · S6 LLM(Claude·ChatGPT·이 PC 의 Gemma·EXAONE,
-  CUDA 가속, 화면 [AI 설정]·API 키) · S7 달력·R&R·연락망·성격 분류·질의응답·업무매뉴얼·문서시스템 연계 + 참고 사례 기능.
-  다음: S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상 · S1-12 OCR · S5-4 표기 검사. AI 기능은 `app.llm.generate()` 만 부르고,
-  `LLMUnavailable`·실패면 규칙 결과를 쓴다. 이 PC 모델용 출력 한도·근거 양은 `app/handover/draft.py` 의 `output_tokens`·`evidence_budget`.
+- 현재 완료: S0~S3 · S4 초안·출처(규칙 + AI, 출처 대조·보정, 원문 바뀜) · S5 검토·판·승인 전 점검·승인·게시·인수 확인·HWPX ·
+  S6 LLM(Claude·ChatGPT·이 PC 의 Gemma·EXAONE, KV 캐시 재사용, 화면 [AI 설정]·API 키) · S7 달력(ICS)·R&R·연락망(엑셀)·성격 분류·
+  질의응답·업무매뉴얼·문서시스템 연계·전임자 질문함·후임자 홈·완료 보고 + 참고 사례 기능.
+  다음: S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상 · S1-13 제목 계층 · S1-12 OCR. 계획: 2026-10-27 보강 계획(L 트랙 우선).
+- **최우선 기준: 외부 서버·GPU 없이 이 PC CPU 로 정확도·품질·속도.** 바꾸면 `scripts/bench_handover.py`(정답셋 `app/handover/evaluate.py`)로
+  규칙·Gemma·EXAONE(CPU)을 재서 확인한다. 결과는 `data/bench/`(저장소 제외). 정답셋은 모의데이터에서 뽑았으므로 모의데이터를 바꾸면 함께 고친다.
+- AI 기능은 `app.llm.generate()` 만 부르고, `LLMUnavailable`·실패면 규칙 결과를 쓴다. 이 PC 모델용 출력 한도·근거 양은
+  `app/handover/draft.py` 의 `output_tokens`·`evidence_budget`·`focus_evidence`, 질의응답은 `qa.py` 의 `QA_LOCAL_CHARS`·`MIN_COVERAGE`.
+  CPU 에서 AI 를 쓰지 않을 섹션은 `config.yaml` 의 `cpu: rules`, 이 PC 모델 응답 형식은 프로필의 `draft_format`(json|lines).
+- 기존 테이블에 열을 더하면 `app/db.py` 의 `ADDED_COLUMNS` 에 적는다(앱 시작 때 `ALTER TABLE … ADD COLUMN IF NOT EXISTS`).
 - 인수인계서 섹션은 `config.yaml` 의 `handover.sections`('사무 인계·인수서' 표준 서식 + 시기별 할 일·R&R·노하우). 연락망·문서 목록·폴더·예산은
   정확성을 위해 늘 규칙(mode: rules). 초안·답에는 주민번호·계좌·카드 같은 민감정보를 남기지 않는다(`draft.mask_sensitive`).
 - 시제품 커밋 `06f8e18`(로컬 태그 `prototype-v0`)은 4~7단계를 옮길 때 참고했다. 태그는 예전 의존성 때문에 GitLab 보안 검사에 걸려 원격에 올리지 않는다.
@@ -97,6 +104,7 @@ uv run python scripts/build_demo_snapshot.py  # 모의데이터·추출·청크 
 uv run --with "onnxruntime-gpu[cuda,cudnn]==1.31.0" python scripts/build_demo_snapshot.py --handover exaone3.5-2.4b  # + 데모 AI 초안
 uv run python scripts/make_mock_data.py       # 모의데이터 생성(HWP 는 한컴오피스 있는 Windows 에서만 변환)
 uv run python scripts/bench_embeddings.py     # 임베딩 모델 메모리·속도·검색 적중률 측정
+DATA_DIR=<임시폴더> MODELS_DIR=data/models LLM_DEVICE=cpu uv run python scripts/bench_handover.py --manual  # 초안·질의응답 정확도·속도(정답셋, CPU)
 uv run baton download-llm gemma3-1b           # 이 PC 에서 돌릴 공통기반 모델 받기(exaone3.5-2.4b 도)
 uv run baton ask "질문" --profile claude      # LLM 연결 시험(DB 없이 바로)
 TEST_MODELS_DIR=data/models uv run pytest tests/test_llm.py   # 받아 둔 이 PC 모델로 실제 생성까지 시험

@@ -46,43 +46,26 @@ def _b64_to_vec(text: str) -> list[float]:
     return np.frombuffer(base64.b64decode(text), dtype=np.float32).astype(float).tolist()
 
 
-def demo_project(db: Session) -> Project | None:
-    return db.scalar(select(Project).where(Project.is_demo.is_(True)).order_by(Project.id))
+def demo_project(db: Session, owner: str = "") -> Project | None:
+    return db.scalar(select(Project).where(Project.is_demo.is_(True), Project.owner == owner).order_by(Project.id))
 
 
-def load_demo(db: Session, force: bool = False) -> Project | None:
+def load_demo(db: Session, force: bool = False, owner: str = "") -> Project | None:
+    """데모 프로젝트를 불러온다. owner 를 주면 그 작업공간(웹 체험판의 브라우저)만의 사본을 만든다."""
     if not MOCK_DIR.exists():
         log.info("모의데이터 폴더가 없어 데모를 건너뜁니다.")
         return None
-    existing = demo_project(db)
+    existing = demo_project(db, owner)
     if existing and not force:
         demo_handover(db, existing)  # 예전에 불러온 데모에 인수인계서가 없으면 채운다(있으면 그대로)
         return existing
     if existing:
         db.delete(existing)
         db.commit()
-    settings = get_settings()
-    project = Project(name=DEMO_NAME, description=DEMO_DESC, is_demo=True)
+    project = Project(name=DEMO_NAME, description=DEMO_DESC, is_demo=True, owner=owner)
     db.add(project)
     db.commit()
-
-    snapshot = {}
-    if SNAPSHOT.exists():
-        snapshot = json.loads(gzip.decompress(SNAPSHOT.read_bytes()))
-    snap_docs = {d["rel_path"]: d for d in snapshot.get("documents", [])}
-    use_vectors = snapshot.get("embed_model") == get_embedder().model_id and get_embedder().enabled
-
-    summary = Registered()
-    restored = 0
-    for rel_path, data in _mock_files():
-        doc = register_file(db, project.id, rel_path, data, settings, summary)
-        snap = snap_docs.get(rel_path)
-        if doc is None or doc.status != "pending" or not snap or snap.get("sha256") != doc.sha256:
-            continue
-        _restore_document(db, doc, snap, use_vectors)
-        restored += 1
-    db.commit()
-    detect_project(db, project.id)
+    summary, restored = fill_from_mock(db, project)
     log.info("데모 불러옴: 문서 %d개(스냅샷 %d개)", summary.added, restored)
 
     pending = db.scalar(select(Document.id).where(Document.project_id == project.id, Document.status == "pending"))
@@ -102,9 +85,33 @@ def load_demo(db: Session, force: bool = False) -> Project | None:
     return project
 
 
+def fill_from_mock(db: Session, project: Project) -> tuple[Registered, int]:
+    """모의데이터 파일을 프로젝트에 등록하고, 스냅샷과 내용이 같은 문서는 추출 결과·청크·벡터를 그대로 넣는다.
+
+    스냅샷이 없거나 내용이 다른 문서는 '대기'로 남는다(process_project 로 처리). 반환: (등록 요약, 스냅샷으로 채운 문서 수)
+    """
+    snapshot = {}
+    if SNAPSHOT.exists():
+        snapshot = json.loads(gzip.decompress(SNAPSHOT.read_bytes()))
+    snap_docs = {d["rel_path"]: d for d in snapshot.get("documents", [])}
+    use_vectors = snapshot.get("embed_model") == get_embedder().model_id and get_embedder().enabled
+    summary = Registered()
+    restored = 0
+    for rel_path, data in _mock_files():
+        doc = register_file(db, project.id, rel_path, data, get_settings(), summary)
+        snap = snap_docs.get(rel_path)
+        if doc is None or doc.status != "pending" or not snap or snap.get("sha256") != doc.sha256:
+            continue
+        _restore_document(db, doc, snap, use_vectors)
+        restored += 1
+    db.commit()
+    detect_project(db, project.id)
+    return summary, restored
+
+
 def demo_handover(db: Session, project: Project) -> None:
     """데모 인수인계서: v1 규칙 기반 초안(지금 만듦) → v2 미리 만든 AI 초안(있고 자료가 같으면). 이미 있으면 그대로 둔다."""
-    from .handover import draft, store
+    from .handover import draft, questions, store
 
     if store.get(db, project.id) is not None:
         return
@@ -115,6 +122,7 @@ def demo_handover(db: Session, project: Project) -> None:
         if snap:
             store.replace_content(db, store.get(db, project.id), snap["content"], snap.get("generated_with", ""), "데모",
                                   f"AI 초안 — {snap.get('label', '')} (미리 만든 결과, {snap.get('created', '')[:10]})")
+        questions.sync(db, project)  # 초안의 빈 곳(누락·충돌·불확실)으로 전임자 질문함을 채운다
     except Exception:  # noqa: BLE001 — 데모 초안이 실패해도 앱은 동작
         db.rollback()
         log.exception("데모 인수인계서를 만들지 못했습니다")

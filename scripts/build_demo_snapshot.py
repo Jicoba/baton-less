@@ -6,7 +6,7 @@
 
 사용법:  uv run python scripts/build_demo_snapshot.py                      (활성 임베딩 프로필, 기본 e5-small)
         uv run python scripts/build_demo_snapshot.py --handover exaone3.5-2.4b   (+ 이 PC 모델로 AI 초안)
-        uv run --with "onnxruntime-gpu[cuda,cudnn]" python scripts/build_demo_snapshot.py --handover exaone3.5-2.4b  (GPU)
+        LLM_DEVICE=cpu uv run python scripts/build_demo_snapshot.py --handover exaone3.5-2.4b   (심사위원 PC 와 같은 CPU 기준 — 권장)
         EMBED_ACTIVE=bge-m3 uv run python scripts/build_demo_snapshot.py
 모의데이터는 합성 자료라 상용 API(--handover claude)로 만들어도 된다(실제 업무자료로는 하지 않는다).
 """
@@ -62,7 +62,7 @@ def main() -> None:
             store.save_generated(db, project, results, DEMO_INFO, author="데모")
             m = llm.get_llm(args.handover)
             where = f"이 PC {'GPU' if getattr(m, 'device', '') == 'cuda' else 'CPU'}" if prof.provider == "local" else "API"
-            label = f"{prof.label or args.handover} · {where}"
+            label = f"{prof.label or args.handover} · {where} · {(time.perf_counter() - t0) / 60:.1f}분"
             out = export_handover_snapshot(db, project.id, label)
             ai = sum(r.generated_by != "rules" for r in results)
             print(f"\n저장: demo/handover_ai.json.gz · 항목 {out['items']}개 · AI 섹션 {ai}/{len(results)} · "

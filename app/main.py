@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, catalog, llm
+from . import __version__, catalog, llm, workspace
 from .api import router as api_router
 from .db import SessionLocal, init_db
 from .embed import load_override, prepare_in_background
@@ -76,7 +76,16 @@ async def access_code_gate(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS") and path.startswith(ADMIN_PREFIXES) and not is_admin(request):
         return JSONResponse({"detail": "이 서버에서는 관리자만 설정을 바꿀 수 있습니다(관리자 화면에서 관리자 코드 입력)."},
                             status_code=403)
-    return await call_next(request)
+    token, fresh = "", False
+    if workspace.enabled() and path.startswith("/api/"):  # 웹 체험판: 브라우저별 작업공간
+        token = request.cookies.get(workspace.COOKIE) or ""
+        fresh = not token
+        token = token or workspace.new_token()
+        workspace.use(token)
+    response = await call_next(request)
+    if fresh:
+        response.set_cookie(workspace.COOKIE, token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 30)
+    return response
 
 
 @app.get("/api/health")
@@ -94,7 +103,7 @@ def session_state(request: Request):
     code = s.access_code
     return {"required": bool(code), "ok": (not code) or request.cookies.get(COOKIE) == _token(code),
             "name": s.name, "version": __version__, "notice": s.notice,
-            "admin_required": bool(s.admin_code), "admin": is_admin(request),
+            "admin_required": bool(s.admin_code), "admin": is_admin(request), "dev_admin": s.show_dev_admin,
             "limits": {"max_upload_mb": s.max_upload_mb, "max_file_mb": s.max_file_mb, "max_files": s.max_files,
                        "max_projects": s.max_projects}}
 

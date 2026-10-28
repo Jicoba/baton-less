@@ -8,19 +8,24 @@ import { renderModels } from "./admin_models.js";
 export const STATUS = { done: ["ok", "구현 완료"], doing: ["warn", "구현 중"], ready: ["ready", "구현 준비"], todo: ["muted", "예정"], skip: ["skip", "채택 안 함"] };
 const CHECK = { ok: ["ok", "통과"], warn: ["warn", "확인 필요"], fail: ["fail", "실패"], skip: ["muted", "건너뜀"] };
 const OPEN_KEY = "baton.admin.open";
-const TABS = [
-  ["roadmap", "구현 단계"], ["cases", "사례 적용"], ["stack", "기술 스택"], ["refs", "참고 자료"],
+const ALL_TABS = [
+  ["roadmap", "구현 단계"], ["cases", "사례 적용"], ["stack", "기술 스택"], ["refs", "참고 자료"], ["checks", "자가 점검"],
   ["models", "임베딩 모델"], ["llm", "LLM 모델"], ["system", "시스템"],
 ];
+const DEV_TABS = new Set(["roadmap", "cases", "stack", "refs"]);  // 개발 관리용 — SHOW_DEV_ADMIN=true 일 때만
 
 export async function render(main, { query, refreshNav }) {
-  let tab = TABS.some(([k]) => k === query.get("tab")) ? query.get("tab") : "roadmap";
+  let dev = false;
+  try { dev = !!(await api.get("/session")).dev_admin; } catch { /* 기본은 숨김 */ }
+  // 개발 PC: 구현 단계 탭 안에 자가 점검이 있다 · 그 밖: 개발 관리 탭을 숨기고 자가 점검만 따로
+  const TABS = ALL_TABS.filter(([k]) => (dev ? k !== "checks" : !DEV_TABS.has(k)));
+  let tab = TABS.some(([k]) => k === query.get("tab")) ? query.get("tab") : (dev ? "roadmap" : "system");
   let cleanup = null;
   mount(main, html`
     <div class="page-head">
       <div>
         <h1>관리자</h1>
-        <p class="sub">구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, 이 PC 에 맞는 임베딩 모델과 LLM(상용 API·공통기반 모델)을 관리합니다.</p>
+        <p class="sub">${dev ? "구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, " : "시스템 상태와 자가 점검, "}이 PC 에 맞는 임베딩 모델과 LLM(상용 API·공통기반 모델)을 관리합니다.</p>
       </div>
     </div>
     <nav class="tabbar" id="admin-tabs" role="tablist">
@@ -30,6 +35,7 @@ export async function render(main, { query, refreshNav }) {
 
   const views = {
     roadmap: (box) => renderRoadmap(box),
+    checks: (box) => renderRoadmap(box, { checksOnly: true }),
     cases: (box) => renderCatalog(box, "cases", { goTab: show }),
     stack: (box) => renderCatalog(box, "stack", { goTab: show }),
     refs: (box) => renderCatalog(box, "refs", { goTab: show }),
@@ -64,14 +70,22 @@ export async function render(main, { query, refreshNav }) {
 
 // ───────────────────────── 구현 단계 · 자가 점검 ─────────────────────────
 
-async function renderRoadmap(box) {
-  const roadmap = await api.get("/admin/roadmap");
+async function renderRoadmap(box, { checksOnly = false } = {}) {
+  const roadmap = checksOnly ? null : await api.get("/admin/roadmap");
   let checks = {};
   let open = new Set();
   try { open = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || "[]")); } catch { /* 저장소를 못 쓰면 기본값 */ }
-  if (!open.size) roadmap.stages.filter((s) => s.status !== "todo").forEach((s) => open.add(s.id));
+  if (roadmap && !open.size) roadmap.stages.filter((s) => s.status !== "todo").forEach((s) => open.add(s.id));
 
   function draw() {
+    if (checksOnly) {  // 개발 관리 탭을 숨긴 화면: 점검만
+      mount(box, html`
+        <div class="card" style="margin-bottom:16px"><div class="row"><b>자가 점검</b>
+          <span class="muted small">DB·추출기·검색·개인정보·인수인계서·AI 연결이 이 PC 에서 제대로 도는지 직접 돌려 봅니다.</span>
+          <span class="spacer"></span><button class="btn primary sm" id="run-checks">자가 점검 실행</button></div></div>
+        ${Object.keys(checks).length ? checksCard() : ""}`);
+      return bind();
+    }
     const sum = roadmap.summary;
     const c = sum.counts;
     mount(box, html`

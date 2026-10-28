@@ -10,7 +10,9 @@ import * as manualPage from "./pages/manual.js";
 import * as piiPage from "./pages/pii.js";
 import * as projectsPage from "./pages/projects.js";
 import * as qaPage from "./pages/qa.js";
+import * as questionsPage from "./pages/questions.js";
 import * as searchPage from "./pages/search.js";
+import * as successorPage from "./pages/successor.js";
 import * as settingsPage from "./pages/settings.js";
 import * as viewerPage from "./pages/viewer.js";
 
@@ -23,6 +25,8 @@ const ROUTES = [
   [/^\/p\/(\d+)\/pii$/, piiPage, "pii"],
   [/^\/p\/(\d+)\/compare\/(\d+)\/(\d+)$/, comparePage, "documents"],
   [/^\/p\/(\d+)\/handover$/, handoverPage, "handover"],
+  [/^\/p\/(\d+)\/questions$/, questionsPage, "questions"],
+  [/^\/p\/(\d+)\/home$/, successorPage, "home"],
   [/^\/p\/(\d+)\/calendar$/, calendarPage, "calendar"],
   [/^\/p\/(\d+)\/qa$/, qaPage, "qa"],
   [/^\/p\/(\d+)\/manual$/, manualPage, "manual"],
@@ -76,10 +80,12 @@ function renderNav(path) {
         <a class="nav-link ${key === "pii" ? "active" : ""}" href="#/p/${p.id}/pii">${step(3)}개인정보<span class="num">${p.stats.pii}</span></a>
         <div class="nav-title" style="margin-top:10px">전임자 · 인수인계서</div>
         <a class="nav-link ${key === "handover" ? "active" : ""}" href="#/p/${p.id}/handover">${step(4)}인수인계서 초안·검토</a>
+        <a class="nav-link ${key === "questions" ? "active" : ""}" href="#/p/${p.id}/questions">${step(5)}전임자 질문함<span class="num">${p.questions_open ? `답 기다림 ${p.questions_open}` : ""}</span></a>
         <div class="nav-title" style="margin-top:10px">후임자</div>
-        <a class="nav-link ${key === "calendar" ? "active" : ""}" href="#/p/${p.id}/calendar">${step(5)}업무 달력</a>
-        <a class="nav-link ${key === "qa" ? "active" : ""}" href="#/p/${p.id}/qa">${step(6)}질의응답</a>
-        <a class="nav-link ${key === "manual" ? "active" : ""}" href="#/p/${p.id}/manual">${step(7)}업무매뉴얼</a>
+        <a class="nav-link ${key === "home" ? "active" : ""}" href="#/p/${p.id}/home">${step(6)}후임자 홈${p.handover?.status === "acknowledged" ? html`<span class="num">인수 확인</span>` : ""}</a>
+        <a class="nav-link ${key === "calendar" ? "active" : ""}" href="#/p/${p.id}/calendar">${step(7)}업무 달력</a>
+        <a class="nav-link ${key === "qa" ? "active" : ""}" href="#/p/${p.id}/qa">${step(8)}질의응답</a>
+        <a class="nav-link ${key === "manual" ? "active" : ""}" href="#/p/${p.id}/manual">${step(9)}업무매뉴얼</a>
       </div>` : ""}
     <div class="nav-group">
       <div class="nav-title">운영</div>

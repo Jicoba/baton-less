@@ -17,11 +17,24 @@ from ..models import Project, QALog
 from ..pii import Deidentifier
 from ..pii.service import detector
 from ..search import search, tokens
+from ..settings import get_settings
 from . import store
+from .draft import FLAG_LABELS, evidence_budget
+from .questions import evidence_for
 from .classify import KIND_LABELS, ensure_kinds
-from .verify import best_quote, overlap, split_sentences
+from .verify import best_quote, overlap, similar, split_sentences, unsupported_facts, unsupported_terms
 
 NOT_FOUND = "자료에서 찾을 수 없습니다."
+MIN_COVERAGE = 0.34      # 질문의 핵심 낱말 중 근거에 나오는 비율이 이보다 낮으면 '찾을 수 없음'
+QA_LOCAL_CHARS = 2000    # 이 PC 모델에 보낼 근거 글자 수(CPU 입력 읽기 시간)
+_QUESTION_WORDS = {"무엇", "무슨", "어떤", "어떻게", "언제", "누구", "누가", "어디", "어디서", "얼마", "얼마나", "며칠", "몇", "왜",
+                   "알려", "주세요", "관련", "대해", "대한", "방법", "있나요", "되나요", "하나요", "인가요",
+                   # 답의 종류를 묻는 말(주제가 아니다 — 자료에는 '031-…' 처럼 값으로만 나온다)
+                   "전화", "전화번호", "번호", "연락처", "이메일", "메일", "주소", "담당자", "담당", "기한", "날짜", "일정", "금액", "규모"}
+_UNCERTAIN = re.compile(r"것\s*같|\?\)|미정|불확실")
+_PARTICLE_END = re.compile(r"(에서|으로|까지|부터|에게|한테|은|는|이|가|을|를|의|에|로|와|과|도|만)$")
+_VERB_END = re.compile(r"(해야|하면|하는|하나요|되나요|인가요|있나요|나요|까요|면|는지|할지)$")
+_EV_KIND = {"handover": "인수인계서", "interview": "전임자 답변"}
 SENSITIVE = ("RRN", "FRN", "PASSPORT", "DRIVER", "CARD", "ACCOUNT")
 
 SYSTEM_QA = """당신은 공공기관 업무 인수인계 자료를 근거로 후임자의 질문에 답하는 보조자입니다.
@@ -29,9 +42,13 @@ SYSTEM_QA = """당신은 공공기관 업무 인수인계 자료를 근거로 �
    누구에게 확인하면 좋을지 근거에 있으면 안내합니다.
 2. 답의 문장마다 근거 번호를 [E1] 처럼 붙이고, evidence 배열에도 쓴 번호를 넣습니다.
 3. 인수인계서(근거 종류 '인수인계서')와 원문이 다르면 둘 다 알려 줍니다.
-4. 개인메모에서만 나온 내용은 '(개인 메모 기준)'이라고 밝힙니다.
+4. 개인메모에서만 나온 내용은 '(개인 메모 기준)'이라고 밝힙니다. '(표시: 불확실…)'이 붙은 근거보다 공식문서·표의 값을 먼저 씁니다.
 5. 후임자가 바로 할 일을 중심으로 간결하게 답합니다.
 출력은 JSON 하나입니다."""
+
+SYSTEM_QA_PLAIN = """당신은 공공기관 업무 인수인계 자료를 근거로 후임자의 질문에 답하는 보조자입니다.
+[근거]에 있는 내용만으로 짧게 답하고, 문장마다 근거 번호를 [E1] 처럼 붙입니다.
+근거에 없으면 "자료에서 찾을 수 없습니다"라고만 답합니다. 개인메모에서만 나온 내용은 '(개인 메모 기준)'이라고 밝힙니다."""
 
 QA_SCHEMA = {
     "type": "object",
@@ -64,6 +81,8 @@ def _handover_evidence(content: dict | None, question: str, limit: int = 6) -> l
                 score += 0.6  # '11월에 할 일' → 11월 일정 항목 먼저
             if it.get("review") == "confirmed":
                 score += 0.05
+            if "uncertain" in (it.get("flags") or []):  # '~것 같음' 같은 불확실한 항목은 확인된 자료 뒤로
+                score *= 0.5
             if score > 0:
                 cands.append((score, sec, it))
     cands.sort(key=lambda x: -x[0])
@@ -71,7 +90,10 @@ def _handover_evidence(content: dict | None, question: str, limit: int = 6) -> l
     for score, sec, it in cands[:limit]:
         c = (it.get("citations") or [{}])[0]
         when = (it.get("data") or {}).get("display", "") if sec["key"] == "schedule" else ""
-        out.append({"kind": "handover", "text": f"[{sec['title']}] {when + ' — ' if when else ''}{it['text']}",
+        # 표시(불확실·개인메모 근거·충돌)를 함께 줘 AI 가 공식 자료의 값을 먼저 쓰게 한다
+        marks = ", ".join(FLAG_LABELS[f] for f in it.get("flags") or [] if f in FLAG_LABELS and f != "missing")
+        out.append({"kind": "handover", "text": f"[{sec['title']}] {when + ' — ' if when else ''}{it['text']}"
+                                                + (f" (표시: {marks})" if marks else ""),
                     "label": f"인수인계서 · {sec['title']}", "score": score, "document_id": c.get("document_id"),
                     "chunk_id": c.get("chunk_id"), "seg": c.get("seg", 0), "rel_path": c.get("rel_path", ""),
                     "doc_kind": "handover"})
@@ -84,27 +106,33 @@ def _citation(ev: dict, statement: str) -> dict:
             "kind": ev["kind"]}
 
 
+def _bare(line: str) -> str:
+    """'[섹션] 문장 (표시: …)' 에서 문장만."""
+    return re.sub(r"\s*\(표시: [^)]*\)$", "", re.sub(r"^\[[^\]]+\]\s*|^\d{1,2}[.)]\s*", "", line))
+
+
 def _extractive(question: str, evidence: list[dict], notice: str = "") -> dict:
     """AI 없이: 질문과 가장 많이 겹치는 근거 문장을 보여 준다."""
     qt = set(tokens(question))
     asked = set(re.findall(r"(\d{1,2})\s*월", question))
     scored = []
     for ev in evidence:
-        for line in ([ev["text"]] if ev["kind"] == "handover" else split_sentences(ev["text"])):
+        for line in ([ev["text"]] if ev["kind"] in ("handover", "interview") else split_sentences(ev["text"])):
             if len(line) < 6 or (" | " in line and ":" not in line):  # 표 머리행은 답이 아니다
                 continue
             s = len(qt & set(tokens(line))) / (len(qt) or 1)
-            if ev["kind"] == "handover":
+            if ev["kind"] in ("handover", "interview"):
                 s += 0.1 + min(ev.get("score", 0), 1.0) * 0.5
+            if "불확실" in line or _UNCERTAIN.search(line):  # 확인된 자료를 먼저
+                s -= 0.3
             if asked and any(re.search(rf"(?<!\d){m}\s*월|(?<![\d.]){m}\.\s?\d{{1,2}}\.", line) for m in asked):
                 s += 0.3
             scored.append((s, line, ev))
     scored.sort(key=lambda x: -x[0])
-    picked, seen = [], set()
+    picked = []
     for s, line, ev in scored:
-        if s <= 0 or line in seen:
+        if s <= 0 or any(similar(_bare(line), _bare(x)) >= 0.8 for x, _ in picked):  # 같은 문장(출처만 다름)은 한 번
             continue
-        seen.add(line)
         picked.append((line, ev))
         if len(picked) >= 4:
             break
@@ -116,54 +144,150 @@ def _extractive(question: str, evidence: list[dict], notice: str = "") -> dict:
     return {"answer": answer, "citations": cites, "mode": "rules", "found": True, "model": "", "notice": notice}
 
 
+def coverage(question: str, texts: list[str]) -> float:
+    """질문의 핵심 낱말(조사·어미·의문사를 뺀 것) 가운데 근거 글에 나오는 비율. 낱말이 없으면 1."""
+    words = []
+    for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", question):
+        w = _PARTICLE_END.sub("", w) if len(w) > 2 else w
+        if w in _QUESTION_WORDS:
+            continue
+        w = _VERB_END.sub("", w)
+        if len(w) >= 2 and w not in _QUESTION_WORDS:
+            words.append(w)
+    if not words:
+        return 1.0
+    joined = re.sub(r"\s+", "", " ".join(texts))
+    return sum(w in joined for w in words) / len(words)
+
+
+def is_local(profile: str | None) -> bool:
+    prof = get_settings().llm.profiles.get(profile or "")
+    return prof is not None and prof.provider == "local"
+
+
+def focus(text: str, question: str, limit: int) -> str:
+    """긴 근거에서 질문과 겹치는 문장을 원래 순서대로 limit 글자 안에서 남긴다(이 PC 모델의 짧은 문맥용)."""
+    if len(text) <= limit:
+        return text
+    parts = split_sentences(text)
+    ranked = sorted(range(len(parts)), key=lambda i: -overlap(question, parts[i]))
+    keep, total = set(), 0
+    for i in ranked:
+        if total + len(parts[i]) > limit and keep:
+            continue
+        keep.add(i)
+        total += len(parts[i]) + 1
+    return "\n".join(parts[i] for i in sorted(keep))[:limit]
+
+
+def _renumber(evidence: list[dict]) -> list[dict]:
+    return [ev | {"eid": f"E{i + 1}"} for i, ev in enumerate(evidence)]
+
+
+def fit_evidence(question: str, evidence: list[dict], max_chars: int, max_count: int) -> list[dict]:
+    """근거를 글자 수·개수 한도 안으로 줄인다. 인수인계서 항목은 근거 몫의 1/3 까지, 원문은 질문과 가까운 문장만."""
+    handover = [ev for ev in evidence if ev["kind"] in ("handover", "interview")]
+    sources = [ev for ev in evidence if ev["kind"] not in ("handover", "interview")]
+    per_source = max(300, min(1100, max_chars // 4))
+    out, total = [], 0
+    for ev in handover:
+        if total + len(ev["text"]) > max_chars // 3 or len(out) >= max(1, max_count // 3):
+            break
+        out.append(ev)
+        total += len(ev["text"])
+    for ev in sources:
+        text = focus(ev["text"], question, per_source)
+        if (total + len(text) > max_chars and len(out) > len(handover) // 2 + 1) or len(out) >= max_count:
+            break
+        out.append(ev | {"text": text})
+        total += len(text)
+    return _renumber(out)
+
+
+def _plain_answers(profile: str | None) -> bool:
+    """작은 모델(draft_format: lines)은 JSON 대신 '답 [E1]' 평문으로 받는다(형식을 자주 깨뜨린다)."""
+    prof = get_settings().llm.profiles.get(profile or "")
+    return prof is not None and prof.draft_format == "lines"
+
+
+def _qa_prompt(question: str, evidence: list[dict], plain: bool = False) -> str:
+    if plain:  # 작은 모델은 근거 머리글(파일·위치)을 답에 베껴 쓰므로 내용만 준다
+        block = "\n".join(f"[{ev['eid']}] {ev['text']}" for ev in evidence)
+    else:
+        block = "\n\n".join(f"[{ev['eid']}] ({_EV_KIND.get(ev['kind']) or KIND_LABELS.get(ev['doc_kind'], '미분류')}) "
+                            f"{ev['label']}\n{ev['text']}" for ev in evidence)
+    tail = ("위 [근거]만으로 두세 문장으로 답하고, 문장마다 [E1] 처럼 근거 번호를 붙이세요." if plain
+            else "위 [근거]만으로, 지정한 JSON 형식 하나로 답하세요.")
+    return f"[질문]\n{question}\n\n[근거]\n{block}\n\n{tail}"
+
+
 def answer(db: Session, project: Project, question: str, profile: str | None = None) -> dict:
     """후임자 질문에 자료를 근거로 답한다. profile: 쓸 LLM(None: 지금 설정, 'none': AI 없이)."""
     h = store.get(db, project.id)
     content, basis = store.published_content(db, h)
     kinds = ensure_kinds(db, project.id)
     hits = search(db, project.id, question, get_embedder(), mode="hybrid", limit=8).hits
-    evidence = _handover_evidence(content, question, 5)
+    # 근거: 인수인계서 항목 · 전임자 질문함에서 답했지만 아직 반영하지 않은 답 · 원문 검색 결과
+    evidence = _handover_evidence(content, question, 5) + evidence_for(db, project.id, question)
     for hit in hits:
         evidence.append({"kind": "source", "text": _mask_sensitive(hit.text[:1100]), "label": f"{hit.filename} · {hit.label}",
                          "document_id": hit.document_id, "chunk_id": hit.chunk_id, "seg": hit.seg_start,
                          "rel_path": hit.rel_path, "doc_kind": kinds.get(hit.document_id, "unknown")})
     for i, ev in enumerate(evidence):
         ev["eid"] = f"E{i + 1}"
-    if not evidence:
-        result = {"answer": NOT_FOUND + " 질문과 관련된 자료가 없습니다.", "citations": [], "mode": "rules", "found": False,
-                  "model": ""}
+    if not evidence or coverage(question, [ev["text"] for ev in evidence]) < MIN_COVERAGE:
+        # 질문의 핵심 낱말이 자료에 거의 없으면 AI 를 부르지 않는다(지어낸 답을 막는다)
+        result = {"answer": NOT_FOUND + " 질문의 핵심 낱말이 자료에 없습니다. 전임자 질문함에 물어보세요.", "citations": [],
+                  "mode": "rules", "found": False, "model": ""}
         return _log(db, project.id, question, result, basis)
 
     profile = llm.active_key() if profile is None else profile
     notice = ""
     if profile != "none":
-        block = "\n\n".join(f"[{ev['eid']}] ({'인수인계서' if ev['kind'] == 'handover' else KIND_LABELS.get(ev['doc_kind'], '미분류')}) "
-                            f"{ev['label']}\n{ev['text']}" for ev in evidence)
-        prompt = (f"[질문]\n{question}\n\n[근거]\n{block}\n\n"
-                  'JSON 형식: {"answer":"…[E1]…","evidence":["E1"],"found":true}')
-        try:
-            res = llm.generate(prompt, system=SYSTEM_QA, schema=QA_SCHEMA, profile=profile, task="질의응답",
-                               project_id=project.id, max_tokens=1500)
+        local = is_local(profile)
+        out_tokens = 600 if local else 1500  # 답은 짧다 — 이 PC 모델은 출력 몫을 줄여 근거를 더 읽는다
+        chars, count = evidence_budget(profile, out_tokens)
+        if local:  # CPU 는 입력을 읽는 데 오래 걸린다 — 질문에 가까운 근거만
+            chars, count = min(chars, QA_LOCAL_CHARS), min(count, 8)
+        sent = fit_evidence(question, evidence, chars, count)
+        plain = _plain_answers(profile)
+        for attempt in range(3):
+            try:
+                res = llm.generate(_qa_prompt(question, sent, plain), system=SYSTEM_QA_PLAIN if plain else SYSTEM_QA,
+                                   schema=None if plain else QA_SCHEMA, profile=profile, task="질의응답",
+                                   project_id=project.id, max_tokens=out_tokens)
+                if plain:
+                    res.data = {"answer": res.text.strip(), "evidence": [], "found": not res.text.strip().startswith(NOT_FOUND[:9])}
+            except llm.LLMUnavailable as e:
+                notice = str(e)
+                break
+            except llm.LLMError as e:
+                if attempt < 2 and "너무 깁니다" in str(e) and len(sent) > 2:  # 이 PC 모델 문맥을 넘으면 근거를 반으로
+                    sent = _renumber(sent[:max(2, len(sent) // 2)])
+                    continue
+                notice = f"AI 호출에 실패해 근거 문장을 보여 드립니다: {e}"
+                break
             if isinstance(res.data, dict) and str(res.data.get("answer", "")).strip():
                 ans = _mask_sensitive(str(res.data["answer"]))
                 ids = [str(e).strip("[] ") for e in res.data.get("evidence") or []] + re.findall(r"\[(E\d+)\]", ans)
-                by_id = {ev["eid"]: ev for ev in evidence}
+                by_id = {ev["eid"]: ev for ev in sent}
                 cited = [by_id[i] for i in dict.fromkeys(ids) if i in by_id]
                 result = {"answer": ans, "found": bool(res.data.get("found", True)), "mode": "llm",
                           "model": f"{res.profile}:{res.model}", "citations": [_citation(ev, ans) for ev in cited],
                           "notice": res.notice, "elapsed_ms": res.elapsed_ms}
+                texts = [ev["text"] for ev in sent]
+                if missing := unsupported_facts(ans, texts) + unsupported_terms(ans, texts):  # 근거에 없는 숫자·날짜·이름
+                    result["unverified"] = list(dict.fromkeys(missing))[:5]
                 return _log(db, project.id, question, result, basis)
             notice = "AI 응답에 답이 없어 근거 문장을 보여 드립니다."
-        except llm.LLMUnavailable as e:
-            notice = str(e)
-        except llm.LLMError as e:
-            notice = f"AI 호출에 실패해 근거 문장을 보여 드립니다: {e}"
+            break
     return _log(db, project.id, question, _extractive(question, evidence, notice), basis)
 
 
 def _log(db: Session, project_id: int, question: str, result: dict, basis: str) -> dict:
     row = QALog(project_id=project_id, question=question[:2000], answer=result["answer"], citations=result["citations"],
-                model=result.get("model", ""), mode=result.get("mode", "rules"), basis=basis)
+                model=result.get("model", ""), mode=result.get("mode", "rules"), basis=basis,
+                unverified=result.get("unverified") or [])
     db.add(row)
     db.commit()
     return result | {"id": row.id, "basis": basis, "question": question, "created_at": row.created_at}
@@ -172,7 +296,8 @@ def _log(db: Session, project_id: int, question: str, result: dict, basis: str) 
 def history(db: Session, project_id: int, limit: int = 30) -> list[dict]:
     rows = db.scalars(select(QALog).where(QALog.project_id == project_id).order_by(QALog.id.desc()).limit(limit)).all()
     return [{"id": r.id, "question": r.question, "answer": r.answer, "citations": r.citations, "mode": r.mode,
-             "model": r.model, "basis": r.basis, "feedback": r.feedback, "created_at": r.created_at} for r in rows]
+             "model": r.model, "basis": r.basis, "feedback": r.feedback, "unverified": r.unverified or [],
+             "found": not r.answer.startswith(NOT_FOUND), "created_at": r.created_at} for r in rows]
 
 
 # ───────────────────────── 업무매뉴얼 ─────────────────────────
@@ -200,6 +325,17 @@ MANUAL_SCHEMA = {
     "required": ["summary", "first_week", "monthly", "faq"],
     "additionalProperties": False,
 }
+# 이 PC 모델용: 달마다 할 일은 규칙(일정 섹션)으로 만들고, AI 는 요약·첫 주·자주 묻는 것만 쓴다(짧은 문맥·느린 생성)
+SYSTEM_MANUAL_LOCAL = """당신은 후임자를 위한 업무매뉴얼을 만드는 보조자입니다.
+[근거]의 인수인계서 항목만 써서 요약, 후임자가 첫 주에 할 일, 자주 묻는 것을 정리합니다(달마다 할 일은 따로 만듭니다).
+[후임자 상황]에 맞게 설명의 깊이를 조절합니다. 항목마다 근거 번호(E1 …)를 넣고, 근거에 없는 내용은 만들지 않습니다."""
+MANUAL_LOCAL_SCHEMA = {
+    "type": "object",
+    "properties": {k: v for k, v in MANUAL_SCHEMA["properties"].items() if k != "monthly"},
+    "required": ["summary", "first_week", "faq"],
+    "additionalProperties": False,
+}
+MANUAL_LOCAL_SECTIONS = ("issues", "overview", "tips", "contacts", "tasks", "directives")  # 이 PC 모델에 먼저 줄 섹션
 LEVELS = {"new": "이 업무를 처음 맡는 신규 직원", "similar": "비슷한 업무 경험이 있는 직원", "expert": "같은 업무를 해 본 경력자"}
 
 
@@ -216,32 +352,49 @@ def manual(db: Session, project: Project, level: str = "new", note: str = "", pr
     if not content or not content.get("sections"):
         raise ValueError("인수인계서 초안을 먼저 만들어 주세요.")
     items = [(sec, it) for sec in content["sections"] for it in sec.get("items", []) if "missing" not in it.get("flags", [])]
+    profile = llm.active_key() if profile is None else profile
+    local = is_local(profile)
+    if local:
+        order = {k: i for i, k in enumerate(MANUAL_LOCAL_SECTIONS)}
+        items = sorted((x for x in items if x[0]["key"] in order), key=lambda x: order[x[0]["key"]])
     evidence = [{"eid": f"E{i + 1}", "sec": sec, "item": it, "text": f"[{sec['title']}] "
                  f"{((it.get('data') or {}).get('display', '') + ' — ') if sec['key'] == 'schedule' and (it.get('data') or {}).get('display') else ''}"
                  f"{it['text']}"} for i, (sec, it) in enumerate(items[:120])]
+    max_tokens = 1500 if local else 4000
+    if local:  # 문맥에 들어가는 만큼만(앞 섹션부터)
+        chars, kept, total = evidence_budget(profile, max_tokens)[0], [], 0
+        for e in evidence:
+            if kept and total + len(e["text"]) > chars:
+                break
+            kept.append(e)
+            total += len(e["text"])
+        evidence = kept
     by_id = {e["eid"]: e for e in evidence}
     who = LEVELS.get(level, LEVELS["new"]) + (f" · {note.strip()[:300]}" if note.strip() else "")
-    profile = llm.active_key() if profile is None else profile
     notice = ""
     if profile != "none":
         prompt = (f"[업무]\n{(h.info or {}).get('task') or project.name}\n\n[후임자 상황]\n{who}\n\n[근거: 인수인계서 항목]\n"
                   + "\n".join(f"[{e['eid']}] {e['text']}" for e in evidence))
         try:
-            res = llm.generate(prompt, system=SYSTEM_MANUAL, schema=MANUAL_SCHEMA, profile=profile, task="업무매뉴얼",
-                               project_id=project.id, max_tokens=4000)
+            res = llm.generate(prompt, system=SYSTEM_MANUAL_LOCAL if local else SYSTEM_MANUAL,
+                               schema=MANUAL_LOCAL_SCHEMA if local else MANUAL_SCHEMA, profile=profile, task="업무매뉴얼",
+                               project_id=project.id, max_tokens=max_tokens)
             d = res.data if isinstance(res.data, dict) else {}
 
             def refs(ids):
                 return [_ref(by_id[i]["item"]) | {"eid": i, "text": by_id[i]["text"]} for i in ids or [] if i in by_id]
 
             if d.get("first_week") or d.get("monthly"):
-                return {"mode": "llm", "model": f"{res.profile}:{res.model}", "basis": basis, "level": level, "who": who,
-                        "summary": d.get("summary", ""),
-                        "first_week": [{"text": s.get("text", ""), "refs": refs(s.get("evidence"))} for s in d.get("first_week", [])],
-                        "monthly": [{"month": m.get("month"), "tasks": [{"text": t.get("text", ""), "refs": refs(t.get("evidence"))}
-                                                                         for t in m.get("tasks", [])]}
-                                    for m in sorted(d.get("monthly", []), key=lambda x: x.get("month") or 13)],
-                        "faq": [{"q": f.get("q", ""), "a": f.get("a", ""), "refs": refs(f.get("evidence"))} for f in d.get("faq", [])]}
+                out = {"mode": "llm", "model": f"{res.profile}:{res.model}", "basis": basis, "level": level, "who": who,
+                       "summary": d.get("summary", ""),
+                       "first_week": [{"text": s.get("text", ""), "refs": refs(s.get("evidence"))} for s in d.get("first_week", [])],
+                       "monthly": [{"month": m.get("month"), "tasks": [{"text": t.get("text", ""), "refs": refs(t.get("evidence"))}
+                                                                        for t in m.get("tasks", [])]}
+                                   for m in sorted(d.get("monthly") or [], key=lambda x: x.get("month") or 13)],
+                       "faq": [{"q": f.get("q", ""), "a": f.get("a", ""), "refs": refs(f.get("evidence"))} for f in d.get("faq", [])]}
+                if local:  # 달마다 할 일은 일정 섹션 그대로(규칙)
+                    out["monthly"] = _rules_manual(content, basis, level, who, "")["monthly"]
+                return out
             notice = "AI 응답이 비어 인수인계서 항목으로 만들었습니다."
         except llm.LLMUnavailable as e:
             notice = str(e)

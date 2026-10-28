@@ -47,11 +47,42 @@ class _FakeTok:
         return " ".join(map(str, ids))
 
 
+class _FakeValue:
+    def __init__(self, arr):
+        self.arr = arr
+
+    def numpy(self):
+        return self.arr
+
+
+class _FakeIO:
+    def __init__(self):
+        self.feeds, self.outputs = {}, []
+
+    def bind_cpu_input(self, name, val):
+        self.feeds[name] = val
+
+    def bind_ortvalue_input(self, name, val):
+        self.feeds[name] = val.numpy()
+
+    def bind_output(self, name, device):
+        pass
+
+    def get_outputs(self):
+        return self.outputs
+
+
 class _FakeSession:
     """KV 캐시 길이와 attention_mask 를 확인하며 정해 둔 토큰(3, 4, 4, 끝)을 낸다."""
 
     def __init__(self, script):
         self.script, self.calls = list(script), []
+
+    def io_binding(self):
+        return _FakeIO()
+
+    def run_with_iobinding(self, io):
+        io.outputs = [_FakeValue(a) for a in self.run(None, io.feeds)]
 
     def run(self, _names, feeds):
         import numpy as np
@@ -71,18 +102,31 @@ def _fake_local(script, chunk_vocab=6):
     m = LocalLLM("fake", get_settings().llm.profiles["gemma3-1b"])
     m._session, m._tokenizer = _FakeSession(script), _FakeTok()
     m._kv = {"past_key_values.0.key": ([1, 1, 0, 2], np.float32)}
+    m._seq_axis = {"past_key_values.0.key": 2}
     m._outputs, m._extra_inputs, m._stop_ids, m._vocab = ["logits", "present.0.key"], {"attention_mask"}, {0}, chunk_vocab
     return m
 
 
 def test_local_decode_loop_kv_cache_and_stop():
     m = _fake_local([3, 4, 4, 0])
-    out, _prefill_s, finished = m._decode([1, 2, 2, 5], max_new=10)
+    out, _prefill_s, finished, _ = m._decode([1, 2, 2, 5], max_new=10)
     assert out == [3, 4, 4] and finished
     assert m._session.calls[0] == 4 and m._session.calls[1:] == [1, 1, 1]  # 입력을 한 번에 읽고 한 토큰씩
     m = _fake_local([3, 3, 3, 3])
-    out, _, finished = m._decode([1], max_new=2)
+    out, _, finished, _ = m._decode([1], max_new=2)
     assert out == [3, 3] and not finished  # 출력 한도
+
+
+def test_local_prefix_kv_reuse():
+    """직전 입력과 앞부분(32토큰 이상)이 같으면 그만큼 KV 캐시를 다시 쓰고 나머지만 읽는다."""
+    m = _fake_local([3, 0, 4, 0, 5, 0])
+    ids = list(range(1, 41))
+    out, _, _, reused = m._decode(ids, max_new=5)
+    assert out == [3] and reused == 0 and m._session.calls == [40, 1]
+    out, _, _, reused = m._decode(ids[:36] + [70, 80], max_new=5)
+    assert out == [4] and reused == 36 and m._session.calls[2:] == [2, 1]  # 새 두 토큰만 읽음
+    out, _, _, reused = m._decode(ids[:10] + [90] * 30, max_new=5)
+    assert out == [5] and reused == 0  # 같은 앞부분이 짧으면 처음부터
 
 
 def test_local_long_input_is_reported_not_truncated(monkeypatch):
@@ -211,3 +255,12 @@ def test_real_local_model():
     js = llm.generate("'디지털역량팀은 11월 30일까지 대관을 마친다'에서 담당 부서는?", schema=SCHEMA, profile="gemma3-1b",
                       max_tokens=60, fallback=False)
     assert isinstance(js.data, dict) and "answer" in js.data
+    # 같은 지시문으로 이어 물으면 앞부분 KV 캐시를 다시 쓴다 — 캐시 없이 처음부터 읽은 결과와 같아야 한다
+    system = "당신은 공공기관 업무를 돕는 보조자입니다. 질문에 짧게 답하고, 모르면 모른다고 답합니다. " * 3
+    llm.generate("가온시 대강당 대관은 어느 부서 소관인가요? 시설관리과입니다. 맞나요?", system=system, profile="gemma3-1b",
+                 max_tokens=24, fallback=False)
+    cached = llm.generate("인수인계서는 누가 승인하나요?", system=system, profile="gemma3-1b", max_tokens=24, fallback=False)
+    assert cached.extra["reused_tokens"] >= 32
+    m._prefix = None
+    fresh = llm.generate("인수인계서는 누가 승인하나요?", system=system, profile="gemma3-1b", max_tokens=24, fallback=False)
+    assert fresh.extra["reused_tokens"] == 0 and fresh.text == cached.text

@@ -6,7 +6,7 @@
 #  기능을 끝내면 status·done 날짜를 고치고, 점검을 만들 수 있으면 check 를 붙입니다.
 #  참고 사례에서 가져온 기능이면 app/catalog.py 의 기능 상태도 함께 고칩니다.
 # ─────────────────────────────────────────────────────────────
-updated: 2026-10-25
+updated: 2026-10-27
 
 stages:
   - id: S0
@@ -54,6 +54,10 @@ stages:
         status: done
         done: 2026-10-23
         refs: [ref.kordoc, ref.docufinder]
+      - id: S0-10
+        title: 관리자 개발 관리 탭 숨김(SHOW_DEV_ADMIN) — 제출본·웹 체험판은 시스템·자가 점검·모델만
+        status: done
+        done: 2026-10-27
 
   - id: S1
     title: 자료 투입·추출·벡터화
@@ -120,8 +124,9 @@ stages:
         status: ready
         refs: [ref.kordoc, ref.docufinder]
       - id: S1-13
-        title: 공문서 항목 기호(□ ○ - 1. 가.)로 제목 계층 인식 → 청크 '제목 경로'
-        status: ready
+        title: 공문서 항목 기호(Ⅰ. □ 1. 가.)로 제목 계층 인식 → 청크 '제목 경로'(□ 에서 청크를 나눔, 출처 창에 표시)
+        status: done
+        done: 2026-10-27
         refs: [ref.sdhg, ref.kordoc, ref.gov-doc-rule]
 
   - id: S2
@@ -169,8 +174,8 @@ stages:
         refs: [ref.docufinder]
       - id: S2-9
         title: 재순위(한국어 리랭커)로 상위 결과 다시 정렬
-        status: ready
-        note: 사례에 없는 개선 후보(KURE-Reranker 등). CPU 속도와 이득을 재 보고 결정
+        status: todo
+        note: 제출 범위 밖 — CPU 에서 질의마다 수 초가 들어 '외부 서버·GPU 없이 빠르게' 원칙에 맞지 않음(2026-10-27)
 
   - id: S3
     title: 개인정보 탐지·비식별화
@@ -240,6 +245,21 @@ stages:
         title: 민감정보(주민번호·계좌·카드 등)는 초안·답·AI 입력에 남기지 않음
         status: done
         done: 2026-10-25
+      - id: S4-6
+        title: 출처 무결성 — 출처마다 원문 SHA, 원문이 바뀌거나 지워지면 '원문 바뀜' 표시
+        status: done
+        done: 2026-10-27
+      - id: S4-7
+        title: 품질·속도 측정 — 정답셋(초안 51 · 질의 18) 재현율 · 출처 일치 · 검증 필요 · 시간(scripts/bench_handover.py)
+        status: done
+        done: 2026-10-27
+        check: quality
+        note: 'CPU 실측(10/27) — 규칙 재현율 86→98%, EXAONE 초안 544→226초·재현율 94→98%, 질의응답 45→23초(정답 72%). 결과는 data/bench'
+
+      - id: S4-8
+        title: '이 PC 모델 출력 줄이기 — 섹션별 응답 형식(시기 칸은 일정만) · 줄 형식 실험 · CPU 에서 AI 쓸 섹션 고르기(cpu: rules)'
+        status: done
+        done: 2026-10-27
 
   - id: S5
     title: 검토·수정·승인
@@ -260,7 +280,8 @@ stages:
         done: 2026-10-25
       - id: S5-4
         title: 표기법 · 공공언어 검사 (초안 검토 보조)
-        status: ready
+        status: todo
+        note: 제출 범위 밖(2026-10-27)
         refs: [ref.kordoc, ref.gov-doc-rule]
       - id: S5-5
         title: 인수인계서 HWPX · 마크다운 내보내기 (표준 서식 순서, 연락망·일정은 표, 항목마다 출처)
@@ -272,6 +293,18 @@ stages:
         title: 미리 만든 AI 초안을 데모에 포함(v1 규칙 · v2 EXAONE GPU) — 키 없이 AI 결과·판 비교 확인
         status: done
         done: 2026-10-25
+      - id: S5-7
+        title: 승인 전 점검 — 확인하지 않은 검증 필요·충돌·누락은 사유를 남겨야 승인(판 기록·한글 문서에 '확인이 끝나지 않은 사항')
+        status: done
+        done: 2026-10-27
+      - id: S5-8
+        title: 다시 만들어도 사람이 고치거나 확인한 항목 유지 · AI 를 고르면 규칙 초안을 먼저 저장(AI 는 뒤에서 합침)
+        status: done
+        done: 2026-10-27
+      - id: S5-9
+        title: 동시 편집 보호 — 판 번호 확인(409), 그사이 AI 초안만 생겼으면 고친 항목을 합쳐 저장
+        status: done
+        done: 2026-10-27
 
   - id: S6
     title: LLM 연결 계층 (모델 교체)
@@ -311,6 +344,14 @@ stages:
         title: 화면 [AI 설정] — 규칙 · 이 PC 모델 · 상용 API 고르기, API 키 입력(.env 저장, 끝 4자리만 표시), 화면마다 AI 고르기
         status: done
         done: 2026-10-25
+      - id: S6-8
+        title: 이 PC 모델 CPU 가속 — 앞부분 KV 캐시 다시 쓰기(같은 지시문을 다시 읽지 않음) · CPU 도 IOBinding
+        status: done
+        done: 2026-10-27
+      - id: S6-9
+        title: 질의응답 · 업무매뉴얼을 이 PC 모델 문맥에 맞춤(근거 줄이기 · 너무 길면 반으로 다시) — CPU 에서도 AI 답
+        status: done
+        done: 2026-10-27
 
   - id: S7
     title: 선택 기능
@@ -345,12 +386,35 @@ stages:
         note: app/connectors.py · config.yaml connectors · 자료 투입 [문서시스템에서 가져오기]
       - id: S7-7
         title: MCP 서버 (외부 AI 도구에서 인수인계 자료를 출처와 함께 검색)
-        status: ready
+        status: todo
+        note: 제출 범위 밖(2026-10-27)
         refs: [ref.kordoc]
       - id: S7-8
         title: 인수인계 완료 보고(기안문) 초안
-        status: ready
+        status: done
+        done: 2026-10-27
         refs: [ref.gongmun, ref.gov-doc-rule]
+      - id: S7-9
+        title: 전임자 질문함 — 초안의 빈 곳(누락·충돌·불확실·연락처)과 후임자가 못 찾은 질문을 전임자에게, 답은 인수인계서·질의응답 근거로
+        status: done
+        done: 2026-10-27
+        check: questions
+      - id: S7-10
+        title: 후임자 인수 확인(섹션마다) · 입회자 · 인계자·인수자·입회자 서명란
+        status: done
+        done: 2026-10-27
+      - id: S7-11
+        title: 후임자 홈 — 인계일부터 30일 안 마감(D-day) · 이번 달·다음 달 할 일 · 현안 · 관계자 · 질문함 · 인수 확인
+        status: done
+        done: 2026-10-27
+      - id: S7-12
+        title: 후임자용 내려받기 — 업무 달력(ICS) · 연락망(엑셀) · 이관 꾸러미(ZIP)
+        status: done
+        done: 2026-10-27
+      - id: S7-13
+        title: 후임자 화면의 게시 전 미리보기 표시
+        status: done
+        done: 2026-10-27
 
   - id: S8
     title: 배포·제출
@@ -368,6 +432,10 @@ stages:
         title: 공개 서버 보호 — 관리자 코드(설정 변경), 데모 삭제 막기, 처리 한도(파일 수·용량·프로젝트 수) 화면 표시
         status: done
         done: 2026-10-25
+      - id: S8-8
+        title: 웹 체험판 브라우저별 작업공간(다른 접속자의 자료가 보이지 않게) · 데모 사본 · 보관 기간
+        status: done
+        done: 2026-10-27
       - id: S8-2
         title: GPU 없는 깨끗한 PC 에서 구동안내서대로 재현 시험
         status: todo

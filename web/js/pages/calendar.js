@@ -1,6 +1,6 @@
 // ⑤ 업무 달력: 인수인계서 '시기별 할 일'을 달별로(후임자에게 게시한 판이 있으면 그 판) — 이번 달을 먼저 보여 준다
 import { api } from "../api.js";
-import { showSource, sourceChips } from "../ai.js";
+import { previewNotice, showSource, sourceChips } from "../ai.js";
 import { $, $$, html, mount } from "../ui.js";
 
 const REC = { yearly: "매년", monthly: "매월", quarterly: "분기", half: "반기", weekly: "매주" };
@@ -34,8 +34,10 @@ export async function render(main, { project }) {
         <p class="sub">인수인계서의 '시기별 할 일'을 달별로 보여 줍니다. 기준: ${cal.basis || "인수인계서 없음"} · 항목을 누르면 출처가 보입니다.</p></div>
       <div class="actions">
         <a class="btn" href="#/p/${pid}/handover">인수인계서에서 고치기</a>
+        <a class="btn" href="/api/projects/${pid}/calendar.ics" title="Outlook·구글·네이버 달력으로 가져오기">달력 파일(ICS)</a>
         <button class="btn" id="cal-print">인쇄</button></div>
     </div>
+    ${previewNotice(project)}
     ${!total ? html`<div class="card empty">달력에 넣을 일정이 없습니다. <a href="#/p/${pid}/handover">인수인계서 초안</a>을 먼저 만드세요.</div>` : html`
       ${cal.recurring.length ? html`<div class="card" style="margin-bottom:14px"><div class="card-head"><h2>늘 하는 일(매월·분기 등)</h2></div>
         <ul class="cal-list">${cal.recurring.map(entry)}</ul></div>` : ""}

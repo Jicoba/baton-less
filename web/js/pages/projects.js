@@ -4,6 +4,7 @@ import { $, fmtDate, fmtNum, html, modal, mount, toast } from "../ui.js";
 
 export async function render(main) {
   const projects = await api.get("/projects");
+  const demo = projects.find((p) => p.is_demo && p.handover);
   mount(main, html`
     <div class="page-head">
       <div>
@@ -14,16 +15,34 @@ export async function render(main) {
     </div>
     <div class="notice" style="margin-bottom:16px">
       <b>진행 순서</b> — ① 자료 투입: 업무 폴더를 통째로 올리기 → ② 검색 → ③ 개인정보 검토 → ④ 인수인계서 초안(출처 연결)을 전임자가 검토·승인·게시
-      → 후임자는 ⑤ 업무 달력 · ⑥ 질의응답 · ⑦ 업무매뉴얼로 이어받기. AI 는 [AI 설정]에서 고릅니다(없어도 규칙으로 동작).
+      · ⑤ 전임자 질문함(자료에 없는 것은 전임자에게) → 후임자는 ⑥ 업무 달력 · ⑦ 질의응답 · ⑧ 업무매뉴얼로 이어받기. AI 는 [AI 설정]에서 고릅니다(없어도 규칙으로 동작).
     </div>
+    ${demo ? tour(demo) : ""}
     ${projects.length ? html`<div class="grid-3">${projects.map(card)}</div>`
       : html`<div class="card empty">아직 프로젝트가 없습니다. [새 프로젝트]를 눌러 시작하세요.</div>`}
   `);
   main.querySelectorAll("[data-pid]").forEach((el) => {
-    el.onclick = () => (location.hash = `#/p/${el.dataset.pid}`);
+    const p = projects.find((x) => String(x.id) === el.dataset.pid);
+    el.onclick = () => (location.hash = p?.handover ? `#/p/${p.id}/handover` : `#/p/${el.dataset.pid}`);  // 초안이 있으면 인수인계서부터
     el.onkeydown = (e) => { if (e.key === "Enter") el.click(); };
   });
   $("#new-project").onclick = () => createDialog();
+}
+
+// 데모를 처음 보는 사람을 위한 순서(눌러서 바로 그 화면으로)
+function tour(p) {
+  const steps = [
+    [`/p/${p.id}/handover`, "인수인계서 초안", "섹션마다 항목과 출처 칩 — 칩을 누르면 원문 위치"],
+    [`/p/${p.id}/handover`, "확인할 곳", "검증 필요·충돌·불확실·누락 표시를 모아 보기"],
+    [`/p/${p.id}/handover`, "판 기록", "규칙 초안 v1 ↔ 이 PC 모델(AI) 초안 v2 비교"],
+    [`/p/${p.id}/questions`, "전임자 질문함", "자료에 없는 것을 전임자에게 묻고 반영"],
+    [`/p/${p.id}/home`, "후임자 홈", "30일 안 마감·현안·관계자 → 인수 확인"],
+    [`/p/${p.id}/qa`, "질의응답", "답의 [E1] → 근거, 자료에 없으면 '없음'"],
+  ];
+  return html`<div class="card" style="margin-bottom:16px">
+    <div class="card-head"><h2>데모 3분 둘러보기</h2><span class="tiny muted">합성 모의데이터 · 모델·키·GPU 없이</span></div>
+    <div class="tour">${steps.map(([href, label, desc], i) => html`<a class="hit-pick" href="#${href}"><div class="small"><b>${i + 1}. ${label}</b></div>
+      <div class="tiny muted">${desc}</div></a>`)}</div></div>`;
 }
 
 function card(p) {

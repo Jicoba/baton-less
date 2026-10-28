@@ -9,6 +9,7 @@ import fnmatch
 import hashlib
 import io
 import logging
+import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -132,29 +133,61 @@ def _label_range(first: str, last: str) -> str:
     return f"{first} ~ {last}"
 
 
-def make_chunks(segments: list[Segment], chunk_chars: int) -> list[tuple[list[Segment], str]]:
-    """연속된 Segment 를 chunk_chars 이내로 묶는다. 쪽·시트·표가 바뀌거나 제목이 나오면 새 청크를 시작한다.
+# 공문서 개조식 소제목(짧은 줄만 — 긴 문장·'관련: …' 처럼 내용이 붙은 줄은 본문): 단계가 낮을수록 큰 제목
+_OUTLINE = [
+    (1, re.compile(r"^\s*(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+|[IVX]{1,4})\.\s*(\S.*)$")),  # Ⅰ. 추진 배경
+    (2, re.compile(r"^\s*[□■]\s*(\S.*)$")),                             # □ 추진 목적
+    (3, re.compile(r"^\s*\d{1,2}\.\s+(\S.*)$")),                         # 1. 추진 개요
+    (4, re.compile(r"^\s*[가-하]\.\s+(\S.*)$")),                          # 가. 교육 대상
+]
+OUTLINE_MAX = 40  # 이보다 긴 줄은 소제목이 아니라 본문
 
-    돌려주는 값: [(묶인 Segment 들, 가장 가까운 제목)]
+
+def outline_level(seg: Segment) -> tuple[int, str] | None:
+    """Segment 가 제목이면 (단계, 제목 글). 문서 제목(heading)은 0단계. 표 행·긴 문장은 None."""
+    if seg.kind == "heading":
+        return 0, seg.text.strip()[:120]
+    text = seg.text.strip()
+    if seg.kind != "paragraph" or len(text) > OUTLINE_MAX or text.endswith((".", "다", "함", "음")) or ":" in text:
+        return None
+    for level, pattern in _OUTLINE:
+        if m := pattern.match(text):
+            return level, m.group(1).strip()
+    return None
+
+
+def make_chunks(segments: list[Segment], chunk_chars: int) -> list[tuple[list[Segment], str]]:
+    """연속된 Segment 를 chunk_chars 이내로 묶는다. 쪽·시트·표가 바뀌거나 큰 제목(문서 제목·Ⅰ.·□)이 나오면 새 청크를 시작한다.
+
+    돌려주는 값: [(묶인 Segment 들, 제목 경로)] — 제목 경로는 공문서 항목 기호(Ⅰ. □ 1. 가.)로 쌓은
+    '추진계획 > 추진 일정' 같은 글(청크 첫 Segment 기준). 검색 색인과 출처 표시에 쓴다.
     """
     chunks: list[tuple[list[Segment], str]] = []
     buf: list[Segment] = []
-    heading = ""
+    stack: list[tuple[int, str]] = []
+    path = ""
+    buf_path = ""
     size = 0
     for seg in segments:
-        if seg.kind == "heading" or (buf and _page_key(buf[-1]) != _page_key(seg)) or (buf and size + len(seg.text) > chunk_chars):
+        head = outline_level(seg)
+        if head is not None:
+            level, title = head
+            stack = [h for h in stack if h[0] < level] + [(level, title)]
+            path = " > ".join(t for _, t in stack)[:300]
+        major = head is not None and head[0] <= 2
+        if major or (buf and _page_key(buf[-1]) != _page_key(seg)) or (buf and size + len(seg.text) > chunk_chars):
             # 표 바로 앞의 짧은 소제목(예: '□ 추진 일정')은 혼자 두지 않고 뒤따르는 표와 묶는다(같은 쪽·시트일 때만).
-            caption = (len(buf) == 1 and len(buf[0].text) <= 40 and seg.kind != "heading"
+            caption = (len(buf) == 1 and len(buf[0].text) <= 40 and not major
                        and _page_key(buf[0])[:3] == _page_key(seg)[:3])
             if buf and not caption:
-                chunks.append((buf, heading))
+                chunks.append((buf, buf_path))
                 buf, size = [], 0
-        if seg.kind == "heading":
-            heading = seg.text[:200]
+        if not buf:
+            buf_path = path
         buf.append(seg)
         size += len(seg.text) + 1
     if buf:
-        chunks.append((buf, heading))
+        chunks.append((buf, buf_path))
     return chunks
 
 

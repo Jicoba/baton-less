@@ -213,3 +213,17 @@ def display_of(month: int | None, day: int | None, recurrence: str = "once", par
     if day:
         return f"{s} {day}일"
     return f"{s} {part}".strip()
+
+
+def next_occurrence(month: int, day: int | None, start: dt.date, year: int | None = None) -> dt.date | None:
+    """시기별 할 일의 (월, 일)을 start(인계일) 뒤 처음 오는 날짜로. 일이 없으면 그달 1일.
+    연도가 적힌 한 번뿐인 일이 이미 지났으면 None(해마다 하는 일은 다음 해로 넘긴다)."""
+    try:
+        when = dt.date(year or start.year, month, day or 1)
+    except ValueError:
+        return None
+    if when < start:
+        if year:
+            return None
+        when = when.replace(year=when.year + 1)
+    return when

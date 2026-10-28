@@ -27,6 +27,7 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     pii_policy: Mapped[dict] = mapped_column(JSONB, default=dict)  # 유형별 비식별 방식(비어 있으면 config 기본값)
+    owner: Mapped[str] = mapped_column(String(64), default="", index=True)  # 웹 체험판 작업공간(app/workspace.py), 비면 공용
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -128,7 +129,7 @@ class Handover(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), unique=True)
     title: Mapped[str] = mapped_column(String(300), default="")
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | in_review | approved | published
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | in_review | approved | published | acknowledged
     version_no: Mapped[int] = mapped_column(Integer, default=0)
     published_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     info: Mapped[dict] = mapped_column(JSONB, default=dict)      # 기관·부서·담당 업무·전임자·후임자·인계일
@@ -156,6 +157,18 @@ class HandoverRevision(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class HandoverAck(Base):
+    """후임자의 인수 확인(게시판의 섹션마다). 다시 게시하면 새 판 기준으로 처음부터 확인한다."""
+    __tablename__ = "handover_acks"
+    __table_args__ = (UniqueConstraint("handover_id", "version_no", "section_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    handover_id: Mapped[int] = mapped_column(ForeignKey("handovers.id", ondelete="CASCADE"), index=True)
+    version_no: Mapped[int] = mapped_column(Integer)
+    section_key: Mapped[str] = mapped_column(String(40))
+    by: Mapped[str] = mapped_column(String(100), default="")
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class QALog(Base):
     """후임자 질의응답 기록(질문·답·근거). 답이 도움이 되었는지 표시(feedback)를 받는다."""
     __tablename__ = "qa_logs"
@@ -168,7 +181,29 @@ class QALog(Base):
     model: Mapped[str] = mapped_column(String(200), default="")
     basis: Mapped[str] = mapped_column(String(100), default="")     # 근거로 쓴 인수인계서 판
     feedback: Mapped[str] = mapped_column(String(10), default="")   # up | down
+    unverified: Mapped[list] = mapped_column(JSONB, default=list)   # AI 답에 있으나 근거에서 확인되지 않는 값
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class HandoverQuestion(Base):
+    """전임자 질문함: 초안의 빈 곳(누락·충돌·불확실 등)이나 후임자가 자료로 답을 얻지 못한 질문을 전임자에게 묻고,
+    답을 인수인계서에 반영한다(app/handover/questions.py)."""
+    __tablename__ = "handover_questions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(200), default="")         # 같은 빈 곳이면 다시 만들지 않는 열쇠(예: conflict:schedule:…)
+    source: Mapped[str] = mapped_column(String(20), default="auto")   # auto(초안의 빈 곳) | successor(후임자)
+    section_key: Mapped[str] = mapped_column(String(40), default="")
+    item_id: Mapped[str] = mapped_column(String(20), default="")      # 관련 항목(있으면 답을 그 항목에 반영)
+    question: Mapped[str] = mapped_column(Text)
+    context: Mapped[str] = mapped_column(Text, default="")            # 관련 문장(항목 글·충돌 내용)
+    answer: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="open")   # open | answered | applied | dismissed
+    asked_by: Mapped[str] = mapped_column(String(100), default="")
+    answered_by: Mapped[str] = mapped_column(String(100), default="")
+    qa_log_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    answered_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class CatalogItem(Base):

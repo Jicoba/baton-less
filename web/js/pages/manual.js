@@ -1,6 +1,6 @@
 // ⑦ 후임자 업무매뉴얼: 후임자 상황(처음 맡음 · 비슷한 경력 · 같은 업무 경력)에 맞춰 첫 주 할 일 · 달마다 할 일 · 꼭 챙길 점을 만든다
 import { api, waitJob } from "../api.js";
-import { aiOptions, aiSelect, showSource } from "../ai.js";
+import { aiOptions, aiSelect, previewNotice, showSource } from "../ai.js";
 import { $, $$, html, mount, progressBar, toast } from "../ui.js";
 
 const LEVELS = [["new", "이 업무를 처음 맡음(신규)"], ["similar", "비슷한 업무 경험 있음"], ["expert", "같은 업무를 해 봄(경력자)"]];
@@ -20,6 +20,7 @@ export async function render(main, { project }) {
         <p class="sub">인수인계서(게시판이 있으면 게시판)로 후임자 상황에 맞춘 첫 주 할 일 · 달마다 할 일 · 꼭 챙길 점을 만듭니다. 항목마다 근거가 붙습니다.</p></div>
       <div class="actions"><button class="btn" id="m-print">인쇄</button></div>
     </div>
+    ${previewNotice(project)}
     <div class="card" style="margin-bottom:16px">
       <form id="m-form" class="grid-3" style="align-items:end">
         <div class="field"><label for="m-level">후임자 상황</label>
