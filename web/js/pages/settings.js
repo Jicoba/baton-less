@@ -1,109 +1,234 @@
-// AI 설정: 인수인계서 초안 · 질의응답 · 업무매뉴얼에 쓸 AI 를 고른다(규칙만 · 이 PC 공통기반 모델 · 상용 API) + API 키 넣기
+// AI 설정: 쓸 AI 를 고른다 — AI 없이(규칙) · 외부 LLM API(Claude · ChatGPT · Gemini) · LLM 서버.
+//   LLM 서버는 모델이 도는 곳으로 다시 나눈다: 이 PC 바로 실행(설치 없이 ONNX, provider local) · 이 PC 에서 켠 LLM 서버 · 다른 PC 의 LLM 서버.
+//   맨 위에 AI 기능별로 지금 쓸 수 있는지(못 쓰면 이유)를 보여 주고, 키·서버 주소·모델을 넣으면 바로 다시 판정한다.
+//   LLM 서버가 다른 PC 면(주소가 127.0.0.1 이 아니면) 외부 API 처럼 개인정보를 가명처리해 보낸다(config.yaml mypc.external: auto).
 import { api, waitJob } from "../api.js";
-import { aiOptions } from "../ai.js";
-import { $, $$, fmtNum, html, mount, progressBar, toast } from "../ui.js";
+import { aiOptions, capabilities } from "../ai.js";
+import { $, $$, fmtNum, html, icon, mount, progressBar, toast } from "../ui.js";
 
 const MODES = [
-  ["none", "AI 없이(규칙 기반)", "모델·API 키·인터넷 없이 동작합니다. 자료에서 찾은 문장·표·일정·연락처를 그대로 정리하고, 질문에는 근거 문장을 보여 줍니다."],
-  ["local", "이 PC 의 공통기반 모델", "Gemma·EXAONE(행정안전부 AI 공통기반 지원 모델)을 이 PC 에서 직접 실행합니다. 자료가 밖으로 나가지 않습니다. 처음에 모델 파일을 내려받습니다."],
-  ["api", "상용 AI API", "Claude·ChatGPT 로 가장 좋은 품질을 냅니다. API 키·인터넷·사용료가 필요하고, 개인정보는 [인물1] 같은 가명으로 바꿔 보낸 뒤 답에서 되돌립니다."],
+  ["none", "off", "AI 없이", "규칙 기능만 씁니다. 모델·키·인터넷이 없어도 규칙 초안·검색·달력·개인정보는 그대로 동작하고, AI 기능은 '제한'으로 막습니다."],
+  ["api", "cloud", "외부 LLM API", "Claude · ChatGPT · Gemini 같은 AI 회사의 API 에 연결합니다. API 키와 인터넷이 필요하고, 보내는 글의 개인정보는 가명으로 바꿉니다."],
+  ["server", "server", "LLM 서버", "공통기반 오픈모델(EXAONE · Gemma · Qwen …)을 직접 돌려 씁니다. 이 PC 에서 돌리거나 다른 PC 의 LLM 서버에 연결합니다. 사용료가 없습니다."],
 ];
+// LLM 서버 — 모델이 도는 곳
+const WHERE = [
+  ["builtin", "이 PC · 바로 실행", "설치 없이 앱이 작은 모델(Gemma 3 1B · EXAONE 3.5 2.4B)을 직접 돌립니다. GPU 가 없어도 됩니다."],
+  ["here", "이 PC · LLM 서버", "llm-server/run.bat 을 켜 두면 Ollama 로 더 큰 모델(7B 이상)을 돌립니다. GPU 권장."],
+  ["remote", "다른 PC · LLM 서버", "GPU 가 있는 다른 PC·기관 서버의 주소와 키를 넣습니다. 개인정보는 가명으로 바꿔 보냅니다."],
+];
+const MARK = { claude: "C", openai: "G", gemini: "◆" };
+const FIT = { gpu: ["ok", "GPU 전부"], partial: ["warn", "일부 CPU"], no: ["fail", "메모리 부족"], unknown: ["muted", "알 수 없음"] };
 const mb = (n) => (n >= 1000 ? `${(n / 1024).toFixed(1)}GB` : `${fmtNum(n)}MB`);
+const SAME_PC_URL = "http://127.0.0.1:8100/v1";
 
 export async function render(main) {
   let st = await api.get("/settings/ai");
   let mode = kindOf(st.active);
   let stopped = false;
   let test = null;
+  let remote = null;   // LLM 서버가 알려 준 모델 목록 { models, error }
+  let sub = whereOf(st.active) || (st.profiles.find((x) => x.key === st.server_profile)?.same_pc === false ? "remote" : "here");
 
+  // 연결 방식(none · api · server). 이 PC 바로 실행(kind local)도 이 PC 에서 도는 LLM 서버로 묶는다
   function kindOf(key) {
     const p = st.profiles.find((x) => x.key === key);
-    return !p || p.kind === "none" ? "none" : p.kind === "server" ? "local" : p.kind;
+    return !p || p.kind === "none" ? "none" : p.kind === "local" ? "server" : p.kind;
+  }
+
+  // LLM 서버 안에서 모델이 도는 곳(builtin · here · remote). LLM 서버가 아니면 null
+  function whereOf(key) {
+    const p = st.profiles.find((x) => x.key === key);
+    return p?.kind === "local" ? "builtin" : p?.kind === "server" ? (p.same_pc ? "here" : "remote") : null;
   }
 
   async function reload() {
     st = await api.get("/settings/ai");
-    await aiOptions(true);
+    await Promise.all([aiOptions(true), capabilities(true)]);
+    window.dispatchEvent(new CustomEvent("baton:status"));
     if (!stopped) draw();
   }
 
   function draw() {
     const cur = st.profiles.find((p) => p.active);
+    const caps = st.capabilities;
+    const feats = Object.entries(caps.features);
+    const ok = feats.filter(([, f]) => f.available).length;
     mount(main, html`
-      <div class="page-head">
-        <div><h1>AI 설정</h1>
-          <p class="sub">고른 AI 가 모든 화면(인수인계서 초안 · 질의응답 · 업무매뉴얼)의 기본값이 됩니다. 화면마다 따로 고를 수도 있습니다.</p></div>
-      </div>
-      ${st.can_edit ? "" : html`<div class="notice warn" style="margin-bottom:14px">
+      <section class="tile dark" style="margin-bottom:28px">
+        <div class="ai-hero">
+          <div><div class="small muted" style="margin-bottom:8px">지금 쓰는 AI</div>
+            <h1>${cur && cur.kind !== "none" ? cur.name : "AI 없이(규칙 기능만)"}</h1>
+            ${cur && cur.kind !== "none" ? html`<div class="small muted" style="margin:-4px 0 8px">${MODES.find(([k]) => k === kindOf(cur.key))?.[2]} · ${cur.place}</div>` : ""}
+            <p class="lead muted">${caps.all ? "모든 AI 기능을 쓸 수 있습니다." : caps.any ? `AI 기능 ${feats.length}개 중 ${ok}개를 쓸 수 있습니다. 나머지는 기능별 AI 를 확인하세요.`
+              : "AI 기능은 제한됩니다. 아래에서 외부 LLM API 키를 넣거나 LLM 서버를 연결하세요. 규칙 기능은 그대로 씁니다."}</p></div>
+          <div class="row" style="justify-content:flex-end">${st.active !== st.config_default ? html`<span class="badge outline" style="color:#d2d2d7">화면에서 고름 · 설정 파일: ${st.config_default}</span>` : html`<span class="badge outline" style="color:#d2d2d7">설정 파일 기본값(LLM_ACTIVE)</span>`}</div>
+        </div>
+        <div class="cap-grid">${feats.map(([, f]) => html`<div class="cap-tile"><span class="dot ${f.available ? "ok" : "fail"}"></span>
+          <div><b>${f.label}</b><span>${f.available ? f.model.name : `제한 — ${f.reason}`}</span></div></div>`)}</div>
+        <div class="small muted" style="margin-top:16px">이 PC 메모리 ${st.memory.total_gb}GB · CPU ${st.memory.cpu.logical}스레드 · ${st.runtime.gpu ? "GPU(CUDA) 런타임" : "GPU 런타임 없음"}${st.offline ? " · 오프라인 모드(외부 API 꺼짐)" : ""}</div>
+      </section>
+      ${st.can_edit ? "" : html`<div class="notice warn" style="margin-bottom:20px">
         이 서버에서는 관리자만 AI 와 API 키를 바꿀 수 있습니다. 화면마다 'AI 고르기'에서 준비된 모델을 골라 쓰세요.
         <form id="admin-form" class="row" style="margin-top:8px"><input class="input" id="admin-code" type="password" placeholder="관리자 코드" style="max-width:220px">
           <button class="btn sm">관리자로 들어가기</button></form></div>`}
-      <div class="card" style="margin-bottom:14px">
-        <div class="row"><span class="muted small">지금 쓰는 AI</span><b>${cur ? cur.label : "AI 없이(규칙 기반)"}</b>
-          ${st.active !== st.config_default ? html`<span class="badge outline">화면에서 고름(설정 파일 기본값: ${st.config_default})</span>` : html`<span class="badge outline">설정 파일 기본값</span>`}
-          <span class="spacer"></span><span class="tiny muted">이 PC 메모리 ${st.memory.total_gb}GB · CPU ${st.memory.cpu.logical}스레드 · ${st.runtime.gpu ? "GPU(CUDA) 사용 가능" : "GPU 런타임 없음"}</span></div>
-      </div>
-      <div class="mode-grid">${MODES.map(([k, title, desc]) => html`
+      <h2 class="section-title">연결 방식</h2>
+      <p class="small muted" style="margin:-8px 0 14px">방식을 누르면 아래에 고를 수 있는 모델이 나옵니다. 모델의 [이 AI 쓰기]를 눌러야 실제로 바뀝니다.</p>
+      <div class="mode-grid">${MODES.map(([k, ic, title, desc]) => html`
         <button type="button" class="mode-card ${mode === k ? "on" : ""}" data-mode="${k}" aria-pressed="${mode === k}">
-          <span class="mode-dot"></span><b>${title}</b><span class="small muted">${desc}</span></button>`)}</div>
-      <div id="mode-body" style="margin-top:14px">${mode === "none" ? noneBody() : mode === "local" ? localBody() : apiBody()}</div>
-      ${tasksCard()}
+          ${icon(ic, "ico-lg")}<b>${title}</b><span class="small muted">${desc}</span>
+          ${kindOf(st.active) === k ? html`<span class="badge ok" style="width:fit-content">지금 사용</span>` : ""}</button>`)}</div>
+      <div id="mode-body" style="margin-top:20px">${mode === "none" ? noneBody() : mode === "server" ? llmServerBody() : apiBody()}</div>
       ${testCard()}
-      <p class="tiny faint" style="margin-top:14px">자세한 설정(폴백 모델 · 호출 기록 · 외부 API 시간당 상한)은 관리자 화면 [LLM 모델]에서 봅니다.
-        설정 파일로 정하려면 <code>.env</code> 의 <code>LLM_ACTIVE</code> 를 고칩니다.</p>`);
+      ${tasksCard()}
+      <p class="tiny faint" style="margin-top:20px">자세한 설정(폴백 모델 · 호출 기록 · 외부 API 시간당 상한)은 관리자 화면 [LLM 모델]에서 봅니다.
+        설정 파일로 정하려면 <code>.env</code> 의 <code>LLM_ACTIVE</code>(none · 외부 API: claude · openai · gemini · LLM 서버: mypc · gemma3-1b · exaone3.5-2.4b)를 고칩니다.</p>`);
     bind();
   }
 
-  // 기능별 AI: CPU 로 느리거나 품질이 모자란 기능만 GPU·상용 API 로 돌린다(비우면 지금 쓰는 AI)
+  // 기능별 AI: 느리거나 품질이 모자란 기능만 다른 AI 로(비우면 지금 쓰는 AI)
   function tasksCard() {
-    const usable = st.profiles.filter((p) => p.kind !== "none" && p.status.state !== "error");
-    const hint = { draft: "자료를 많이 읽고 길게 씀 — CPU 에서 가장 느림(GPU·상용 API 권장)", review: "항목마다 출처와 대조 — 항목이 많으면 느림",
-      qa: "짧은 답 — 이 PC 모델(CPU)로도 쓸 만함", manual: "초안 항목을 묶어 정리 — 출력이 길어 CPU 에서 느림" };
+    const usable = st.profiles.filter((p) => p.kind !== "none" && p.available);
+    const hint = { draft: "자료를 많이 읽고 길게 씀 — CPU 에서 가장 느림(GPU LLM 서버·외부 API 권장)", review: "항목마다 출처와 대조 — 항목이 많으면 느림",
+      qa: "짧은 답 — 이 PC 바로 실행 모델로도 쓸 만함", manual: "초안 항목을 묶어 정리 — 출력이 길어 CPU 에서 느림",
+      summary: "문서 하나를 근거 번호와 함께 요약", classify: "규칙이 애매한 문서만 공식문서·개인메모 등으로 판정" };
     const src = { screen: "화면에서 고름", config: "설정 파일(llm.tasks)", active: "지금 쓰는 AI 따름" };
-    return html`<div class="card" style="margin-top:14px">
-      <div class="card-head"><h2>기능별 AI</h2><span class="spacer"></span><a class="small" href="${location.hash.includes("/p/") ? "" : "#/"}" id="lab-link">기능 시험실에서 재어 보기 →</a></div>
-      <p class="small muted" style="margin:0 0 10px">이 PC CPU 로 느리거나 품질이 모자란 기능만 GPU(이 PC 모델) 또는 상용 API 로 돌릴 수 있습니다. 비워 두면 위에서 고른 AI 를 씁니다.
-        AI 가 실패하면 늘 규칙 결과를 씁니다.</p>
-      <div class="task-grid">${st.tasks.map((t) => html`<div class="task-row">
-        <div><b>${t.label}</b><div class="tiny muted">${hint[t.key] || ""}</div></div>
+    return html`<div class="card" style="margin-top:20px">
+      <div class="card-head"><h2>기능별 AI</h2><span class="spacer"></span><a class="small" href="#/" id="lab-link">기능 시험실에서 재어 보기 →</a></div>
+      <p class="small muted" style="margin:0 0 10px">비워 두면 위에서 고른 AI 를 씁니다. 쓸 수 없는 AI 는 고를 수 없고, 고른 AI 를 쓸 수 없게 되면 그 기능은 '제한'으로 표시됩니다.</p>
+      <div class="task-grid">${st.tasks.map((t) => {
+        const f = st.capabilities.features[t.key];
+        return html`<div class="task-row">
+        <div><b>${t.label}</b> ${f ? html`<span class="flag ${f.available ? "muted" : "fail"}">${f.available ? "사용 가능" : "제한"}</span>` : ""}<div class="tiny muted">${hint[t.key] || ""}</div></div>
         <select class="select input" data-task="${t.key}" aria-label="${t.label}에 쓸 AI" ${st.can_edit ? "" : "disabled"}>
           <option value="" ${t.source !== "screen" ? "selected" : ""}>지금 쓰는 AI 따름${t.config ? ` (설정 파일: ${t.config})` : ""}</option>
           <option value="none" ${t.source === "screen" && t.profile === "none" ? "selected" : ""}>AI 없이(규칙 기반)</option>
-          ${usable.map((p) => html`<option value="${p.key}" ${t.source === "screen" && t.profile === p.key ? "selected" : ""}>${p.label}</option>`)}
+          ${usable.map((p) => html`<option value="${p.key}" ${t.source === "screen" && t.profile === p.key ? "selected" : ""}>${p.name} · ${p.place}</option>`)}
         </select>
-        <span class="tiny faint">${src[t.source]} · 지금: ${st.profiles.find((p) => p.key === t.profile)?.label || t.profile}</span>
-      </div>`)}</div>
+        <span class="tiny faint">${src[t.source]} · 지금: ${((p) => (p && p.kind !== "none" ? `${p.name} · ${p.place}` : "AI 없이"))(st.profiles.find((p) => p.key === t.profile))}</span>
+      </div>`;
+      })}</div>
     </div>`;
   }
 
   function useBtn(p) {
     if (p.active) return html`<span class="badge ok">지금 사용</span>`;
-    return html`<button class="btn sm primary" data-use="${p.key}" ${st.can_edit ? "" : "disabled"}>이 모델 쓰기</button>`;
+    return html`<button class="btn sm primary" data-use="${p.key}" ${st.can_edit && p.available ? "" : "disabled"} title="${p.available ? "" : p.reason}">이 AI 쓰기</button>`;
+  }
+
+  function avail(p) {
+    return p.available ? html`<span class="flag muted">쓸 수 있음</span>` : html`<span class="flag fail" title="${p.reason}">쓸 수 없음</span>`;
   }
 
   function noneBody() {
-    const active = st.active === "none" || !st.profiles.find((p) => p.active && p.kind !== "none");
-    return html`<div class="card"><div class="row"><span class="small">AI 를 부르지 않고 규칙만 씁니다. 심사·시연용 PC 에 모델이나 키가 없을 때도 모든 화면이 동작합니다.</span>
-      <span class="spacer"></span>${active ? html`<span class="badge ok">지금 사용</span>` : html`<button class="btn primary sm" data-use="none" ${st.can_edit ? "" : "disabled"}>AI 없이 쓰기</button>`}</div></div>`;
+    const active = kindOf(st.active) === "none";
+    return html`<div class="card"><div class="row"><div style="flex:1;min-width:240px"><h3>AI 없이 쓰기</h3>
+      <p class="small muted" style="margin-top:6px">심사·시연용 PC 에 모델이나 키가 없을 때도 모든 화면이 열립니다. AI 기능(${st.capabilities.blocked.join(" · ") || "없음"})은 '제한'으로 표시되고 버튼이 잠깁니다.</p></div>
+      ${active ? html`<span class="badge ok">지금 사용</span>` : html`<button class="btn primary" data-use="none" ${st.can_edit ? "" : "disabled"}>AI 없이 쓰기</button>`}</div></div>`;
+  }
+
+  function keyField(p) {
+    const k = st.keys.find((x) => x.name === p.key_env) || {};
+    return html`<div class="field"><label for="key-${p.key}">API 키 <span class="muted">(${p.key_env})</span></label>
+      <div class="row">
+        <input class="input" id="key-${p.key}" type="password" autocomplete="off" placeholder="${k.set ? k.masked : `${k.prefix || ""}… 붙여 넣기`}" style="flex:1;min-width:150px" ${st.can_edit ? "" : "disabled"}>
+        <button class="btn sm" data-savekey="${p.key_env}" data-input="key-${p.key}" ${st.can_edit ? "" : "disabled"}>저장</button>
+        ${k.set ? html`<button class="btn ghost sm" data-delkey="${p.key_env}" ${st.can_edit ? "" : "disabled"}>지우기</button>` : ""}
+      </div>
+      <div class="tiny muted">${k.set ? html`<span class="flag muted">키 있음 ${k.masked}</span>` : html`<span class="flag warn">키 없음</span>`}
+        ${k.url ? html` · <a href="${k.url}" target="_blank" rel="noopener noreferrer">키 발급 ↗</a>` : ""}</div></div>`;
+  }
+
+  function apiBody() {
+    const apis = st.profiles.filter((p) => p.kind === "api");
+    return html`
+      <div class="notice small" style="margin-bottom:16px">API 키는 이 PC 의 <code>${st.env_path}</code> 에만 저장되고(저장소·DB 에 남지 않음), 화면에는 끝 4자리만 보입니다.
+        ${st.calls_per_hour ? `외부 API 는 시간당 ${st.calls_per_hour}회까지 부릅니다.` : ""} 보내는 글의 개인정보는 [인물1] 같은 가명으로 바꾸고 답에서 되돌립니다.</div>
+      <div class="provider-grid">${apis.map((p) => html`<div class="card provider ${p.active ? "active" : ""}">
+          <div class="ph"><span class="mark-ico">${MARK[p.key] || p.label.slice(0, 1)}</span><div style="min-width:0;flex:1"><h3>${p.label}</h3><div class="tiny muted"><code>${p.model}</code></div></div>${useBtn(p)}</div>
+          <div class="small muted">${p.info.summary}</div>
+          ${keyField(p)}
+          <div class="row">${avail(p)}<span class="spacer"></span><button class="btn ghost sm" data-test="${p.key}" ${p.available ? "" : "disabled"}>연결 시험</button></div>
+        </div>`)}</div>
+      <p class="tiny faint" style="margin-top:12px">모델 이름은 <code>.env</code> 의 <code>ANTHROPIC_MODEL</code> · <code>OPENAI_MODEL</code> · <code>GEMINI_MODEL</code> 로 바꿉니다.</p>`;
+  }
+
+  // LLM 서버: 모델이 도는 곳(이 PC 바로 실행 · 이 PC 서버 · 다른 PC 서버)을 고르면 그 아래에 모델이 나온다
+  function llmServerBody() {
+    const using = whereOf(st.active);
+    return html`
+      <div class="where-grid" role="radiogroup" aria-label="모델을 돌리는 곳">${WHERE.map(([k, title, desc]) => html`
+        <button type="button" class="mode-card ${sub === k ? "on" : ""}" data-sub="${k}" role="radio" aria-checked="${sub === k}">
+          <b>${title}</b><span class="small muted">${desc}</span>
+          ${using === k ? html`<span class="badge ok" style="width:fit-content">지금 사용</span>` : ""}</button>`)}</div>
+      <div style="margin-top:16px">${sub === "builtin" ? localBody() : serverBody()}</div>`;
+  }
+
+  function serverBody() {
+    const p = st.profiles.find((x) => x.key === st.server_profile);
+    const others = st.profiles.filter((x) => x.kind === "server" && x.key !== st.server_profile);
+    if (!p) return html`<div class="card muted">config.yaml 에 LLM 서버 프로필(mypc)이 없습니다.</div>`;
+    const here = sub === "here";
+    const saved = here === p.same_pc;   // 저장된 서버 주소가 지금 고른 곳(이 PC · 다른 PC)과 같은가
+    const models = saved ? remote?.models || [] : [];
+    const statusUrl = p.base_url.replace(/\/v1\/?$/, "");
+    const privacy = p.external
+      ? html`<span class="flag warn">개인정보 가명처리해 보냄</span><span class="tiny muted">다른 PC 로 보내므로 외부 API 처럼 이름·전화 등을 [인물1] 같은 가명으로 바꿔 보내고 답에서 되돌립니다.</span>`
+      : !here && p.same_pc && p.external_mode === "auto"
+        ? html`<span class="flag muted">저장 전</span><span class="tiny muted">다른 PC 의 주소를 저장하면 외부 API 처럼 개인정보를 가명처리해 보냅니다.</span>`
+        : html`<span class="flag muted">원문 그대로</span><span class="tiny muted">${p.same_pc ? "이 PC 안에서만 오가므로 자료가 밖으로 나가지 않습니다." : "가명처리하지 않도록 정한 서버입니다(BATON_LLM_EXTERNAL=false)."}</span>`;
+    return html`
+      <div class="card provider ${p.active ? "active" : ""}">
+        <div class="ph"><span class="mark-ico">${icon("server")}</span><div style="flex:1;min-width:0"><h3>${here ? "이 PC 의 LLM 서버" : "다른 PC 의 LLM 서버"}</h3>
+          <div class="tiny muted"><code>llm-server/run.bat</code> 으로 켠 서버가 Ollama 위에서 OpenAI 호환 API(/v1)를 제공합니다.${saved ? html` 지금 모델: <code>${p.model}</code>` : ""}</div></div>
+          ${saved ? useBtn(p) : ""}</div>
+        ${saved ? "" : html`<div class="notice small">${here
+          ? html`저장된 서버 주소가 다른 PC(<code>${p.base_url}</code>)입니다. <button class="btn sm primary" id="srv-here" ${st.can_edit ? "" : "disabled"}>이 PC 의 서버로 바꾸기</button>`
+          : "아래에 서버 PC 의 주소를 넣고 [저장]하세요. 저장하면 이 PC 의 서버 대신 그 서버를 씁니다."}</div>`}
+        <div class="small muted">${here
+          ? html`GPU·RAM 이 넉넉한 이 PC 에서 <code>llm-server/run.bat</code> 을 따로 켜 두세요. 주소는 <code>${SAME_PC_URL}</code>, API 키 없이 연결됩니다.`
+          : html`서버 PC 에서 <code>llm-server/run.bat lan</code> 으로 켜면 창에 주소(<code>http://내부IP:8100/v1</code>)와 API 키를 알려 줍니다. 같은 망 밖이면 터널 주소(<code>https://…/v1</code>)를 넣습니다.`}</div>
+        <div class="grid-2" style="gap:14px">
+          <div class="field"><label for="srv-url">서버 주소</label>
+            <div class="row"><input class="input" id="srv-url" value="${here || !p.same_pc ? p.base_url : ""}" placeholder="http://192.168.0.10:8100/v1" style="flex:1;min-width:180px" ${st.can_edit && !here ? "" : "disabled"}>
+              <button class="btn sm" id="srv-save" ${st.can_edit && !here ? "" : "disabled"}>저장</button></div></div>
+          ${keyField(p)}
+        </div>
+        <div class="row">${privacy}</div>
+        ${saved ? html`<div class="row">${avail(p)}<span class="tiny muted">${p.reason}</span><span class="spacer"></span>
+          <button class="btn sm" id="srv-models">서버 모델 불러오기</button><button class="btn ghost sm" data-test="${p.key}" ${p.available ? "" : "disabled"}>연결 시험</button></div>
+        ${remote?.error ? html`<div class="notice fail small">${remote.error}</div>` : ""}` : ""}
+        ${models.length ? html`<div><div class="small" style="font-weight:600;margin-bottom:8px">서버가 제공하는 모델 — 눌러서 고르기
+          <span class="tiny muted">(서버 PC 에 받아 두었고 그 PC 사양으로 돌 수 있는 모델만 보입니다. 다른 모델은 <a href="${statusUrl}" target="_blank" rel="noopener noreferrer">서버 상태 화면 ↗</a>에서 [받기])</span></div>
+          <div class="server-models">${models.map((m) => html`<div class="server-model ${m.id === p.model ? "on" : ""}" data-model="${m.id}" role="radio" aria-checked="${m.id === p.model}" tabindex="0">
+            <input type="radio" ${m.id === p.model ? "checked" : ""} tabindex="-1" aria-hidden="true">
+            <div style="min-width:0"><div class="nm">${m.label || m.id} ${m.gov ? html`<span class="badge dark">공통기반</span>` : ""} ${m.default ? html`<span class="badge outline">서버 기본</span>` : ""}</div>
+              <div class="tiny muted"><code>${m.id}</code>${m.size_gb ? ` · ${m.size_gb}GB` : ""}${m.ctx ? ` · 문맥 ${Math.round(m.ctx / 1024)}K` : ""}${m.note ? ` · ${m.note}` : ""}</div></div>
+            <span class="row">${m.fit ? html`<span class="flag ${FIT[m.fit]?.[0] || "muted"}">${FIT[m.fit]?.[1] || m.fit}</span>` : ""}${m.loaded ? html`<span class="badge info">불러옴</span>` : ""}</span>
+          </div>`)}</div></div>` : saved ? html`<div class="small muted">지금 모델: <code>${p.model}</code> — [서버 모델 불러오기]로 서버에 있는 모델을 보고 고르세요.</div>` : ""}
+      </div>
+      ${others.length && here ? html`<details class="card" style="margin-top:16px"><summary class="small" style="cursor:pointer"><b>고급: Ollama · vLLM 을 직접 연결</b> — 서버 앞단 없이</summary>
+        ${others.map((x) => html`<div class="row small" style="margin-top:10px"><b>${x.label}</b><code>${x.model}</code>${avail(x)}<span class="tiny muted">${x.reason}</span><span class="spacer"></span>
+          <button class="btn ghost sm" data-test="${x.key}">연결 시험</button>${useBtn(x)}</div>`)}
+        <div class="tiny muted" style="margin-top:8px">주소·모델은 <code>.env</code> 의 <code>LOCAL_LLM_BASE_URL</code> · <code>LOCAL_LLM_MODEL</code> 로 바꿉니다. Ollama 기본 문맥(4K)에 맞춰 근거를 줄여 보냅니다.</div></details>` : ""}`;
   }
 
   function localBody() {
     const locals = st.profiles.filter((p) => p.kind === "local");
-    const servers = st.profiles.filter((p) => p.kind === "server");
     return html`
-      <div class="notice small" style="margin-bottom:12px">
-        ${st.runtime.gpu ? html`<b>GPU(CUDA)로 실행 중</b> — 이 PC 모델이 CPU 보다 약 7배 빠르고 더 긴 자료(문맥)를 읽습니다.`
-          : html`지금은 <b>CPU</b> 로 실행합니다. NVIDIA GPU 가 있는 PC 는 <code>run-gpu.bat</code>(또는 <code>uv run --with "onnxruntime-gpu[cuda,cudnn]" baton</code>)으로 켜면 GPU 를 씁니다.`}
+      <div class="notice small" style="margin-bottom:16px">
+        ${st.runtime.gpu ? html`<b>GPU(CUDA)로 실행 중</b> — CPU 보다 약 7배 빠르고 더 긴 자료(문맥)를 읽습니다.`
+          : html`지금은 <b>CPU</b> 로 실행합니다. NVIDIA GPU 가 있는 PC 는 <code>run.bat</code> 이 GPU 판 런타임으로 켭니다(<code>run.bat cpu</code> 로 켰다면 그냥 <code>run.bat</code> 으로). 더 큰 모델은 [이 PC · LLM 서버]나 [다른 PC · LLM 서버]를 쓰세요.`}
         모델 파일 위치: <code>data/models/llm/</code></div>
       <div class="model-grid">${locals.map((p) => {
         const m = p.measure || {};
-        const speed = st.runtime.gpu && m.rate_gpu ? `GPU 초당 ${m.rate_gpu}토큰(이 PC)` : m.rate ? `CPU 초당 ${m.rate}토큰(이 PC)` : p.info.speed || "-";
+        const speed = st.runtime.gpu && m.rate_gpu ? `GPU 초당 ${m.rate_gpu}토큰` : m.rate ? `CPU 초당 ${m.rate}토큰` : p.info.speed || "-";
         return html`<div class="card model-card ${p.active ? "active" : ""}">
           <div class="row"><h3>${p.label}</h3>${p.info.korean ? html`<span class="badge ready">한국어</span>` : ""}<span class="spacer"></span>${useBtn(p)}</div>
           <div class="summary">${p.info.summary}</div>
           <dl class="model-stats">
             <div><dt>모델 파일</dt><dd>${p.downloaded ? `${mb(p.downloaded_mb)} 받아 둠` : `${mb(p.info.download_mb || 0)} 내려받기`}</dd></div>
-            <div><dt>권장 메모리</dt><dd>${p.info.min_ram_gb || 8}GB 이상 ${p.fits ? "" : html`<span class="badge warn">이 PC 부족</span>`}</dd></div>
+            <div><dt>권장 메모리</dt><dd>${p.info.min_ram_gb || 8}GB 이상 ${p.fits ? "" : html`<span class="flag warn">이 PC 부족</span>`}</dd></div>
             <div><dt>속도</dt><dd>${speed}</dd></div>
             <div><dt>읽는 길이</dt><dd>${fmtNum(p.context)}토큰</dd></div>
             <div><dt>라이선스</dt><dd>${p.info.license || "-"}</dd></div>
@@ -111,80 +236,66 @@ export async function render(main) {
           </dl>
           ${p.status.state === "downloading" ? progressBar(p.status.progress) : ""}
           <div class="row">${p.downloaded ? "" : html`<button class="btn sm" data-download="${p.key}" ${st.can_edit ? "" : "disabled"}>미리 내려받기</button>`}
-            <button class="btn ghost sm" data-test="${p.key}">연결 시험</button>
+            <button class="btn ghost sm" data-test="${p.key}" ${p.available ? "" : "disabled"}>연결 시험</button>
             ${p.info.url ? html`<a class="small" href="${p.info.url}" target="_blank" rel="noopener noreferrer">모델 설명 ↗</a>` : ""}</div>
-        </div>`;
-      })}</div>
-      ${servers.length ? html`<details class="card" style="margin-top:12px"><summary class="small" style="cursor:pointer"><b>고급: 로컬 서버(Ollama · vLLM · LM Studio)</b> — 더 큰 모델을 GPU 서버로</summary>
-        ${servers.map((p) => html`<div class="row small" style="margin-top:8px"><b>${p.label}</b><code>${p.model}</code><span class="muted">${p.status.message}</span><span class="spacer"></span>
-          <button class="btn ghost sm" data-test="${p.key}">연결 시험</button>${useBtn(p)}</div>`)}
-        <div class="tiny muted" style="margin-top:6px">주소·모델은 <code>.env</code> 의 <code>LOCAL_LLM_BASE_URL</code> · <code>LOCAL_LLM_MODEL</code> 로 바꿉니다.</div></details>` : ""}`;
-  }
-
-  function apiBody() {
-    const apis = st.profiles.filter((p) => p.kind === "api");
-    const keyOf = (env) => st.keys.find((k) => k.name === env);
-    return html`
-      <div class="notice small" style="margin-bottom:12px">API 키는 이 PC 의 <code>${st.env_path}</code> 파일에만 저장되고(저장소·DB 에 남지 않음), 화면에는 끝 4자리만 보입니다.
-        ${st.calls_per_hour ? `외부 API 는 시간당 ${st.calls_per_hour}회까지 부릅니다.` : ""} 보내는 글의 개인정보는 가명으로 바꿉니다.</div>
-      <div class="model-grid">${apis.map((p) => {
-        const k = keyOf(p.key_env) || {};
-        return html`<div class="card model-card ${p.active ? "active" : ""}">
-          <div class="row"><h3>${p.label}</h3><span class="spacer"></span>${useBtn(p)}</div>
-          <div class="summary">${p.info.summary}</div>
-          <div class="small">모델 <code>${p.model}</code> <span class="tiny muted">(.env 에서 바꿈)</span></div>
-          <div class="field"><label for="key-${p.key}">API 키 <span class="muted">(${p.key_env})</span></label>
-            <div class="row">
-              <input class="input" id="key-${p.key}" type="password" autocomplete="off" placeholder="${k.set ? k.masked : `${k.prefix || ""}… 붙여 넣기`}" style="flex:1;min-width:160px" ${st.can_edit ? "" : "disabled"}>
-              <button class="btn sm" data-savekey="${p.key_env}" data-input="key-${p.key}" ${st.can_edit ? "" : "disabled"}>저장</button>
-              ${k.set ? html`<button class="btn ghost sm" data-delkey="${p.key_env}" ${st.can_edit ? "" : "disabled"}>지우기</button>` : ""}
-            </div>
-            <div class="tiny muted">${k.set ? html`<span class="badge ok">키 있음</span> ${k.masked}` : html`<span class="badge warn">키 없음</span>`}
-              ${k.url ? html` · <a href="${k.url}" target="_blank" rel="noopener noreferrer">키 발급 ↗</a>` : ""}</div></div>
-          <div class="row"><button class="btn ghost sm" data-test="${p.key}" ${k.set ? "" : "disabled"}>연결 시험</button>
-            <span class="tiny muted">${p.status.message}</span></div>
         </div>`;
       })}</div>`;
   }
 
   function testCard() {
     if (!test) return "";
-    if (test.busy) return html`<div class="card" style="margin-top:14px"><div class="muted small">${test.label} 에 묻는 중… (이 PC 모델은 처음에 불러오느라 시간이 걸립니다)</div></div>`;
-    return html`<div class="card" style="margin-top:14px" id="test-card">
+    if (test.busy) return html`<div class="card" style="margin-top:20px" id="test-card"><div class="muted small">${test.label} 에 묻는 중… (처음에는 모델을 불러오느라 시간이 걸립니다)</div></div>`;
+    return html`<div class="card" style="margin-top:20px" id="test-card">
       <div class="card-head"><h2>연결 시험 — ${test.label}</h2></div>
       ${test.error ? html`<div class="notice fail">${test.error}</div>` : html`
-        <div class="row small"><span class="badge ok">응답</span><span class="muted">${(test.elapsed_ms / 1000).toFixed(1)}초 · 입력 ${fmtNum(test.input_tokens)} / 출력 ${fmtNum(test.output_tokens)} 토큰
-          ${test.extra?.tokens_per_s ? ` · 초당 ${test.extra.tokens_per_s}토큰` : ""}${test.extra?.device ? ` · ${test.extra.device === "cuda" ? "GPU" : "CPU"}` : ""}</span>
+        <div class="row small"><span class="flag muted">응답</span><span class="muted">${(test.elapsed_ms / 1000).toFixed(1)}초 · 입력 ${fmtNum(test.input_tokens)} / 출력 ${fmtNum(test.output_tokens)} 토큰
+          ${test.extra?.tokens_per_s ? ` · 초당 ${test.extra.tokens_per_s}토큰` : ""}${test.extra?.device ? ` · ${test.extra.device === "cuda" ? "GPU" : "CPU"}` : ""} · <code>${test.model}</code></span>
           ${test.external ? html`<span class="badge ${test.pii_replaced ? "warn" : "outline"}">개인정보 ${test.pii_replaced}건 가명처리해 보냄</span>` : ""}</div>
-        <pre class="md" style="background:var(--bg);padding:12px;border-radius:8px;margin-top:8px">${test.text}</pre>`}
+        <pre class="md" style="background:var(--pearl);padding:14px;border-radius:var(--r-md);margin-top:10px">${test.text}</pre>`}
     </div>`;
   }
 
   async function choose(key) {
     try {
       st = await api.put("/settings/ai/active", { key });
-      await aiOptions(true);
+      await reload();
       toast(`이제 '${st.profiles.find((p) => p.active)?.label || "AI 없이(규칙 기반)"}'을(를) 씁니다.`);
-      draw();
     } catch (err) { toast(err.message, true); }
   }
 
+  async function loadRemote() {
+    try {
+      remote = await api.get(`/settings/ai/remote-models?profile=${encodeURIComponent(st.server_profile)}`);
+    } catch (err) {
+      remote = { models: [], error: err.message };
+    }
+  }
+
   function bind() {
-    $$("[data-mode]").forEach((b) => (b.onclick = () => { mode = b.dataset.mode; draw(); }));
+    $$("[data-mode]").forEach((b) => (b.onclick = async () => {
+      mode = b.dataset.mode;
+      if (mode === "server" && sub !== "builtin" && !remote) { draw(); await loadRemote(); }
+      if (!stopped) draw();
+    }));
+    $$("[data-sub]").forEach((b) => (b.onclick = async () => {
+      sub = b.dataset.sub;
+      draw();
+      if (sub === "remote") $("#srv-url")?.focus();
+      if (sub !== "builtin" && !remote) { await loadRemote(); if (!stopped) draw(); }
+    }));
     $$("[data-use]").forEach((b) => (b.onclick = () => {
       const p = st.profiles.find((x) => x.key === b.dataset.use);
-      if (p && p.kind === "api" && !st.keys.find((k) => k.name === p.key_env)?.set) return toast("먼저 API 키를 저장하세요.", true);
       if (p && p.kind === "local" && !p.downloaded && !confirm(`처음 쓸 때 모델 파일 ${mb(p.info.download_mb || 0)}를 Hugging Face 에서 내려받습니다. 계속할까요?`)) return;
       choose(b.dataset.use);
     }));
     $$("[data-savekey]").forEach((b) => (b.onclick = async () => {
       const v = $(`#${b.dataset.input}`).value.trim();
       if (!v) return toast("API 키를 붙여 넣으세요.", true);
-      try { st = await api.put("/settings/ai/key", { name: b.dataset.savekey, value: v }); toast("저장했습니다. 연결 시험을 눌러 확인하세요."); draw(); } catch (err) { toast(err.message, true); }
+      try { await api.put("/settings/ai/key", { name: b.dataset.savekey, value: v }); toast("저장했습니다. [연결 시험]으로 확인하세요."); remote = null; await reload(); } catch (err) { toast(err.message, true); }
     }));
     $$("[data-delkey]").forEach((b) => (b.onclick = async () => {
       if (!confirm("이 API 키를 .env 에서 지울까요?")) return;
-      try { st = await api.put("/settings/ai/key", { name: b.dataset.delkey, value: "" }); toast("지웠습니다."); draw(); } catch (err) { toast(err.message, true); }
+      try { await api.put("/settings/ai/key", { name: b.dataset.delkey, value: "" }); toast("지웠습니다."); await reload(); } catch (err) { toast(err.message, true); }
     }));
     $$("[data-download]").forEach((b) => (b.onclick = async () => {
       try {
@@ -198,6 +309,7 @@ export async function render(main) {
       const p = st.profiles.find((x) => x.key === b.dataset.test);
       test = { busy: true, label: p.label };
       draw();
+      $("#test-card")?.scrollIntoView({ block: "nearest" });
       try {
         test = { ...(await api.post("/llm/test", { profile: p.key, max_tokens: 300 })), label: p.label };
       } catch (err) { test = { error: err.message, label: p.label }; }
@@ -205,12 +317,42 @@ export async function render(main) {
     }));
     $$("[data-task]").forEach((sel) => (sel.onchange = async () => {
       try {
-        st = await api.put("/settings/ai/task", { task: sel.dataset.task, key: sel.value || null });
-        await aiOptions(true);
+        await api.put("/settings/ai/task", { task: sel.dataset.task, key: sel.value || null });
         toast("기능별 AI 를 바꿨습니다.");
-        draw();
+        await reload();
       } catch (err) { toast(err.message, true); }
     }));
+    if ($("#srv-here")) $("#srv-here").onclick = async () => {
+      try {
+        await api.put("/settings/ai/server", { base_url: SAME_PC_URL });
+        toast("이 PC 에서 켠 LLM 서버로 연결합니다.");
+        await loadRemote();
+        await reload();
+      } catch (err) { toast(err.message, true); }
+    };
+    if ($("#srv-save")) $("#srv-save").onclick = async () => {
+      const url = $("#srv-url").value.trim();
+      if (!url) return toast("서버 PC 의 주소를 넣으세요(예: http://192.168.0.10:8100/v1).", true);
+      try {
+        await api.put("/settings/ai/server", { base_url: url });
+        toast("서버 주소를 저장했습니다.");
+        await loadRemote();
+        await reload();
+      } catch (err) { toast(err.message, true); }
+    };
+    if ($("#srv-models")) $("#srv-models").onclick = async () => { await loadRemote(); await reload(); };
+    $$("[data-model]").forEach((row) => {
+      const pick = async () => {
+        if (!st.can_edit) return toast("관리자만 바꿀 수 있습니다.", true);
+        try {
+          await api.put("/settings/ai/server", { model: row.dataset.model });
+          toast(`LLM 서버 모델: ${row.dataset.model}`);
+          await reload();
+        } catch (err) { toast(err.message, true); }
+      };
+      row.onclick = pick;
+      row.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
+    });
     const lab = $("#lab-link");
     if (lab) lab.onclick = async (e) => {
       e.preventDefault();
@@ -227,6 +369,7 @@ export async function render(main) {
     };
   }
 
+  if (mode === "server" && sub !== "builtin") await loadRemote();
   draw();
   return () => { stopped = true; };
 }

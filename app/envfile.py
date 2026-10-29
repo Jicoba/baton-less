@@ -31,13 +31,17 @@ def masked(name: str) -> str:
     return f"설정됨 · …{v[-4:]}" if len(v) >= 8 else ("설정됨" if v else "")
 
 
+# 키가 아닌데 화면에서 바꿀 수 있는 설정(내 PC LLM 서버 주소·모델). 값 형식은 화면 API 에서 따로 검사한다.
+SETTING_NAMES = {"BATON_LLM_URL", "BATON_LLM_MODEL"}
+
+
 def set_value(name: str, value: str) -> None:
     """name=value 를 .env 에 쓴다(있으면 바꾸고 없으면 덧붙임). 빈 값이면 지운다."""
-    if name not in key_names():
+    if name not in key_names() and name not in SETTING_NAMES:
         raise ValueError("config.yaml 에 없는 API 키 이름입니다.")
     value = (value or "").strip()
     if value and not _VALUE.match(value):
-        raise ValueError("API 키 형식이 올바르지 않습니다(공백·줄바꿈 없이 붙여 넣으세요).")
+        raise ValueError("값 형식이 올바르지 않습니다(공백·줄바꿈 없이 붙여 넣으세요).")
     with _lock:
         lines = ENV_PATH.read_text(encoding="utf-8-sig").splitlines() if ENV_PATH.exists() else []
         pattern = re.compile(rf"^\s*{re.escape(name)}\s*=")

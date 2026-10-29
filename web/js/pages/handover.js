@@ -1,9 +1,9 @@
-// ④ 인수인계서: 초안 만들기(규칙 · 이 PC 모델 · 상용 API) → 항목 검토·수정(출처 확인) → 승인 → 후임자에게 게시
+// ④ 인수인계서: 초안 만들기(규칙 · LLM 서버 · 외부 LLM API) → 항목 검토·수정(출처 확인) → 승인 → 후임자에게 게시
 //    → 판 기록(비교·복원) → 내려받기(한글 HWPX · 마크다운). 섹션마다 AI 검토(출처 대조 제안),
 //    같은 망의 다른 PC 에서 새 판을 저장하면 알려 준다(덮어쓰기는 서버가 base_version 으로 막는다)
 import { api, waitJob } from "../api.js";
-import { aiOptions, aiSelect, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
-import { $, $$, esc, fmtDate, html, modal, mount, progressBar, raw, toast } from "../ui.js";
+import { aiLock, aiOptions, aiSelect, capabilities, picksAI, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
+import { $, $$, esc, fmtDate, html, icon, modal, mount, progressBar, raw, ring, stepper, toast } from "../ui.js";
 
 const FLAG = {
   unverified: ["fail", "검증 필요", "AI 가 쓴 숫자·날짜·이름이 근거 원문에 없습니다. 원문과 대조하세요."],
@@ -16,8 +16,8 @@ const ORIGIN = { llm: ["info", "AI"], rule: ["muted", "규칙"], user: ["ok", "�
 const STATUS = { draft: ["muted", "초안"], in_review: ["warn", "검토 중"], approved: ["ok", "승인"], published: ["info", "게시"],
   acknowledged: ["ok", "인수 확인"] };
 const INFO = [["org", "기관"], ["dept", "부서"], ["task", "담당 업무"], ["predecessor", "전임자(인계자)"], ["successor", "후임자(인수자)"], ["witness", "입회자(감독자)"], ["date", "인계일"]];
-const STEPS = [["draft", "① 초안"], ["in_review", "② 전임자 검토·수정"], ["approved", "③ 승인"], ["published", "④ 후임자에게 게시"],
-  ["acknowledged", "⑤ 후임자 인수 확인"]];
+const STEPS = [["draft", "초안"], ["in_review", "전임자 검토·수정"], ["approved", "승인"], ["published", "후임자에게 게시"],
+  ["acknowledged", "후임자 인수 확인"]];
 
 export async function render(main, { project, refreshNav }) {
   const pid = project.id;
@@ -27,11 +27,12 @@ export async function render(main, { project, refreshNav }) {
   let dirty = false;
   let filter = "all";
   let stopped = false;
+  let caps = null;
   const expanded = new Set();
   const clone = (x) => JSON.parse(JSON.stringify(x));
 
   async function load() {
-    h = await api.get(`/projects/${pid}/handover`);
+    [h, caps] = await Promise.all([api.get(`/projects/${pid}/handover`), capabilities().catch(() => null)]);
     sections = h.exists ? clone(h.content.sections) : [];
     info = clone(h.info || {});
     dirty = false;
@@ -63,16 +64,21 @@ export async function render(main, { project, refreshNav }) {
       <div id="remote"></div>
       ${h.exists ? statusCard() : emptyCard()}
       ${h.exists ? html`
-        ${infoCard()}
-        <div class="row" style="margin:14px 0 10px">
-          <div class="tabs" id="filter">
-            ${[["all", "전체"], ["flagged", `확인할 곳 ${flaggedCount()}`], ["todo", "확인 안 한 항목"]].map(([k, l]) =>
-              html`<button class="${filter === k ? "on" : ""}" data-filter="${k}">${l}</button>`)}
+        <div class="ho-layout">
+          <nav class="ho-toc" id="toc" aria-label="섹션 목차">${tocHtml()}</nav>
+          <div class="stack" style="gap:16px">
+            ${infoCard()}
+            <div class="row">
+              <div class="tabs" id="filter">
+                ${[["all", "전체"], ["flagged", `확인할 곳 ${flaggedCount()}`], ["todo", "확인 안 한 항목"]].map(([k, l]) =>
+                  html`<button class="${filter === k ? "on" : ""}" data-filter="${k}">${l}</button>`)}
+              </div>
+              <span class="spacer"></span>
+              <span class="tiny muted">항목을 누르면 고칩니다 · 출처를 누르면 원문이 옆에 열립니다</span>
+            </div>
+            <div class="stack" style="gap:16px" id="sections">${sections.map(sectionCard)}</div>
           </div>
-          <span class="spacer"></span>
-          <span class="tiny muted">항목을 누르면 고칠 수 있습니다 · 출처를 누르면 원문 위치가 보입니다</span>
         </div>
-        <div class="stack" id="sections">${sections.map(sectionCard)}</div>
         <div class="save-bar ${dirty ? "" : "hidden"}" id="save-bar" role="region" aria-label="저장">
           <span>저장하지 않은 수정이 있습니다.</span>
           <input class="input" id="save-comment" placeholder="수정 내용(선택)" style="max-width:260px">
@@ -86,7 +92,7 @@ export async function render(main, { project, refreshNav }) {
     return html`<div class="card empty" style="padding:40px 20px">
       <div style="font-size:16px;font-weight:700;margin-bottom:6px">아직 인수인계서 초안이 없습니다</div>
       <div class="muted small" style="margin-bottom:14px">올린 자료에서 담당 사무·현안·시기별 할 일·관계자·노하우를 찾아 사무 인계·인수서 서식으로 정리합니다.<br>
-        AI 없이(규칙 기반)도 만들 수 있고, AI(이 PC 모델 · 상용 API)를 쓰면 문장을 다듬습니다.</div>
+        AI 없이(규칙 기반)도 만들 수 있고, AI(외부 LLM API · LLM 서버)를 쓰면 문장을 다듬습니다.</div>
       <button class="btn primary" id="generate2">초안 만들기</button></div>`;
   }
 
@@ -100,31 +106,44 @@ export async function render(main, { project, refreshNav }) {
   function statusCard() {
     const st = h.stats;
     const [cls, label] = STATUS[h.status] || ["muted", h.status];
-    const cur = STEPS.findIndex(([k]) => k === h.status);
     const flagChips = Object.entries(st.flags).filter(([, n]) => n);
-    return html`<div class="card" style="margin-bottom:12px">
-      <div class="steps">${STEPS.map(([k, l], i) => html`<div class="step ${i < cur ? "done" : i === cur ? "now" : ""}">${l}</div>`)}</div>
-      <div class="row" style="margin-top:12px">
-        <span class="badge ${cls}">${label}</span><b>v${h.version_no}</b>
+    const pct = (a, b) => (b ? a / b : 0);
+    return html`<section class="card" style="margin-bottom:4px">
+      <div class="ho-hero">
+        <div>${stepper(STEPS, h.status)}</div>
+        <div class="row" style="justify-content:flex-end">
+          <label class="small muted" for="reviewer">검토자</label>
+          <input class="input" id="reviewer" value="${reviewer()}" placeholder="이름" style="width:120px;height:36px">
+          ${h.status === "approved" ? html`<button class="btn primary" data-action="publish">후임자에게 게시</button>` : ""}
+          ${["draft", "in_review"].includes(h.status) ? html`<button class="btn primary" data-action="approve" title="저장한 내용을 전임자가 확인했다고 표시">승인</button>` : ""}
+          ${["approved", "published", "acknowledged"].includes(h.status) ? html`<button class="btn" data-action="reopen">검토 다시 열기</button>` : ""}
+        </div>
+      </div>
+      <div class="ho-metrics">
+        <div class="ho-metric">${ring(pct(st.cited, st.items), { label: `${Math.round(100 * pct(st.cited, st.items))}` })}<div><b>${st.cited}<small class="muted" style="font-size:14px">/${st.items}</small></b><span>출처가 붙은 항목(%)</span></div></div>
+        <div class="ho-metric">${ring(pct(st.confirmed, st.items), { label: `${Math.round(100 * pct(st.confirmed, st.items))}` })}<div><b>${st.confirmed}</b><span>전임자가 확인한 항목</span></div></div>
+        <div class="ho-metric">${ring(pct(st.reviewed, st.sections), { label: `${st.reviewed}` })}<div><b>${st.reviewed}<small class="muted" style="font-size:14px">/${st.sections}</small></b><span>검토 끝낸 섹션</span></div></div>
+        <div class="ho-metric"><div style="display:grid;gap:4px">${flagChips.length ? flagChips.map(([f, n]) => html`<span class="flag ${FLAG[f][0]}" title="${FLAG[f][2]}">${FLAG[f][1]} ${n}</span>`)
+          : html`<span class="flag muted">표시 없음</span>`}</div></div>
+      </div>
+      <div class="row tiny faint" style="margin-top:14px"><span class="badge ${cls}">${label}</span><b class="small" style="color:var(--ink)">v${h.version_no}</b>
         ${h.published_version ? html`<span class="badge info">후임자 화면: 게시판 v${h.published_version}</span>` : html`<span class="badge outline">아직 게시 전</span>`}
-        ${h.approved_by ? html`<span class="small muted">승인 ${h.approved_by} · ${fmtDate(h.approved_at)}</span>` : ""}
-        <span class="spacer"></span>
-        <label class="small muted" for="reviewer">검토자</label>
-        <input class="input" id="reviewer" value="${reviewer()}" placeholder="이름" style="width:120px;height:32px">
-        ${h.status === "approved" ? html`<button class="btn primary sm" data-action="publish">후임자에게 게시</button>` : ""}
-        ${["draft", "in_review"].includes(h.status) ? html`<button class="btn sm" data-action="approve" title="저장한 내용을 전임자가 확인했다고 표시">승인</button>` : ""}
-        ${["approved", "published", "acknowledged"].includes(h.status) ? html`<button class="btn ghost sm" data-action="reopen">검토 다시 열기</button>` : ""}
-      </div>
-      <div class="row small" style="margin-top:10px">
-        <span>항목 <b>${st.items}</b></span><span class="faint">·</span>
-        <span>출처 연결 <b>${st.cited}</b>(${st.items ? Math.round(100 * st.cited / st.items) : 0}%)</span><span class="faint">·</span>
-        <span>AI 작성 <b>${st.ai_items}</b></span><span class="faint">·</span>
-        <span>확인함 <b>${st.confirmed}</b></span><span class="faint">·</span>
-        <span>검토 완료 섹션 <b>${st.reviewed}/${st.sections}</b></span>
-        ${flagChips.map(([f, n]) => html`<span class="badge ${FLAG[f][0]}" title="${FLAG[f][2]}">${FLAG[f][1]} ${n}</span>`)}
-      </div>
-      <div class="tiny faint" style="margin-top:6px">만든 방법: ${h.generated_with || "-"}</div>
-    </div>`;
+        ${h.approved_by ? html`<span>승인 ${h.approved_by} · ${fmtDate(h.approved_at)}</span>` : ""}
+        <span>· AI 작성 ${st.ai_items}개 · 만든 방법: ${h.generated_with || "-"}</span></div>
+    </section>`;
+  }
+
+  // 왼쪽 목차: 섹션마다 확인 진행 고리 · 확인할 곳 수(누르면 그 섹션으로)
+  function tocHtml() {
+    return html`<h3>섹션</h3>${sections.map((sec, si) => {
+      const n = sec.items.length;
+      const done = sec.items.filter((it) => it.review === "confirmed").length;
+      const look = sec.items.filter(needsLook).length;
+      return html`<a class="toc-link ${sec.review === "reviewed" ? "done" : ""}" href="#sec-${sec.key}" data-toc="${sec.key}">
+        <span class="toc-ring">${ring(sec.review === "reviewed" ? 1 : n ? done / n : 0, { size: 22, stroke: 3 })}</span>
+        <span class="t">${si + 1}. ${sec.title}</span>
+        <span class="c">${look ? html`<span class="flag warn">${look}</span>` : ""}${n}</span></a>`;
+    })}`;
   }
 
   function infoCard() {
@@ -146,10 +165,11 @@ export async function render(main, { project, refreshNav }) {
     const by = sec.generated_by && sec.generated_by !== "rules" ? sec.generated_by.split(":")[0] : "";
     return html`<section class="card ho-sec ${sec.review === "reviewed" ? "reviewed" : ""}" id="sec-${sec.key}">
       <div class="card-head">
-        <h2>${si + 1}. ${sec.title}</h2>
+        <span class="sec-no">${si + 1}</span><h2>${sec.title}</h2>
         ${by ? html`<span class="badge info" title="${sec.generated_by}">AI · ${by}</span>` : html`<span class="badge muted">규칙</span>`}
+        <span class="count">${sec.items.length}개</span>
         <div class="right">
-          <button class="btn ghost sm" data-review="${sec.key}" title="항목을 출처 원문과 대조해 맞지 않는 곳·고칠 문장을 제안합니다(저장된 판 기준)">AI 검토</button>
+          <button class="btn ghost sm" data-review="${sec.key}" title="항목을 출처 원문과 대조해 맞지 않는 곳·고칠 문장을 제안합니다(저장된 판 기준)">${caps?.features?.review?.available ? "AI 검토" : html`${icon("lock")}검토(규칙 대조)`}</button>
           <button class="btn ghost sm" data-regen="${sec.key}" title="이 섹션만 다시 만듭니다(다른 섹션은 그대로)">다시 만들기</button>
           <label class="check small"><input type="checkbox" data-sec-review="${si}" ${sec.review === "reviewed" ? "checked" : ""}> 검토 완료</label>
         </div>
@@ -190,6 +210,8 @@ export async function render(main, { project, refreshNav }) {
   function redrawSections() {
     const box = $("#sections");
     if (box) mount(box, html`${sections.map(sectionCard)}`);
+    const toc = $("#toc");
+    if (toc) mount(toc, tocHtml());
     bindItems();
   }
 
@@ -205,6 +227,12 @@ export async function render(main, { project, refreshNav }) {
     $$("[data-info]").forEach((el) => (el.oninput = () => { info[el.dataset.info] = el.value; markDirty(); }));
     $$("#filter button").forEach((b) => (b.onclick = () => { filter = b.dataset.filter; $$("#filter button").forEach((x) => x.classList.toggle("on", x === b)); redrawSections(); }));
     $("#save").onclick = save;
+    $("#toc").onclick = (e) => {
+      const a = e.target.closest("[data-toc]");
+      if (!a) return;
+      e.preventDefault();  // 주소(#/p/…)는 그대로 두고 그 섹션으로만 움직인다
+      $(`#sec-${a.dataset.toc}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
     $("#revert").onclick = () => { if (confirm("저장하지 않은 수정을 버릴까요?")) load(); };
     bindItems();
   }
@@ -466,6 +494,7 @@ export async function render(main, { project, refreshNav }) {
     try { opts = await aiOptions(true); } catch (err) { return toast(err.message, true); }
     modal(only ? "섹션 다시 만들기" : (h.exists ? "초안 다시 만들기" : "인수인계서 초안 만들기"), (body, close) => {
       mount(body, html`<form id="gen-form" class="stack" style="gap:12px">
+        ${aiLock(caps, "draft")}
         <div class="field"><label for="gen-ai">쓸 AI</label>${aiSelect("gen-ai", opts, "", "draft")}
           <div class="tiny muted" id="gen-ai-note"></div></div>
         ${only ? html`<div class="small">다시 만들 섹션: <b>${h.sections.find((s) => s.key === only[0])?.title}</b> — 다른 섹션(고친 내용 포함)은 그대로 둡니다.</div>` : html`
@@ -481,10 +510,11 @@ export async function render(main, { project, refreshNav }) {
       const note = () => {
         const v = $("#gen-ai", body).value || opts.active;
         const o = opts.options.find((x) => x.key === v);
-        const txt = v === "none" || !o || o.kind === "none" ? "자료에서 찾은 문장·표를 그대로 정리합니다(몇 초)."
+        const txt = !picksAI($("#gen-ai", body).value, opts, "draft") || !o || o.kind === "none" ? "규칙 초안: 자료에서 찾은 문장·표·날짜·연락처를 그대로 정리합니다(몇 초 · AI 없이)."
           : o.kind === "api" ? "외부 API 로는 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 답에서 되돌립니다. 섹션 8개를 함께 보내 1분 안팎 걸립니다(사용료 발생)."
             : o.kind === "local" ? "이 PC 에서 실행합니다(자료가 밖으로 나가지 않음). CPU 는 섹션마다 1~2분, GPU 는 10~20초 걸립니다. 처음이면 모델을 내려받습니다."
-              : "로컬 서버(Ollama 등)로 보냅니다.";
+              : o.external ? "다른 PC 의 LLM 서버로 보냅니다. 외부 API 처럼 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 답에서 되돌립니다(섹션마다 몇 초~십여 초)."
+                : "이 PC 의 LLM 서버(GPU)로 보냅니다. 자료가 이 PC 밖으로 나가지 않습니다(섹션마다 몇 초~십여 초).";
         $("#gen-ai-note", body).textContent = txt;
       };
       $("#gen-ai", body).onchange = note;

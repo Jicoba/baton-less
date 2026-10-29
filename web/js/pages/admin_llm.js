@@ -1,8 +1,8 @@
-// 관리자: LLM 모델 — 상용 API(Claude·ChatGPT)와 공통기반 모델(Gemma·EXAONE, 이 PC)을 고르고 연결을 시험한다
+// 관리자: LLM 모델 — 외부 LLM API(Claude·ChatGPT·Gemini)와 LLM 서버(Gemma·EXAONE — 이 PC 바로 실행·서버)를 고르고 연결을 시험한다
 import { api, waitJob } from "../api.js";
 import { $, $$, fmtDate, fmtNum, html, modal, mount, progressBar, toast } from "../ui.js";
 
-const KIND = { local: ["이 PC(CPU)", "info"], server: ["로컬 서버", "muted"], api: ["외부 API", "warn"], none: ["AI 없음", "muted"] };
+const KIND = { local: ["LLM 서버 · 이 PC 바로 실행", "info"], server: ["LLM 서버", "muted"], api: ["외부 LLM API", "warn"], none: ["AI 없음", "muted"] };
 const STATE = { ready: "ok", missing: "muted", downloading: "info", error: "fail", off: "muted" };
 const mb = (n) => (n >= 1000 ? `${(n / 1024).toFixed(1)}GB` : `${fmtNum(n)}MB`);
 
@@ -181,7 +181,7 @@ export async function renderLLM(box) {
       const notes = [];
       if (p.kind === "local") {
         if (!p.downloaded_mb) notes.push(`처음 쓸 때 모델 파일 ${mb(p.info.download_mb || 0)}를 Hugging Face 에서 내려받습니다(설치는 필요 없음).`);
-        notes.push("이 PC 의 CPU 로 생성하므로 상용 API 보다 느립니다. 자료는 외부로 나가지 않습니다.");
+        notes.push("이 PC 의 CPU 로 생성하므로 외부 API 보다 느립니다. 자료는 외부로 나가지 않습니다.");
         if (!p.fits) notes.push(`이 PC 메모리(${st.memory.total_gb}GB)가 권장(${p.info.min_ram_gb}GB)보다 작습니다.`);
       }
       if (p.external) notes.push("외부 API 로 보낼 때는 개인정보를 가명으로 바꿔 보냅니다. 사용료가 듭니다.");

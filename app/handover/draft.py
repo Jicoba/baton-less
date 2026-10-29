@@ -774,18 +774,20 @@ def output_tokens(sec: HandoverSectionCfg, profile_key: str | None = None) -> in
     """이 PC 모델의 섹션별 출력 토큰: 일정처럼 항목이 많은 섹션은 길게(잘리면 JSON 이 깨진다).
     상용 API 는 None(프로필의 max_tokens) — 넉넉히 둔다."""
     prof = get_settings().llm.profiles.get(profile_key or "")
-    if prof is not None and prof.provider != "local":
+    if prof is not None and prof.provider != "local" and prof.kind != "server":
         return None
-    return 3000 if sec.max_items > 15 else 1500
+    return 3000 if sec.max_items > 15 else 1500  # 이 PC 모델·로컬 서버: 출력 몫만큼 근거를 더 읽는다
 
 
 def evidence_budget(profile_key: str, out: int = 1500) -> tuple[int, int]:
-    """(근거 글자 수, 근거 개수). 이 PC 모델은 문맥 길이(max_context)에 맞춰 줄인다."""
+    """(근거 글자 수, 근거 개수). 이 PC 모델·로컬 서버(내 PC LLM 서버·Ollama)는 문맥 길이(max_context)에 맞춰 줄인다
+    — 서버는 문맥을 넘는 입력의 앞부분(지시문)을 잘라 버리므로 미리 맞춘다."""
     s = get_settings()
     prof = s.llm.profiles.get(profile_key)
     chars, count = s.handover.evidence_chars, s.handover.evidence_count
-    if prof is not None and prof.provider == "local":
-        limit = llm.get_llm(profile_key).context_limit       # GPU 로 돌면 더 길다(max_context_gpu)
+    if prof is not None and (prof.provider == "local" or prof.kind == "server"):
+        # 이 PC 모델은 GPU 로 돌면 더 길다(max_context_gpu). 서버는 프로필의 max_context(서버가 정한 num_ctx)
+        limit = llm.get_llm(profile_key).context_limit if prof.provider == "local" else prof.max_context
         out_tokens = min(out, limit // 2)
         room = max(limit - out_tokens - 900, 400)             # 지시·형식 안내 몫을 뺀다
         chars = min(chars, int(room * 1.1))                   # 한국어는 대략 1토큰 ≈ 1~1.5글자

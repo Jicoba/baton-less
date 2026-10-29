@@ -58,6 +58,8 @@ class DocumentFile(Base):
     __tablename__ = "document_files"
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
     data: Mapped[bytes] = mapped_column(LargeBinary)
+    # HWP 를 HWPX 로 바꾼 변환본(app/convert). 추출·원문 미리보기·내려받기에 쓴다. 원본(data)은 그대로 둔다.
+    converted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
 
 class Segment(Base):
@@ -177,7 +179,7 @@ class QALog(Base):
     question: Mapped[str] = mapped_column(Text)
     answer: Mapped[str] = mapped_column(Text, default="")
     citations: Mapped[list] = mapped_column(JSONB, default=list)
-    mode: Mapped[str] = mapped_column(String(20), default="rules")  # llm | rules
+    mode: Mapped[str] = mapped_column(String(20), default="rules")  # llm | rules | skip(AI 를 부르지 않음) | fallback(AI 실패)
     model: Mapped[str] = mapped_column(String(200), default="")
     basis: Mapped[str] = mapped_column(String(100), default="")     # 근거로 쓴 인수인계서 판
     feedback: Mapped[str] = mapped_column(String(10), default="")   # up | down

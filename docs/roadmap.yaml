@@ -6,7 +6,7 @@
 #  기능을 끝내면 status·done 날짜를 고치고, 점검을 만들 수 있으면 check 를 붙입니다.
 #  참고 사례에서 가져온 기능이면 app/catalog.py 의 기능 상태도 함께 고칩니다.
 # ─────────────────────────────────────────────────────────────
-updated: 2026-10-27
+updated: 2026-10-29
 
 stages:
   - id: S0
@@ -336,7 +336,7 @@ stages:
         status: done
         done: 2026-10-23
       - id: S6-6
-        title: 이 PC 모델 GPU 가속 (CUDA, KV 캐시 GPU 유지) — run-gpu.bat, 문맥 16K
+        title: 이 PC 모델 GPU 가속 (CUDA, KV 캐시 GPU 유지) — run.bat(GPU 자동), 문맥 16K
         status: done
         done: 2026-10-25
         note: RTX 4070 Ti SUPER 실측 EXAONE 2.4B 생성 초당 84토큰·입력 2,600토큰(CPU 의 7·30배). DirectML 은 생성이 CPU 보다 느려 채택 안 함, GPT-OSS 20B ONNX 는 MoE 커널 미지원으로 출력이 깨져 제외
@@ -439,12 +439,42 @@ stages:
         done: 2026-10-28
         check: preview
       - id: S9-5
-        title: 같은 망 여러 PC 에서 함께 쓰기 — run-lan.bat · 접속 주소 출력 · 다른 PC 가 저장한 새 판 알림
+        title: 같은 망 여러 PC 에서 함께 쓰기 — run.bat lan · 접속 주소 출력 · 다른 PC 가 저장한 새 판 알림
         status: done
         done: 2026-10-28
       - id: S9-6
         title: 시험실로 기능별 기본 모델 정하기(GPU·상용 API 실측 후 config.yaml llm.tasks 권장값)
         status: todo
+
+  - id: S10
+    title: 고도화 — LLM 연결 3종 · HWP→HWPX · 화면 재설계
+    goal: 상용 API 3종 · 내 PC LLM 서버 · AI 없음 제한으로 모델 비종속을 넓히고, 화면을 디자인 시스템으로 다시 만든다(docs/05)
+    items:
+      - id: S10-1
+        title: Gemini(OpenAI 호환 엔드포인트) — 상용 API 3종(Claude · ChatGPT · Gemini)을 .env 키 하나로 고름
+        status: done
+        done: 2026-10-29
+      - id: S10-2
+        title: 내 PC LLM 서버(llm-server/) — Ollama 앞단 OpenAI 호환 API · API 키 · 16GB VRAM 적합성 카탈로그 · 상태 화면
+        status: done
+        done: 2026-10-29
+        note: 공통기반 2종 실측(EXAONE 3.5 7.8B 재현율 96%·질의응답 78% / Gemma 4 12B 96%·100%, RTX 4070 Ti SUPER)
+      - id: S10-3
+        title: AI 없음 제한 — 기능별 사용 가능 판정(키·서버 응답·모델 파일) · 화면 잠금·안내 · API 409
+        status: done
+        done: 2026-10-29
+      - id: S10-4
+        title: AI 기능 추가 — 문서 요약(근거 번호) · 자료 분류 AI 보정(규칙이 애매한 문서만)
+        status: done
+        done: 2026-10-29
+      - id: S10-5
+        title: HWP → HWPX 변환(내장 변환기 · 한컴오피스 COM 선택) — 변환본으로 추출·미리보기·내려받기
+        status: done
+        done: 2026-10-29
+      - id: S10-6
+        title: 화면 재설계(DESIGN-apple.md) — 상단 내비 · 프로젝트 · 자료 분포 · 인수인계서 단계·목차·출처 서랍 · 월 격자 달력 · 후임자 홈 · AI 설정
+        status: done
+        done: 2026-10-29
 
   - id: S8
     title: 배포·제출
@@ -455,7 +485,7 @@ stages:
         status: ready
         note: deploy/cloudrun.sh 준비. HF Docker Space 유료·Render 512MB·Supabase 1주 정지로 제외(docs/03_배포_및_실행환경.md)
       - id: S8-6
-        title: 더블클릭 실행(run.bat · run-gpu.bat · run.sh) — 단일 실행파일 대신
+        title: 더블클릭 실행(run.bat · run.sh — GPU 자동 · lan · cpu) — 단일 실행파일 대신
         status: done
         done: 2026-10-25
       - id: S8-7

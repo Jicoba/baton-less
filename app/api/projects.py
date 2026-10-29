@@ -13,7 +13,7 @@ from .. import preview, workspace
 from ..db import get_db
 from ..diff import compare, segment_blocks, similar_names
 from ..export import markdown_file, project_markdown_zip
-from ..ingest import Registered, expand_zip, process_project, register_file
+from ..ingest import Registered, converted_hwpx, expand_zip, process_project, register_file
 from ..jobs import JobBusy, active_job, job_out, start_job
 from ..models import Chunk, Document, DocumentFile, Handover, HandoverQuestion, Job, PIIFinding, Project, Segment
 from ..pii import TYPE_LABELS
@@ -251,6 +251,18 @@ def download_original(did: int, inline: bool = False, db: Session = Depends(get_
     return download(row.data, doc.filename)
 
 
+@router.get("/documents/{did}/hwpx")
+def download_converted(did: int, db: Session = Depends(get_db)):
+    """HWP 문서를 HWPX 로 바꾼 변환본 내려받기(원본 HWP 는 그대로)."""
+    doc = get_document_or_404(db, did)
+    if doc.ext != "hwp":
+        raise HTTPException(400, "HWP 문서만 HWPX 변환본이 있습니다.")
+    data = converted_hwpx(db, doc)
+    if data is None:
+        raise HTTPException(404, "HWPX 로 바꾸지 못한 문서입니다(배포용·암호·손상 문서 등). 원본을 내려받으세요.")
+    return download(data, doc.filename[:-4] + ".hwpx")
+
+
 @router.get("/documents/{did}/preview")
 def preview_document(did: int, deid: bool = False, db: Session = Depends(get_db)):
     """원문 미리보기(HTML): 원본을 원래 모양에 가깝게 그린다. deid=true 면 글자의 개인정보를 프로젝트 방식으로 바꿔 보여 준다.
@@ -264,7 +276,10 @@ def preview_document(did: int, deid: bool = False, db: Session = Depends(get_db)
     def segments():
         return db.scalars(select(Segment).where(Segment.document_id == did).order_by(Segment.ord)).all()
 
-    body = preview.render(doc.ext, doc.filename, row.data, segments, doc.meta, masker)
+    ext, name, data = doc.ext, doc.filename, row.data
+    if doc.ext == "hwp" and (hwpx := converted_hwpx(db, doc)):  # HWP 는 HWPX 변환본으로 그린다(출처 위치 id 가 같다)
+        ext, name, data = "hwpx", doc.filename[:-4] + ".hwpx", hwpx
+    body = preview.render(ext, name, data, segments, doc.meta, masker)
     return Response(body, media_type="text/html; charset=utf-8",
                     headers={"Content-Security-Policy": preview.CSP, "X-Content-Type-Options": "nosniff",
                              "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})

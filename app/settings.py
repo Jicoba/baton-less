@@ -1,17 +1,31 @@
 """설정 읽기: config.yaml + .env(환경변수)."""
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ROOT_DIR = Path(__file__).resolve().parents[1]  # 저장소 루트
 _ENV_PATTERN = re.compile(r"\$\{([A-Z0-9_]+)(?::-([^}]*))?\}")
+_SAME_PC_HOSTS = {"localhost", "host.docker.internal"}  # 컨테이너에서 같은 PC 의 서버를 부르는 이름 포함
+
+
+def is_same_pc_url(url: str) -> bool:
+    """서버 주소가 이 PC(127.0.0.1 · localhost)인가. 비어 있으면 이 PC 로 본다."""
+    host = (urlsplit(url).hostname or "") if url else ""
+    if not host or host in _SAME_PC_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class AppSection(BaseModel):
@@ -123,12 +137,16 @@ class LLMInfo(BaseModel):
 
 
 class LLMProfile(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     label: str = ""
     provider: str  # anthropic | openai | local | none
     model: str = ""
     base_url: str = ""
     api_key_env: str = ""
-    external: bool = False      # 외부 서비스면 개인정보를 가명처리한 글만 보낸다
+    # 외부로 보내는가(그러면 개인정보를 가명처리한 글만 보낸다): true | false | auto(서버 주소가 이 PC 면 false, 다른 PC·인터넷이면 true)
+    external_mode: str = Field(default="false", alias="external")
+    server: bool = False        # 직접 띄운 LLM 서버(내 PC LLM 서버 · Ollama · vLLM) — 외부로 보내도 화면에서는 '서버'로 묶는다
     max_tokens: int = 4096      # 한 번에 생성할 최대 토큰(요청에서 따로 정하지 않을 때)
     temperature: float | None = None  # 비우면 모델 기본값(Claude 최신 모델·OpenAI 추론 모델은 보내지 않는다)
     # anthropic(Claude)
@@ -151,17 +169,28 @@ class LLMProfile(BaseModel):
     draft_format: str = "json"
     info: LLMInfo = Field(default_factory=LLMInfo)
 
+    @field_validator("external_mode", mode="before")
+    @classmethod
+    def _external_text(cls, v):
+        return str(v).strip().lower() if v is not None else "false"
+
+    @property
+    def external(self) -> bool:
+        if self.external_mode == "auto":
+            return not is_same_pc_url(self.base_url)
+        return self.external_mode in ("1", "true", "yes", "on")
+
     @property
     def api_key(self) -> str:
         return os.environ.get(self.api_key_env, "") if self.api_key_env else ""
 
     @property
     def kind(self) -> str:
-        """local(이 PC) | server(Ollama·vLLM 등 로컬 서버) | api(외부 상용 API) | none"""
+        """local(이 PC) | server(내 PC LLM 서버·Ollama·vLLM 등 직접 띄운 서버) | api(외부 상용 API) | none"""
         if self.provider == "local":
             return "local"
         if self.provider in ("anthropic", "openai"):
-            return "api" if self.external else "server"
+            return "server" if self.server or not self.external else "api"
         return "none"
 
 
@@ -186,6 +215,7 @@ class IngestSection(BaseModel):
     exclude_dirs: list[str] = Field(default_factory=list)
     exclude_files: list[str] = Field(default_factory=list)
     max_chars_per_file: int = 300_000
+    hwp_convert: str = "builtin"   # HWP → HWPX 변환: builtin | hancom | auto | off (app/convert)
 
 
 class HandoverSectionCfg(BaseModel):

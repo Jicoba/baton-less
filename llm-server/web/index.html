@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Baton LLM 서버</title>
+  <meta name="description" content="내 PC(GPU)에 올린 공통기반 모델을 OpenAI 호환 API 로 제공하는 서버의 상태 화면">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <nav class="gnav" aria-label="전역">
+    <div class="gnav-in">
+      <span class="brand">Baton LLM 서버</span>
+      <a href="#models">모델</a>
+      <a href="#connect">연결</a>
+      <a href="#requests">요청 기록</a>
+      <span class="spacer"></span>
+      <span id="health" class="pill-dark">확인 중</span>
+    </div>
+  </nav>
+  <main id="app">
+    <section class="tile parchment hero">
+      <h1>내 PC 의 모델을, API 로.</h1>
+      <p class="lead">이 PC 의 GPU 에 맞는 공통기반 모델을 골라 받고, 다른 PC 와 웹 체험판이 OpenAI 호환 API 로 씁니다.</p>
+      <div id="hw" class="hw"></div>
+    </section>
+    <section class="tile" id="models">
+      <div class="wrap">
+        <div class="sec-head"><h2>모델</h2>
+          <div class="seg" role="tablist" id="filter">
+            <button data-f="fit" class="on">이 PC 에서 돌 수 있는 모델</button>
+            <button data-f="installed">설치됨</button>
+            <button data-f="all">전체</button>
+          </div></div>
+        <p class="caption muted">판정은 모델 파일 + 문맥 KV 캐시 + 여유를 이 PC 의 GPU·RAM 과 비교한 값입니다. 불러온 뒤에는 실제 GPU 사용량으로 바뀝니다.</p>
+        <div id="model-grid" class="grid"></div>
+      </div>
+    </section>
+    <section class="tile dark" id="connect">
+      <div class="wrap">
+        <h2>연결</h2>
+        <p class="lead-sm">Baton-less 의 <b>AI 설정 → LLM 서버</b>에 주소와 키를 넣거나, <code>.env</code> 에 아래 값을 적습니다.</p>
+        <div id="conn" class="conn"></div>
+      </div>
+    </section>
+    <section class="tile" id="requests">
+      <div class="wrap">
+        <div class="sec-head"><h2>요청 기록</h2><span class="caption muted">본문은 저장하지 않고 통계만 남깁니다 · 최근 50건</span></div>
+        <div id="req" class="card"></div>
+      </div>
+    </section>
+    <section class="tile parchment">
+      <div class="wrap">
+        <div class="sec-head"><h2>시험</h2><span class="caption muted">기본 모델(또는 고른 모델)에 짧게 묻습니다</span></div>
+        <div class="card test">
+          <select id="t-model" class="input"></select>
+          <input id="t-prompt" class="input grow" value="공공기관 업무 인수인계서에 꼭 들어가야 할 항목 세 가지를 한 줄씩 쓰세요.">
+          <button id="t-run" class="btn primary">묻기</button>
+          <pre id="t-out" class="out hidden"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="foot">Baton LLM 서버 · 엔진 위의 OpenAI 호환 앞단 · 모델은 각 라이선스를 따릅니다</footer>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

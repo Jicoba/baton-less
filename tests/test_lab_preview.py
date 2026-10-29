@@ -122,7 +122,7 @@ def test_lab_runs_without_saving(client, project, monkeypatch):
     out = _lab(client, project, feature="qa", profiles=["none", "claude"], question="대강당 대관은 언제까지 확정해야 하나요?")
     rules, ai = out["runs"]
     assert rules["device"] == "규칙" and rules["output"]["mode"] == "rules" and rules["ai"]["calls"] == 0
-    assert ai["device"] == "상용 API" and ai["output"]["mode"] == "llm" and ai["ai"]["calls"] == 1
+    assert ai["device"] == "외부 API" and ai["output"]["mode"] == "llm" and ai["ai"]["calls"] == 1
     assert ai["ai"]["tokens_per_s"] == 25.0 and ai["calls"][0]["sent"]
     assert len(client.get(f"/api/projects/{project}/qa").json()) == qa_before  # 질문 기록에 남기지 않음
 
@@ -148,6 +148,7 @@ def test_review_rules_and_ai(client, project, monkeypatch):
         return llm.LLMResult(text="{}", data=data, profile="claude", model="fake", kind="api", external=True)
 
     monkeypatch.setattr(llm, "generate", fake_generate)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")  # 쓸 수 있는 AI 로 판정되게(호출은 가짜)
     r = client.post(f"/api/projects/{project}/handover/review", json={"section": "issues", "profile": "claude"})
     job = wait_job(client, r.json()["job"]["id"])
     assert job["status"] == "done", job

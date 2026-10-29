@@ -1,10 +1,14 @@
-"""ChatGPT(OpenAI API) · OpenAI 호환 서버 어댑터 — /chat/completions (httpx).
+"""ChatGPT(OpenAI API) · Gemini · OpenAI 호환 서버 어댑터 — /chat/completions (httpx).
 
-하나의 어댑터로 OpenAI 와, 같은 형식을 제공하는 로컬 서버(Ollama · vLLM · LM Studio · llama.cpp server)를 잇는다.
-base_url 만 바꾸면 되고, 로컬 서버는 API 키가 없어도 된다(external: false 면 개인정보 가명처리도 하지 않는다).
+하나의 어댑터로 OpenAI 와, 같은 형식을 제공하는 곳을 잇는다.
+  - Gemini: Google 의 OpenAI 호환 엔드포인트(generativelanguage.googleapis.com/v1beta/openai)
+  - 내 PC LLM 서버(llm-server/) · Ollama · vLLM · LM Studio · llama.cpp server
+base_url 만 바꾸면 되고, 이 PC 의 서버는 API 키가 없어도 된다. 서버 프로필(server: true)은 external: auto 로 두어
+주소가 이 PC 면 원문 그대로, 다른 PC·인터넷이면 상용 API 처럼 개인정보를 가명처리해 보낸다(app/llm/__init__.py generate).
 """
 from __future__ import annotations
 
+import threading
 import time
 
 import httpx
@@ -30,25 +34,78 @@ def _raise_for(resp: httpx.Response, who: str) -> None:
     raise LLMError(f"{who} 오류({resp.status_code}): {detail}")
 
 
+PING_TTL = 20.0  # 서버 응답 확인 결과를 이만큼(초) 재사용한다(화면이 자주 물어도 서버를 두드리지 않게)
+_ping_cache: dict[str, tuple[float, bool, str]] = {}
+_ping_lock = threading.Lock()
+
+
 class OpenAILLM(LLM):
     @property
     def is_openai(self) -> bool:
         return "api.openai.com" in self.profile.base_url
 
+    @property
+    def is_gemini(self) -> bool:
+        return "generativelanguage.googleapis.com" in self.profile.base_url
+
+    @property
+    def who(self) -> str:
+        if self.is_openai:
+            return "OpenAI API"
+        if self.is_gemini:
+            return "Gemini API"
+        return f"LLM 서버({self.profile.base_url})"
+
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self.profile.api_key}"} if self.profile.api_key else {}
+
     def status(self) -> dict:
-        if self.profile.external and get_settings().app.offline:
+        # 직접 띄운 서버(kind server)는 다른 PC 에 있어도 오프라인 모드에서 쓴다(폐쇄망의 기관 GPU 서버). 연결은 ping 으로 확인한다.
+        if self.profile.kind == "server":
+            where = "이 PC" if not self.profile.external else "다른 PC"
+            return {"state": "ready", "message": f"{where}의 LLM 서버 {self.profile.base_url} (연결은 호출할 때 확인)"}
+        if get_settings().app.offline:
             return {"state": "error", "message": "오프라인 모드에서는 외부 API 를 쓰지 않습니다."}
         if self.profile.api_key_env and not self.profile.api_key:
             return {"state": "error", "message": f".env 에 {self.profile.api_key_env} 가 없습니다."}
-        if self.profile.external:
-            return {"state": "ready", "message": "API 키 있음(연결은 호출할 때 확인)"}
-        return {"state": "ready", "message": f"로컬 서버 {self.profile.base_url} (연결은 호출할 때 확인)"}
+        return {"state": "ready", "message": "API 키 있음(연결은 호출할 때 확인)"}
+
+    def list_models(self, timeout: float = 5.0) -> list[dict]:
+        """서버가 제공하는 모델 목록(GET /models). 내 PC LLM 서버는 적합성(fit)·용량 같은 덧붙인 정보도 준다."""
+        url = self.profile.base_url.rstrip("/") + "/models"
+        try:
+            resp = httpx.get(url, headers=self._headers(), timeout=timeout)
+        except httpx.HTTPError as e:
+            raise LLMError(f"{self.who}에 연결할 수 없습니다: {e}") from e
+        _raise_for(resp, self.who)
+        rows = resp.json().get("data") or []
+        return [r for r in rows if isinstance(r, dict) and r.get("id")]
+
+    def ping(self, force: bool = False) -> tuple[bool, str]:
+        """로컬·내 PC 서버가 응답하는지(모델 목록을 받아 본다). 결과는 PING_TTL 초 동안 재사용한다."""
+        key = f"{self.profile.base_url}|{self.profile.api_key[-6:]}"
+        now = time.monotonic()
+        with _ping_lock:
+            hit = _ping_cache.get(key)
+        if hit and not force and now - hit[0] < PING_TTL:
+            return hit[1], hit[2]
+        try:
+            ids = [r["id"] for r in self.list_models(timeout=2.0)]
+            ok = True
+            msg = f"응답함 · 모델 {len(ids)}개"
+            if self.profile.model and ids and self.profile.model not in ids:
+                ok, msg = False, f"서버에 '{self.profile.model}' 모델이 없습니다(있는 모델: {', '.join(ids[:5])})"
+        except LLMError as e:
+            ok, msg = False, str(e)
+        with _ping_lock:
+            _ping_cache[key] = (now, ok, msg)
+        return ok, msg
 
     def generate(self, messages, system="", schema=None, max_tokens=None) -> LLMResponse:
         st = self.status()
         if st["state"] != "ready":
             raise LLMError(st["message"])
-        who = "OpenAI API" if self.is_openai else f"LLM 서버({self.profile.base_url})"
+        who = self.who
         mode = self.profile.json_mode if schema is not None else "none"
         sys_text = system + (schema_instruction(schema) if schema is not None and mode != "json_schema" else "")
         body: dict = {
@@ -67,7 +124,7 @@ class OpenAILLM(LLM):
         elif mode == "json_object":
             body["response_format"] = {"type": "json_object"}
 
-        headers = {"Authorization": f"Bearer {self.profile.api_key}"} if self.profile.api_key else {}
+        headers = self._headers()
         url = self.profile.base_url.rstrip("/") + "/chat/completions"
         started = time.perf_counter()
         try:

@@ -12,9 +12,14 @@
   / (팀 추가) **민감정보 자동 탐지·비식별화** 프로그램 / (팀 추가) **HWP·PDF·엑셀 데이터·구조 추출기**
 - 선택 기능: 연간 업무 달력, R&R·연락망·현안, 공식문서·개인메모 구분과 누락·충돌·불확실 표시, 후임자 질의응답,
   후임자 맞춤 업무매뉴얼, 문서시스템 API 연계 구조
-- 모델: 상용 API(Claude 또는 ChatGPT)로 연동하고, LLM 호출 계층을 추상화해 **설정(config.yaml/.env 또는 화면)만으로 교체**.
-  상용 API 1종 + 공통기반 오픈모델 1종(Gemma·EXAONE)으로 주요 기능이 도는 것을 구동안내서·시연영상에서 보인다.
-  운영본(웹)은 상용 API 로 시연, 구동영상·안내서에는 로컬 PC(RTX 4070 Ti SUPER 16GB, RAM 32GB)에 올린 공통기반 모델 1~2종.
+- 모델: 상용 API(Claude · ChatGPT · Gemini)로 연동하고, LLM 호출 계층을 추상화해 **설정(config.yaml/.env 또는 화면)만으로 교체**.
+  상용 API 1종 + 공통기반 오픈모델 2종으로 주요 기능이 도는 것을 구동안내서·시연영상에서 보인다.
+  운영본(웹)은 상용 API 로 시연, 구동영상·안내서에는 **내 PC LLM 서버**(`llm-server/`, RTX 4070 Ti SUPER 16GB · RAM 32GB, Ollama)의
+  EXAONE 3.5 7.8B · Gemma 4 12B(QAT)(2026-10-29 실측: 재현율 96% · 출처 일치 100% · 질의응답 78% / 100%).
+- **AI 없음은 명시적 제한**: 쓸 수 있는 AI 가 없으면 AI 기능(분류·요약·초안 다듬기·AI 검토·AI 답변·AI 매뉴얼)을 화면에서 '제한'으로 막고 API 는 409.
+  규칙 기능(규칙 초안·검색·달력·개인정보·내려받기)은 그대로 — 조용히 규칙으로 대신하지 않는다(`app/llm/capabilities.py`).
+- 방향 결정(2026-10-29, `docs/05_고도화_계획서.md`): Baton-less 를 베이스로 유지(task-baton 은 보관·참고), 화면은 `DESIGN-apple.md` 디자인 시스템,
+  HWP 는 HWPX 로 바꿔 처리.
 
 ## 2. 설계 원칙 (기본사항 정리.md)
 
@@ -70,20 +75,27 @@
 - 현재 완료: S0~S3 · S4 초안·출처(규칙 + AI, 출처 대조·보정, 원문 바뀜) · S5 검토·판·승인 전 점검·승인·게시·인수 확인·HWPX ·
   S6 LLM(Claude·ChatGPT·이 PC 의 Gemma·EXAONE, KV 캐시 재사용, 화면 [AI 설정]·API 키) · S7 달력(ICS)·R&R·연락망(엑셀)·성격 분류·
   질의응답·업무매뉴얼·문서시스템 연계·전임자 질문함·후임자 홈·완료 보고 + 참고 사례 기능 ·
-  S9 기능 시험실(`#/p/{id}/lab`)·기능별 AI(`llm.tasks`)·초안 AI 검토(`handover/review.py`)·원문 미리보기(`app/preview/`)·같은 망 공유(`run-lan.bat`). 설계 `docs/04`.
+  S9 기능 시험실(`#/p/{id}/lab`)·기능별 AI(`llm.tasks`)·초안 AI 검토(`handover/review.py`)·원문 미리보기(`app/preview/`)·같은 망 공유(`run.bat lan`). 설계 `docs/04`.
+  S10 고도화(`docs/05`): Gemini · 내 PC LLM 서버(`llm-server/`) · AI 기능 제한(`llm/capabilities.py`) · 문서 요약·AI 분류(`handover/summarize.py`) ·
+  HWP→HWPX(`app/convert/`) · 화면 재설계(디자인 시스템 · 상단 내비 · 월 격자 달력 · 섹션 목차 · 출처 서랍).
   다음: S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상 · S1-13 제목 계층 · S1-12 OCR. 계획: 2026-10-27 보강 계획(L 트랙 우선).
 - **최우선 기준: 외부 서버·GPU 없이 이 PC CPU 로 정확도·품질·속도.** 바꾸면 `scripts/bench_handover.py`(정답셋 `app/handover/evaluate.py`)로
   규칙·Gemma·EXAONE(CPU)을 재서 확인한다. 결과는 `data/bench/`(저장소 제외). 정답셋은 모의데이터에서 뽑았으므로 모의데이터를 바꾸면 함께 고친다.
 - 기능별 모델은 `llm.task_key('draft'|'review'|'qa'|'manual')`(화면 > `config.yaml` `llm.tasks` > active). 시험실은 `llm.capture()` 로 호출을 모은다.
-- AI 기능은 `app.llm.generate()` 만 부르고, `LLMUnavailable`·실패면 규칙 결과를 쓴다. 이 PC 모델용 출력 한도·근거 양은
+- AI 기능은 `app.llm.generate()` 만 부르고, `LLMUnavailable`·실패면 규칙 결과를 쓴다. AI 가 꼭 필요한 요청(API)은 먼저 `capabilities.require(기능, 프로필)` 로
+  막는다(쓸 AI 없으면 `AIRequired` → 409). 새 AI 기능은 `capabilities.FEATURES` 와 `llm.TASKS` 에 함께 적고, 화면은 `ai.js` 의 `aiLock`·`aiSelect` 를 쓴다. 이 PC 모델용 출력 한도·근거 양은
   `app/handover/draft.py` 의 `output_tokens`·`evidence_budget`·`focus_evidence`, 질의응답은 `qa.py` 의 `QA_LOCAL_CHARS`·`MIN_COVERAGE`.
   CPU 에서 AI 를 쓰지 않을 섹션은 `config.yaml` 의 `cpu: rules`, 이 PC 모델 응답 형식은 프로필의 `draft_format`(json|lines).
 - 기존 테이블에 열을 더하면 `app/db.py` 의 `ADDED_COLUMNS` 에 적는다(앱 시작 때 `ALTER TABLE … ADD COLUMN IF NOT EXISTS`).
 - 인수인계서 섹션은 `config.yaml` 의 `handover.sections`('사무 인계·인수서' 표준 서식 + 시기별 할 일·R&R·노하우). 연락망·문서 목록·폴더·예산은
   정확성을 위해 늘 규칙(mode: rules). 초안·답에는 주민번호·계좌·카드 같은 민감정보를 남기지 않는다(`draft.mask_sensitive`).
 - 시제품 커밋 `06f8e18`(로컬 태그 `prototype-v0`)은 4~7단계를 옮길 때 참고했다. 태그는 예전 의존성 때문에 GitLab 보안 검사에 걸려 원격에 올리지 않는다.
-- 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `preview/`, `ingest.py`, `embed.py`, `search.py`, `pii/`, `llm/`, `handover/`, `connectors.py`),
+- 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `convert/`, `preview/`, `ingest.py`, `embed.py`, `search.py`, `pii/`, `llm/`, `handover/`, `connectors.py`),
   API 는 `app/api/`, 화면은 `web/`(빌드 없음). 미리보기 HTML 은 올린 파일로 만드므로 글자 이스케이프·CSP·sandbox iframe 을 지킨다.
+- HWP 는 `app/convert` 로 HWPX 변환본(`document_files.converted`)을 만들어 추출·미리보기한다. 내장 변환기는 HWP 추출기와 같은 해석(`parse_hwp`)을 써서
+  문단·표 번호가 같다 — HWP 추출기를 고치면 `tests/test_convert.py` 의 왕복 시험을 함께 본다.
+- 화면 디자인은 `web/css/style.css` 의 토큰(단일 강조색 #0066cc · 잉크 #1d1d1f · 파치먼트 #f5f5f7 · 다크 타일 #272729 · 반경 8/11/18/pill)만 쓴다.
+  카드·버튼에 그림자를 넣지 않고, 상태는 점·글자(`.flag`)로 표시한다. 공통 부품은 `web/js/ui.js`(`ring`·`stackBar`·`stepper`·`drawer`·`icon`).
 
 ## 7. 기술 구성과 명령
 
@@ -92,15 +104,22 @@
 - 임베딩: onnxruntime + tokenizers 로 CPU 계산(기본 `e5-small`), 모델 파일은 `data/models/`(커밋 `revision` 고정). PyTorch 쓰지 않음.
   관리자 [임베딩 모델]에서 PC 메모리(8·16·32GB)에 맞춰 고르고, 선택·실측은 DB `app_settings`. 후보를 더하면
   `scripts/bench_embeddings.py` 로 재서 `config.yaml` 의 `info`(ram_mb·bench)를 채운다. `OFFLINE=true` 는 외부 통신 차단.
-- LLM: `app/llm/` — `claude.py`(공식 anthropic SDK, 스트리밍·`output_config`·`fallbacks="default"`), `openai_compat.py`(ChatGPT·Ollama·vLLM, httpx),
+- LLM: `app/llm/` — `claude.py`(공식 anthropic SDK, 스트리밍·`output_config`·`fallbacks="default"`), `openai_compat.py`(ChatGPT·Gemini·내 PC 서버·Ollama·vLLM, httpx),
   `local.py`(공통기반 모델을 ONNX Runtime 으로 이 PC 에서 직접 실행, onnx-community 디코더 + KV 캐시, `data/models/llm/<이름>/`).
-  GPU 는 `uv run --with "onnxruntime-gpu[cuda,cudnn]==1.31.0" baton`(= `run-gpu.bat`) — 프로젝트 의존성은 CPU 판 그대로 둔다.
+  GPU 는 `uv run --with "onnxruntime-gpu[cuda,cudnn]==1.31.0" baton` — 프로젝트 의존성은 CPU 판 그대로 둔다.
+  실행 파일은 `run.bat` 하나(옛 `run-gpu.bat`·`run-lan.bat` 을 합침): NVIDIA GPU(`nvidia-smi -L`)가 있으면 위 GPU 판으로(준비 실패 시 CPU),
+  `run.bat lan` 은 `--host 0.0.0.0`, `run.bat cpu` 는 GPU 판을 쓰지 않음. `run.sh` 도 같은 옵션.
+  화면의 연결 방식은 둘(2026-10-29): ① 외부 LLM API(kind api, 가명처리) ② LLM 서버 — 도는 곳 셋: 이 PC 바로 실행(kind local, ONNX)
+  · 이 PC 의 LLM 서버(`llm-server/run.bat` 과 `run.bat` 을 따로 켬, 원문 그대로) · 다른 PC 의 LLM 서버(서버 PC 에서 `llm-server/run.bat lan` — 키를 만들고 주소를 보여 줌).
+  화면 이름은 `llm.place()`·`llm.model_label()`('모델 · 도는 곳') 하나로 만든다 — 프로필 키(mypc)를 화면에 그대로 보이지 않는다. LLM 서버 프로필(`server: true`)은
+  `external: auto` 라 주소가 이 PC(127.0.0.1·localhost·host.docker.internal)가 아니면 상용 API 처럼 가명처리하고, 화면 묶음(`kind`)은 늘 server,
+  `OFFLINE=true` 에서도 쓴다(`settings.is_same_pc_url`).
   선택은 `LLM_ACTIVE`(기본 none) 또는 화면 [AI 설정](DB `app_settings`), 키는 화면에서 넣으면 `.env` 에 저장(`app/envfile.py`).
   외부 모델이면 `pii.llm_restore_types` 기준 가명처리·복원, 호출 기록 `llm_calls`.
 - 화면: 빌드 없는 ES 모듈(`web/js`), 외부 CDN·글꼴 없음(폐쇄망 고려). UI 문구는 한국어.
 
 ```bash
-uv run baton                                  # 실행 → http://127.0.0.1:8000  (사용자용: run.bat · run-gpu.bat · run.sh)
+uv run baton                                  # 실행 → http://127.0.0.1:8000  (사용자용: run.bat [lan] [cpu] · run.sh)
 uv run pytest                                 # 테스트(내장 DB 로 전체 흐름 포함)
 uv run python scripts/build_demo_snapshot.py  # 모의데이터·추출·청크 규칙을 바꾸면 다시 만든다
 uv run --with "onnxruntime-gpu[cuda,cudnn]==1.31.0" python scripts/build_demo_snapshot.py --handover exaone3.5-2.4b  # + 데모 AI 초안
@@ -109,8 +128,11 @@ uv run python scripts/bench_embeddings.py     # 임베딩 모델 메모리·속�
 DATA_DIR=<임시폴더> MODELS_DIR=data/models LLM_DEVICE=cpu uv run python scripts/bench_handover.py --manual  # 초안·질의응답 정확도·속도(정답셋, CPU)
 uv run baton download-llm gemma3-1b           # 이 PC 에서 돌릴 공통기반 모델 받기(exaone3.5-2.4b 도)
 uv run baton ask "질문" --profile claude      # LLM 연결 시험(DB 없이 바로)
+uv run baton status / stop [--force]        # 켜져 있는지 · 정상 종료(/api/shutdown + data/stop-<포트>.token 열쇠). 작업 중 띄운 앱도 TaskStop 대신 이걸로 끈다
 TEST_MODELS_DIR=data/models uv run pytest tests/test_llm.py   # 받아 둔 이 PC 모델로 실제 생성까지 시험
 docker compose up -d --build                  # 컨테이너 실행
+cd llm-server && uv run baton-llm             # 내 PC LLM 서버(:8100, Ollama 필요 — 모델은 OLLAMA_MODELS=D:\ollama\models). 다른 PC 에 열기: baton-llm lan. 시험: uv run pytest
+BATON_LLM_MODEL=gemma4:12b-it-qat DATA_DIR=<임시> MODELS_DIR=data/models uv run python scripts/bench_handover.py --profiles none,mypc --manual
 ```
 
 - 배포: 주 구동은 내 PC(`run.bat`·`uv run baton`), 웹 체험판은 Cloud Run(도쿄)+Neon(`deploy/cloudrun.sh`), 서버 한 대는

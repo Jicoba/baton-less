@@ -63,6 +63,7 @@ def system(db: Session = Depends(get_db)):
         },
         "offline": s.app.offline,
         "llm": {"active": llm.active_key(), "label": s.llm.profiles[llm.active_key()].label or llm.active_key(),
+                "name": llm.model_label(f"{llm.active_key()}:{llm.model_name(llm.active_key())}"),
                 "status": llm.get_llm().status()},
         "counts": {
             "projects": db.scalar(select(func.count(Project.id))) or 0,

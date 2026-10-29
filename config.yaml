@@ -271,7 +271,7 @@ llm:
   fallback: []
   timeout_sec: 300
   calls_per_hour: ${LLM_CALLS_PER_HOUR:-0}   # 외부 API 시간당 호출 상한(0: 제한 없음). 공개 URL 로 운영할 때 비용 보호
-  # 이 PC 모델 실행 장치. auto: GPU 판 런타임으로 실행하면 CUDA, 아니면 CPU (GPU PC: run-gpu.bat 또는
+  # 이 PC 모델 실행 장치. auto: GPU 판 런타임으로 실행하면 CUDA, 아니면 CPU (NVIDIA GPU PC 는 run.bat 이 GPU 판으로 켬. 또는
   #   uv run --with "onnxruntime-gpu[cuda,cudnn]" baton). cpu: 늘 CPU
   local_device: ${LLM_DEVICE:-auto}
   # 기능별 모델 — 비우면 active 를 씁니다. CPU 로 느리거나 품질이 모자란 기능만 GPU·상용 API 로 돌릴 때(화면 [AI 설정]에서도 고름).
@@ -282,6 +282,8 @@ llm:
     review: ${LLM_TASK_REVIEW:-}    # 초안 AI 검토(출처 대조)
     qa: ${LLM_TASK_QA:-}            # 후임자 질의응답
     manual: ${LLM_TASK_MANUAL:-}    # 업무매뉴얼
+    summary: ${LLM_TASK_SUMMARY:-}  # 문서 요약
+    classify: ${LLM_TASK_CLASSIFY:-}  # 자료 분류(AI 보정 — 규칙이 애매한 문서만)
   profiles:
     claude:
       label: Claude (Anthropic API)
@@ -315,6 +317,23 @@ llm:
         license: OpenAI 이용약관
         url: https://developers.openai.com/api/docs/models/all
         pros: [저렴함(gpt-6-luna 입력 100만 토큰당 0.1달러), JSON 형식 응답(structured outputs)]
+        cons: [API 키·인터넷·사용료 필요, 개인정보는 가명으로 바꿔 보냄]
+    gemini:
+      label: Gemini (Google API)
+      provider: openai                             # Gemini 의 OpenAI 호환 엔드포인트(새 SDK 없이 같은 어댑터)
+      base_url: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
+      model: ${GEMINI_MODEL:-gemini-3.8-flash}     # 더 저렴하게: gemini-3.5-flash-lite · 최고 품질: gemini-4-argon
+      api_key_env: GEMINI_API_KEY
+      reasoning_effort: ${GEMINI_REASONING_EFFORT:-low}   # minimal | low | medium | high
+      json_mode: json_schema
+      max_tokens: 16000
+      external: true
+      info:
+        summary: 상용 API · 빠르고 저렴하며 긴 자료(100만 토큰)를 한 번에 읽음
+        korean: true
+        license: Google Gemini API 이용약관
+        url: https://ai.google.dev/gemini-api/docs/models
+        pros: [Flash 모델이 빠르고 저렴함, JSON 형식 응답(structured outputs), 긴 문맥]
         cons: [API 키·인터넷·사용료 필요, 개인정보는 가명으로 바꿔 보냄]
     gemma3-1b:
       label: Gemma 3 1B (이 PC)
@@ -363,19 +382,40 @@ llm:
         pros: [한국어 공문서 이해가 소형 모델 중 좋음, 설치 없이 이 PC CPU 에서 실행]
         cons: [내려받기 2.3GB · 메모리 +2GB, Gemma 1B 보다 느림(자료 1,500토큰 읽기 약 18초)]
     local-server:
-      label: OpenAI 호환 로컬 서버(Ollama·vLLM, GPU)
+      label: Ollama·vLLM 직접 연결(고급)
       provider: openai
       base_url: ${LOCAL_LLM_BASE_URL:-http://localhost:11434/v1}
       model: ${LOCAL_LLM_MODEL:-exaone3.5:7.8b}
       json_mode: json_schema
       max_tokens: 4096
-      external: false
+      max_context: ${LOCAL_LLM_CONTEXT:-4096}      # Ollama 를 바로 쓸 때 기본 문맥 4K(늘리려면 Ollama 의 OLLAMA_CONTEXT_LENGTH 와 함께)
+      server: true
+      external: auto                               # 이 PC 의 서버면 원문 그대로, 다른 PC 면 개인정보를 가명처리해 보냄
       info:
         summary: GPU 가 있는 PC 에서 큰 공통기반 모델(Gemma·EXAONE 7B 이상)을 돌릴 때(선택)
         korean: true
         url: https://ollama.com/library/exaone3.5
         pros: [GPU 로 큰 모델을 빠르게, 자료가 외부로 나가지 않음]
         cons: [Ollama 등 서버 프로그램 설치와 모델 받기가 따로 필요]
+    mypc:
+      label: LLM 서버 (Baton LLM)
+      provider: openai                             # llm-server/ (Ollama 위의 OpenAI 호환 API + API 키 + PC 사양 맞춤 모델)
+      base_url: ${BATON_LLM_URL:-http://127.0.0.1:8100/v1}   # 이 PC 에서 켠 서버 · 다른 PC 면 http://<그 PC IP>:8100/v1 · 인터넷이면 터널 주소
+      model: ${BATON_LLM_MODEL:-exaone3.5:7.8b}    # 화면 [AI 설정 → LLM 서버]에서 서버가 알려 준 모델 중 고름
+      api_key_env: BATON_LLM_API_KEY               # 이 PC 의 서버는 키 없이도 됨. 다른 PC 의 서버는 그 서버가 만든 키(bl-…) 필요
+      json_mode: json_schema
+      max_tokens: 4096
+      max_context: ${BATON_LLM_CONTEXT:-16384}     # 서버가 모델에 정한 문맥 길이(llm-server/catalog.yaml 의 ctx). 근거 양을 여기에 맞춘다
+      server: true
+      # auto: 서버 주소가 이 PC(127.0.0.1)면 원문 그대로, 다른 PC·인터넷이면 상용 API 처럼 개인정보를 가명처리해 보냄.
+      #   기관이 운영하는 내부망 서버라 가명처리가 필요 없으면 false, 늘 가명처리하려면 true
+      external: ${BATON_LLM_EXTERNAL:-auto}
+      info:
+        summary: GPU·RAM 이 넉넉한 PC 에 올린 공통기반 모델을 API 로 씀(이 PC 에서 켠 서버 또는 다른 PC 의 서버) — Gemma·EXAONE·Llama·GPT-OSS·Solar·HyperCLOVA X·Qwen
+        korean: true
+        url: https://ollama.com/library/exaone3.5
+        pros: [16GB GPU 로 7~20B 모델을 빠르게, 사용료 없음, 다른 PC·웹 체험판도 같은 모델을 씀]
+        cons: [모델을 올린 PC 가 켜져 있어야 함, 외부에서 쓰려면 터널·포트 열기 필요]
     none:
       label: AI 미사용(규칙 기반)
       provider: none
@@ -538,3 +578,6 @@ ingest:
   exclude_dirs: [output, outputs, result, results, .git, node_modules, __MACOSX]
   exclude_files: ["~$*", ".~lock*", "Thumbs.db", ".DS_Store", "desktop.ini"]
   max_chars_per_file: 300000
+  # HWP(5.0)는 HWPX 로 바꿔 처리합니다(추출·원문 미리보기·내려받기). builtin: 내장 변환기(구조 — 문단·표·칸 합치기, 모든 PC)
+  #  hancom: 한컴오피스 한글이 설치된 Windows 에서 서식까지(파일마다 몇 초) · auto: 한글이 있으면 hancom · off: HWP 를 바로 추출
+  hwp_convert: ${HWP_CONVERT:-builtin}

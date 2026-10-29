@@ -4,19 +4,20 @@
 전임자의 업무 폴더(한글·PDF·엑셀·메일 등)를 통째로 올리면 **모든 항목에 출처가 붙은 인수인계서 초안**을 만들고,
 전임자가 검토·수정·승인해 후임자에게 게시하고, 후임자가 섹션마다 읽고 **인수 확인**합니다. 자료에 없는 것은 **전임자 질문함**으로 묻고 답을 인수인계서에 반영합니다.
 후임자는 후임자 홈(30일 안 마감·현안·관계자)·업무 달력·질의응답·맞춤형 업무매뉴얼로 이어받습니다.
-AI 는 화면에서 고릅니다 — AI 없이(규칙) · **이 PC 의 공통기반 모델**(Gemma·EXAONE, 설치 없이 실행) · **상용 API**(Claude·ChatGPT).
+AI 는 화면에서 고릅니다 — AI 없이(규칙 기능만) · **외부 LLM API**(Claude·ChatGPT·Gemini) · **LLM 서버**(공통기반 모델 — 이 PC 에서 바로 실행(Gemma·EXAONE, 설치 없이) · 이 PC 나 다른 PC 에서 켠 [`llm-server/`](llm-server/README.md)).
+쓸 수 있는 AI 가 없으면 AI 기능(분류·요약·초안 다듬기·AI 검토·AI 답변·AI 매뉴얼)은 '제한'으로 표시하고 막으며, 규칙 기능은 그대로 씁니다.
 **외부 서버·GPU 없이 일반 업무용 PC 의 CPU 만으로** 정확하고 빠르게 동작하는 것을 기준으로 만들고 정답셋으로 잽니다(아래 '품질·속도').
 
 | 공모 과제 | 구현 |
 |---|---|
-| 기본 ① 형식이 섞인 자료를 폴더째 | 폴더 선택·끌어놓기·ZIP → HWP·HWPX·PDF·엑셀·워드·ODT(공문 본문)·PPTX·텍스트·메일(첨부) 구조 추출 → 벡터화 |
+| 기본 ① 형식이 섞인 자료를 폴더째 | 폴더 선택·끌어놓기·ZIP → HWP(→ **HWPX 로 변환**)·HWPX·PDF·엑셀·워드·ODT(공문 본문)·PPTX·텍스트·메일(첨부) 구조 추출 → 벡터화 |
 | 기본 ② 자료에 근거한 초안 + 내용별 출처 | '사무 인계·인수서' 표준 서식 12개 섹션. 항목마다 출처(파일·쪽·표 행·셀·인용문) → 원문 위치로 이동. AI 가 쓴 숫자·날짜·금액·이름을 근거와 대조('검증 필요'), 근거 번호가 틀리면 바로잡음 |
 | 기본 ③ 전임자 검토·수정 | 항목 고치기·추가·삭제·출처 붙이기·확인 → 저장할 때마다 판(버전) → 판 비교·복원 → **승인 전 점검**(확인 안 한 검증 필요·충돌·누락) → 승인 → 후임자에게 게시 → 후임자 **인수 확인** → 한글(HWPX, 인계자·인수자·입회자 서명란)·마크다운 내려받기. 다시 만들어도 사람이 고친 항목은 남고, 동시 편집은 판 번호로 막음 |
 | 팀 추가: 민감정보 탐지·비식별화 | 14종 탐지 → 검토 → 부분 가림·가명·삭제 → 비식별본(엑셀·CSV 형식 유지, PDF 검게 칠함, 한글·워드 HWPX). 외부 AI 로는 가명처리한 글만 |
 | 팀 추가: HWP·PDF·엑셀 추출기 | 직접 구현한 HWP 5.0 추출기 등 — 문단·표(병합 셀)·시트 셀 위치 보존, 마크다운·문서 비교(신구대조) |
 | 선택: 연간 업무 달력 · R&R·연락망·현안 · 공식/메모 구분과 누락·충돌·불확실 · 후임자 질의응답 · 맞춤형 매뉴얼 | ⑦ 업무 달력(ICS 로 내 달력에) · 초안의 현안/R&R/연락망 섹션(연락망 엑셀) · 문서 성격 분류(공식문서·개인메모·참고자료·메일)와 표시 · ⑧ 질의응답(답의 [E1] → 근거, 자료에 없으면 '없음', 근거에 없는 값은 '검증 필요') · ⑨ 업무매뉴얼(신규·경력별) |
 | 더한 것: 암묵지 · 마무리 | ⑤ **전임자 질문함**(초안의 빈 곳·후임자가 못 찾은 질문 → 전임자 답 → 인수인계서·질의응답 근거) · ⑥ **후임자 홈**·인수 확인 · 인수인계 완료 보고(기안문) · 이관 꾸러미(ZIP) |
-| 모델 비종속 | `app.llm.generate()` 한 곳을 거쳐 Claude·ChatGPT·Gemma·EXAONE·Ollama 를 화면·`.env` 한 줄로 교체(가명처리·폴백·호출 기록 공통) |
+| 모델 비종속 | `app.llm.generate()` 한 곳을 거쳐 Claude·ChatGPT·Gemini·내 PC LLM 서버(EXAONE·Gemma·Llama·GPT-OSS·Solar·HyperCLOVA X·Qwen)·이 PC 모델을 화면·`.env` 한 줄로 교체(가명처리·폴백·호출 기록 공통). **공통기반 2종(EXAONE 3.5 7.8B · Gemma 4 12B) 실측** |
 
 ## 빠른 시작
 
@@ -26,8 +27,14 @@ GPU 가 없는 일반 업무용 PC 에서 동작합니다. 파이썬·PostgreSQL
 
 GitLab 에서 ZIP 으로 받아 풀거나 `git clone https://gitlab.aigov.go.kr/yangjiho3/baton-less.git` 한 뒤,
 
-- Windows: **`run.bat`** 더블클릭 · NVIDIA GPU PC: **`run-gpu.bat`**
+- Windows: **`run.bat`** 더블클릭 — NVIDIA GPU 가 있으면 알아서 GPU 판 런타임으로 켭니다(처음 한 번 약 2GB 더 받음)
 - macOS · Linux: 터미널에서 `sh run.sh`
+
+| 실행 | 하는 일 |
+|---|---|
+| `run.bat` | 이 PC 에서만 씀. NVIDIA GPU 가 있으면 GPU 로(이 PC 바로 실행 모델이 약 7배 빠름), 없으면 CPU |
+| `run.bat lan` | 같은 망의 다른 PC 에서도 접속(창에 `http://내부IP:8000` 이 뜸) |
+| `run.bat cpu` | GPU 가 있어도 CPU 로(GPU 판 런타임을 받지 않음). `run.bat lan cpu` 처럼 함께 써도 됨 |
 
 실행 도구(uv)가 없으면 설치하고(사용자 폴더, 관리자 권한 불필요) 파이썬 3.12·패키지·내장 PostgreSQL 을 준비한 뒤 브라우저로 **http://127.0.0.1:8000** 을 엽니다.
 처음 한 번은 2~4분 걸립니다. 데모 프로젝트(합성 자료)에 인수인계서 초안 두 판(규칙 · 이 PC 의 공통기반 모델 AI)이 들어 있어 키 없이도 바로 볼 수 있습니다.
@@ -41,11 +48,13 @@ uv run baton            # uv 가 있을 때. 끝내려면 Ctrl + C
 | 명령 | 하는 일 |
 |---|---|
 | `uv run baton --open` | 실행하고 준비되면 브라우저 열기 |
-| `uv run baton --host 0.0.0.0` | 같은 망의 다른 PC 에서도 접속(`run-lan.bat` 과 같음 — 접속 주소를 창에 보여 줌) |
-| `uv run --with "onnxruntime-gpu[cuda,cudnn]" baton` | NVIDIA GPU 로 이 PC 모델 실행(`run-gpu.bat` 과 같음) |
+| `uv run baton --host 0.0.0.0` | 같은 망의 다른 PC 에서도 접속(`run.bat lan` 과 같음 — 접속 주소를 창에 보여 줌) |
+| `uv run --with "onnxruntime-gpu[cuda,cudnn]==1.31.0" baton` | NVIDIA GPU 로 이 PC 모델 실행(GPU PC 에서 `run.bat` 이 하는 일) |
 | `uv run baton download-llm exaone3.5-2.4b` | 이 PC 에서 돌릴 공통기반 모델 미리 내려받기(`gemma3-1b` 도) |
 | `uv run baton ask "질문" --profile claude` | LLM 연결 시험(설정한 모델에 바로 묻기) |
 | `uv run baton reset` | 내장 DB 를 지우고 처음 상태로 |
+| `uv run baton status` | 켜져 있는지(주소·PID·켠 시각) 확인. 강제로 꺼져 내장 DB 가 남았으면 알려 줌 |
+| `uv run baton stop` | 켜져 있는 앱을 끔(Ctrl+C 와 같은 정상 종료, 내장 DB 도 함께). 응답이 없으면 `--force`(강제 종료 후 DB 정리) |
 
 ### 방법 3. Docker
 
@@ -60,7 +69,7 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 
 ### 같은 망(내부망)의 여러 PC 에서 함께 쓰기
 
-한 PC 에서 **`run-lan.bat`**(또는 `uv run baton --host 0.0.0.0`)으로 켜면 창에 `http://내부IP:8000` 주소가 뜹니다.
+한 PC 에서 **`run.bat lan`**(또는 `uv run baton --host 0.0.0.0`)으로 켜면 창에 `http://내부IP:8000` 주소가 뜹니다.
 같은 망의 다른 PC 는 브라우저로 그 주소에 들어와 **자료 올리기 · 인수인계서 검토·저장 · 전임자 질문함 질문·답 · 질의응답**을 함께 씁니다
 (자료·판·질문은 실행한 PC 의 DB 하나에 모임 — 다른 PC 에 설치할 것 없음).
 
@@ -69,20 +78,37 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
   (접근 코드가 있으면 기본으로 브라우저마다 작업공간을 나눔 — 웹 체험판용). 설정 변경을 막으려면 `APP_ADMIN_CODE`
 - 둘이 같은 판을 고쳐도 덮어쓰지 않습니다: 먼저 저장한 사람이 새 판을 남기면, 다른 사람 화면에 **'다른 곳에서 새 판 vN'** 알림이 뜨고
   그 사람이 저장하려 하면 다시 불러오라고 묻습니다. 누가 고쳤는지는 판 기록의 검토자 이름으로 남습니다(계정 로그인은 없음)
-- 이 PC 모델(AI)은 실행한 PC 의 CPU·GPU 로 돕니다 — GPU 가 있는 PC 에서 `run-gpu.bat --host 0.0.0.0` 으로 켜면 모두가 그 GPU 를 씁니다.
+- 이 PC 모델(AI)은 실행한 PC 의 CPU·GPU 로 돕니다 — GPU 가 있는 PC 에서 `run.bat lan` 으로 켜면 모두가 그 GPU 를 씁니다.
   AI 작업(초안·검토·매뉴얼·시험)은 프로젝트마다 한 번에 하나씩 돌아갑니다
 - 통신은 HTTP(암호화 없음)입니다. 내부망 밖으로 열려면 `deploy/compose.web.yml`(Caddy HTTPS)을 쓰세요
 
 ## AI 설정과 API 키
 
-왼쪽 메뉴 **AI 설정**에서 고릅니다(초안·질의응답·매뉴얼 화면에서도 그때그때 따로 고를 수 있음).
+위쪽 메뉴 **AI 설정**에서 연결 방식을 고릅니다(초안·질의응답·매뉴얼 화면에서도 그때그때 따로 고를 수 있음). 맨 위에 AI 기능 6개를 지금 쓸 수 있는지(못 쓰면 이유)가 보입니다.
 
-1. **AI 없이(규칙 기반)** — 모델·키·인터넷 없이 모든 화면이 동작
-2. **이 PC 의 공통기반 모델** — Gemma 3 1B · EXAONE 3.5 2.4B 를 이 PC 에서 직접 실행(처음 쓸 때 Hugging Face 에서 자동 내려받기, 자료가 밖으로 나가지 않음). NVIDIA GPU 면 `run-gpu.bat` 으로 약 7배 빠르게
-3. **상용 AI API** — Claude · ChatGPT. **'API 키' 칸에 붙여 넣고 [저장] → [연결 시험]**. 키는 `.env` 에만 저장되고 화면에는 끝 4자리만 보입니다
+1. **AI 없이** — 모델·키·인터넷 없이 규칙 기능(규칙 초안·검색·달력·개인정보·내려받기)이 동작. AI 기능은 '제한'으로 막힘(버튼 🔒, 화면 위 'AI 연결 안 됨' 띠, API 409)
+2. **외부 LLM API** — Claude · ChatGPT · **Gemini**. **'API 키' 칸에 붙여 넣고 [저장] → [연결 시험]**. 키는 `.env` 에만 저장되고 화면에는 끝 4자리만 보입니다
+3. **LLM 서버** — 공통기반 오픈모델을 직접 돌려 씁니다(사용료 없음). 모델이 도는 곳을 고릅니다:
+   - **이 PC · 바로 실행** — Gemma 3 1B · EXAONE 3.5 2.4B 를 앱이 직접 실행(설치 없음, 처음 쓸 때 Hugging Face 에서 자동 내려받기). NVIDIA GPU 가 있으면 `run.bat` 이 GPU 로 켜서 약 7배 빠름
+   - **이 PC · LLM 서버** — [`llm-server/`](llm-server/README.md)(Ollama 위의 OpenAI 호환 API)를 따로 켜고 **[서버 모델 불러오기]** 로 더 큰 모델을 고름(16GB GPU: EXAONE 3.5 7.8B · Gemma 4 12B · GPT-OSS 20B · Llama 3.1 8B · Solar · HyperCLOVA X SEED · Qwen 3.5)
+   - **다른 PC · LLM 서버** — 서버 PC 의 주소와 키를 넣음. 자료가 이 PC 밖으로 나가므로 외부 API 처럼 개인정보를 가명처리해 보냄
 
-**기능별 AI** — 같은 화면 아래에서 인수인계서 초안 · 초안 AI 검토 · 질의응답 · 업무매뉴얼마다 다른 모델을 고를 수 있습니다
-(예: CPU 로 느린 초안·매뉴얼만 상용 API 나 GPU, 질의응답은 이 PC 모델). 비우면 위에서 고른 AI 를 씁니다. 설정 파일은 `config.yaml` 의 `llm.tasks`
+질의응답·업무매뉴얼 답에는 쓴 모델이 '모델 · 도는 곳'(예: `qwen3.5:9b · 이 PC LLM 서버`)으로 붙습니다. 자료에 없는 질문은 AI 를 부르지 않고 'AI 호출 안 함'으로 표시합니다.
+
+### 모델이 도는 곳
+
+| 연결 방식 · 도는 곳 | 언제 | 어떻게 | 개인정보 |
+|---|---|---|---|
+| 외부 LLM API | 어느 PC 든(인터넷) | AI 설정 → 외부 LLM API 에 키를 넣음 | 가명처리해 보냄(`[인물1]` 등, 답에서 되돌림) |
+| LLM 서버 · 이 PC 바로 실행 | GPU 없는 PC 도(작은 모델) | AI 설정 → LLM 서버 → **[이 PC · 바로 실행]** 에서 모델의 [이 AI 쓰기] | 원문 그대로(이 PC 밖으로 안 나감) |
+| LLM 서버 · 이 PC LLM 서버 | GPU·RAM 이 넉넉한 PC | 같은 PC 에서 `llm-server/run.bat` 과 `run.bat` 을 **따로** 켜고, AI 설정 → LLM 서버 → **[이 PC · LLM 서버]**(키 필요 없음) | 원문 그대로(이 PC 밖으로 안 나감) |
+| LLM 서버 · 다른 PC LLM 서버 | 이 PC 사양이 모자랄 때 | 서버 PC 에서 `llm-server/run.bat lan`(키를 만들고 주소를 보여 줌) → 이 PC 의 AI 설정 → LLM 서버 → **[다른 PC · LLM 서버]** 에 주소·키. 같은 망 밖이면 터널 주소 | 외부 API 처럼 가명처리해 보냄 |
+
+다른 PC LLM 서버의 가명처리는 서버 주소로 정합니다(`config.yaml` 의 `mypc.external: auto` — 주소가 127.0.0.1·localhost 가 아니면 가명처리).
+기관이 운영하는 내부망 서버라 필요 없으면 `.env` 에 `BATON_LLM_EXTERNAL=false`. LLM 서버가 다른 PC 에 있어도 `OFFLINE=true`(폐쇄망)에서 그대로 씁니다.
+
+**기능별 AI** — 같은 화면 아래에서 인수인계서 초안 · 초안 AI 검토 · 질의응답 · 업무매뉴얼 · 문서 요약 · 자료 분류마다 다른 모델을 고를 수 있습니다
+(예: 초안·매뉴얼은 내 PC 서버의 Gemma 4 12B, 질의응답은 Gemini). 비우면 위에서 고른 AI 를 씁니다. 설정 파일은 `config.yaml` 의 `llm.tasks`
 (`.env` 의 `LLM_TASK_DRAFT` 등). 고르기 전에 **기능 시험실**에서 같은 입력으로 모델들을 재어 보세요.
 
 ## 화면
@@ -90,17 +116,17 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 | 메뉴 | 내용 |
 |---|---|
 | 프로젝트 | 업무 폴더 하나 = 프로젝트 하나. 첫 실행 때 **데모 · 가온시 디지털교육 업무**(합성 모의데이터) |
-| ① 자료 투입·문서 | 폴더 업로드, 처리 진행률, 문서별 상태·**성격(공식문서·개인메모 등, 눌러서 바꿈)**·개인정보 수, 이 PC·서버의 처리 한도. **원문 미리보기**(PDF·한글 HWPX·엑셀·워드를 원래 모양 그대로, 출처 위치로 이동, 개인정보 가리기) · 추출 원문 · 다른 판과 비교 · 마크다운 |
+| ① 자료 | 폴더 업로드, 처리 진행률, 형식·성격 분포 막대, 문서별 상태·**성격(공식문서·개인메모 등, 눌러서 바꿈 · AI 로 분류 보정)**·개인정보 수. **원문 미리보기**(PDF·한글 HWPX·HWP(→HWPX 변환본)·엑셀·워드를 원래 모양 그대로, 출처 위치로 이동, 개인정보 가리기) · 추출 원문 · 다른 판과 비교 · 마크다운 · **AI 요약**(문장마다 근거) · HWPX 로 내려받기 |
 | ② 검색 | 하이브리드 / 의미(벡터) / 키워드, 형식·폴더 필터, 검색 연산자, 개인정보 가리기 |
 | ③ 개인정보 | 유형별 건수, 값별 검토, 직접 지정, 비식별 방식, 미리보기, 비식별본 |
-| ④ 인수인계서 초안·검토 | 초안 만들기(AI 고르기 · 섹션만 다시 · AI 를 고르면 규칙 초안이 먼저 나와 바로 검토) · 항목별 출처 · 검증 필요/충돌/불확실/개인메모/누락/원문 바뀜 표시 · 섹션별 **AI 검토**(출처 원문과 대조 → 맞음·일부·근거 없음 · 고칠 문장 제안) · 고치기·출처 붙이기·확인 · 저장(판) · 다른 PC 가 저장한 새 판 알림 · 판 비교·복원 · 승인 전 점검 · 승인 · 게시 · 내려받기(한글·마크다운·달력·연락망·완료 보고·꾸러미) |
+| ④ 인수인계서 초안·검토 | 단계 표시(초안 → 검토 → 승인 → 게시 → 인수 확인) · 출처 연결·확인·검토 진행 고리 · 왼쪽 **섹션 목차**(섹션별 확인 진행·확인할 곳 수) · 초안 만들기(규칙 초안 / AI 초안 · 섹션만 다시 · AI 를 고르면 규칙 초안이 먼저 나와 바로 검토) · 항목별 출처(누르면 오른쪽 서랍에 원문·인용 형광) · 검증 필요/충돌/불확실/개인메모/누락/원문 바뀜 표시 · 섹션별 **AI 검토**(출처 원문과 대조 → 맞음·일부·근거 없음 · 고칠 문장 제안) · 고치기·출처 붙이기·확인 · 저장(판) · 다른 PC 가 저장한 새 판 알림 · 판 비교·복원 · 승인 전 점검 · 승인 · 게시 · 내려받기(한글·마크다운·달력·연락망·완료 보고·꾸러미) |
 | ⑤ 전임자 질문함 | 초안의 빈 곳(누락·충돌·불확실·연락처)과 노하우 질문, 후임자가 자료에서 못 찾은 질문 → 전임자가 답하고 인수인계서에 반영(출처: 전임자 답변) |
-| ⑥ 후임자 홈 | 인계일부터 30일 안 마감(D-day) · 이번 달·다음 달 할 일 · 현안 · 먼저 인사할 관계자 · 섹션별 인수 확인 |
-| ⑦ 업무 달력 | 시기별 할 일을 달별로(이번 달부터), 늘 하는 일, 마감·충돌, 달력 파일(ICS) |
+| ⑥ 후임자 홈 | 숫자 타일(30일 안 할 일 · 현안 · 관계자 · 인수 확인) · **앞으로 30일 띠**와 D-day 카드 · 이번 달·다음 달 할 일 · 현안 · 관계자 카드 · 섹션별 인수 확인 |
+| ⑦ 업무 달력 | **월 보기**(요일 격자, 날짜 칸에 짧은 제목 · 마감·충돌 표시 · 날짜 미정은 '이 달 중' 줄) · **연간 보기**(12개월 · 날짜별 건수 농도) · **목록 보기** · 일정을 누르면 원문 문장·표시·출처 서랍 · 늘 하는 일 · 달력 파일(ICS) |
 | ⑧ 질의응답 | 자료·인수인계서·전임자 답변을 근거로 답, [E1] → 근거 원문, 자료에 없으면 '없음' + [전임자에게 묻기], 근거에 없는 값은 '검증 필요' |
 | ⑨ 업무매뉴얼 | 후임자 상황(신규·비슷한 경력·경력자)별 첫 주 할 일·달마다 할 일·꼭 챙길 점, 인쇄 |
 | 기능 시험실 | 초안 섹션 · 초안 AI 검토 · 질의응답 · 업무매뉴얼을 **하나씩**, 고른 모델 여러 개(규칙 · 이 PC CPU/GPU · 로컬 서버 · 상용 API)로 같은 입력에 돌려 결과 · 시간 · 토큰 · 초당 토큰 · 장치 · 보낸 글을 나란히. 데모는 정답셋으로 채점. 저장된 인수인계서·질문 기록은 바꾸지 않음 |
-| AI 설정 | 규칙 · 이 PC 모델 · 상용 API 고르기, **기능별 AI**, API 키, 모델 내려받기, GPU 여부, 연결 시험 |
+| AI 설정 | AI 기능별 사용 가능 여부 · 연결 방식(AI 없이 · 외부 LLM API 3종 · LLM 서버 — 이 PC 바로 실행 · 이 PC/다른 PC 서버) · API 키 · 서버 주소와 서버 모델 고르기(적합성 표시) · **기능별 AI** · 모델 내려받기 · 연결 시험 |
 | 관리자 | 시스템 · 자가 점검 · 임베딩 모델 · LLM 모델(호출 기록). 개발 PC 는 `SHOW_DEV_ADMIN=true` 로 구현 단계·참고 사례 적용 현황·기술 스택·참고 자료도 |
 
 ## 설정
@@ -110,9 +136,11 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 
 | `.env` 항목 | 설명 |
 |---|---|
-| `LLM_ACTIVE` | 쓸 AI: `none`(기본) · `claude` · `openai` · `gemma3-1b` · `exaone3.5-2.4b` · `local-server`. 화면 [AI 설정]이 우선 |
-| `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` | 상용 API 키(화면에서 넣어도 여기에 저장). 모델 이름은 `ANTHROPIC_MODEL` · `OPENAI_MODEL` |
-| `LLM_TASK_DRAFT` · `LLM_TASK_REVIEW` · `LLM_TASK_QA` · `LLM_TASK_MANUAL` | 기능별 AI(비우면 `LLM_ACTIVE`). 화면 [AI 설정 → 기능별 AI]가 우선 |
+| `LLM_ACTIVE` | 쓸 AI: `none`(기본) · `claude` · `openai` · `gemini` · `mypc` · `gemma3-1b` · `exaone3.5-2.4b` · `local-server`. 화면 [AI 설정]이 우선 |
+| `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` · `GEMINI_API_KEY` | 상용 API 키(화면에서 넣어도 여기에 저장). 모델 이름은 `ANTHROPIC_MODEL` · `OPENAI_MODEL` · `GEMINI_MODEL` |
+| `BATON_LLM_URL` · `BATON_LLM_API_KEY` · `BATON_LLM_MODEL` | 내 PC LLM 서버(`llm-server/`) 주소(`…/v1`) · 키 · 모델(화면 [AI 설정 → 내 PC LLM 서버]에서 넣어도 여기에 저장) |
+| `LLM_TASK_DRAFT` · `LLM_TASK_REVIEW` · `LLM_TASK_QA` · `LLM_TASK_MANUAL` · `LLM_TASK_SUMMARY` · `LLM_TASK_CLASSIFY` | 기능별 AI(비우면 `LLM_ACTIVE`). 화면 [AI 설정 → 기능별 AI]가 우선 |
+| `HWP_CONVERT` | HWP → HWPX 변환: `builtin`(내장, 기본) · `hancom`(한컴오피스 설치 Windows, 서식 포함) · `auto` · `off` |
 | `LLM_DEVICE` | 이 PC 모델 장치: `auto`(GPU 런타임으로 실행하면 CUDA) · `cpu` |
 | `EMBED_ACTIVE` | 임베딩 모델(`e5-small` 기본 · `e5-small-ko` · `kure-v1` · `bge-m3` · …). 관리자 [임베딩 모델]이 우선 |
 | `OFFLINE` | `true` 면 외부 통신 차단(폐쇄망 — 모델 파일을 `data/models/` 에) |
@@ -131,10 +159,13 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 | 방식 | 초안 시간 | 재현율 | 출처 일치 | 검증 필요 | 질의응답 정답 · 평균 | 업무매뉴얼 |
 |---|---|---|---|---|---|---|
 | AI 없이(규칙) | 1초 | 98% | 100% | 0% | 72% · 바로 | 규칙 |
+| 내 PC LLM 서버 · EXAONE 3.5 7.8B(GPU 16GB) | 58초 | 96% | 100% | 8% | 78% · 2.5초 | AI 13초 |
+| 내 PC LLM 서버 · Gemma 4 12B QAT(GPU 16GB) | 89초 | 96% | 100% | 6% | **100%** · 3.4초 | AI 36초 |
 | 이 PC · EXAONE 3.5 2.4B(16GB) | 3.3분 | 98% | 100% | 0% | 72% · 26초 | AI 1.5분 |
 | 이 PC · Gemma 3 1B(8GB) | 1.3분 | 92% | 100% | 10% | 33% · 12초 | AI 0.5분 |
 | (고치기 전 EXAONE) | 9.1분 | 94% | 100% | 2% | 67% · 45초 | 규칙으로 떨어짐 |
 
+- 내 PC LLM 서버 두 줄은 RTX 4070 Ti SUPER 16GB · Ollama 0.40.13 · 문맥 16K(2026-10-29, `--profiles none,mypc`, `BATON_LLM_MODEL` 만 바꿈) — 공통기반 모델 2종 구동 입증.
 - 규칙이 날짜·연락처·예산·역할을 원문 그대로 뽑고, 이 PC 모델은 개요·업무 현황·현안·노하우 문장만 다듬습니다(CPU 에서는 일정·역할은 규칙 — `config.yaml` 의 `cpu: rules`).
 - AI 를 고르면 규칙 초안이 먼저 저장되어 바로 검토할 수 있고, AI 결과는 끝나면 합쳐집니다(그사이 고친 항목은 남음).
 - 결재 전 초안 문서(예: `…(초안).hwpx`)에만 있는 값과 주민번호·계좌는 초안에 들어가지 않습니다(정답셋의 금지 값 0건).
@@ -144,7 +175,7 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 
 | 형식 | 추출 단위(출처 위치) |
 |---|---|
-| HWP 5.0 | 문단 · 표 행(병합 셀 채움) — `문단 3`, `표 2 3행` (배포용·암호 문서는 사유 표시) |
+| HWP 5.0 | **HWPX 로 바꿔 처리**(내장 변환기: 문단·표·칸 합치기 / 한컴오피스: 서식 포함) — `문단 3`, `표 2 3행` 위치는 HWP 와 같음. 배포용·암호 문서는 사유 표시 |
 | HWPX | 문단 · 표 · 각주 |
 | PDF | 쪽 · 표 — `3쪽`, `3쪽 표1 2행` (스캔 문서는 경고) |
 | XLSX · XLS · CSV | 시트 행(머리행 인식) — `예산!A5:F5` |
@@ -160,6 +191,7 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 baton-less/
 ├─ app/                  백엔드(FastAPI) — 단계별 모듈
 │  ├─ extract/           [1] 형식별 추출기: hwp · hwpx · pdf · excel · word · odt · pptx · text · eml
+│  ├─ convert/           [1] HWP → HWPX 변환: hwp2hwpx(내장 · python-hwpx) · hancom(한컴오피스 COM)
 │  ├─ ingest.py          [1] 업로드 → 원본 보관 → 추출 → 개인정보 → 청크 → 벡터
 │  ├─ embed.py           [1] 임베딩: onnx(CPU) · openai_compat · none, 화면에서 모델 교체
 │  ├─ embed_catalog.py   [1] PC 메모리 ↔ 모델 맞춤(여유·빠듯함·부족)과 추천 · embed_eval.py 검색 품질 시험
@@ -168,8 +200,8 @@ baton-less/
 │  ├─ diff.py            [2] 문서 비교(신구대조): 문단·표 칸 단위
 │  ├─ preview/           원문 미리보기: hwpx · sheet(엑셀·CSV) · docx · 그 밖은 추출 결과(CSP · sandbox, 출처 위치 id)
 │  ├─ pii/               [3] detector(탐지) · deidentify(비식별) · service(DB·내려받기) · pdf(가림 PDF)
-│  ├─ llm/               [6] LLM 연결 계층: claude(공식 SDK) · openai_compat(ChatGPT·Ollama·vLLM) · local(이 PC, ONNX · CUDA)
-│  ├─ handover/          [4·5·7] 인수인계서: classify · dates · facts(규칙 단서) · draft(초안·출처 대조) · store(검토·판·인수 확인) · qa(질의응답·매뉴얼) · questions(전임자 질문함) · export(한글·달력·연락망·완료 보고) · evaluate(정답셋) · review(초안 AI 검토) · lab(기능 시험실)
+│  ├─ llm/               [6] LLM 연결 계층: claude(공식 SDK) · openai_compat(ChatGPT·Gemini·내 PC 서버·Ollama) · local(이 PC, ONNX · CUDA) · capabilities(AI 기능 사용 가능 판정)
+│  ├─ handover/          [4·5·7] 인수인계서: summarize(문서 요약 · AI 분류 보정) · classify · dates · facts(규칙 단서) · draft(초안·출처 대조) · store(검토·판·인수 확인) · qa(질의응답·매뉴얼) · questions(전임자 질문함) · export(한글·달력·연락망·완료 보고) · evaluate(정답셋) · review(초안 AI 검토) · lab(기능 시험실)
 │  ├─ hf.py              Hugging Face 모델 파일 내려받기(임베딩·LLM 공통, 커밋 고정)
 │  ├─ envfile.py         화면에서 넣은 API 키를 .env 에 저장
 │  ├─ api/               HTTP API: projects · search · pii · handover · lab · ai · llm · admin
@@ -177,13 +209,14 @@ baton-less/
 │  ├─ catalog.py         관리자: 기술 스택 · 참고 자료 · 참고 사례 기능 적용 현황(DB, 기본 목록)
 │  ├─ workspace.py       웹 체험판 브라우저별 작업공간(공개 서버에서만)
 │  ├─ demo.py · jobs.py · db.py · models.py · settings.py · state.py · main.py · __main__.py(baton 명령)
-├─ web/                  화면(빌드 없는 HTML·JS·CSS, 외부 CDN 없음)
-├─ docs/                 roadmap.yaml(구현 단계) · 사례분석·설계 · 구동안내서 초안 · 배포·실행 환경
+├─ web/                  화면(빌드 없는 HTML·JS·CSS, 외부 CDN 없음) — 디자인 시스템(DESIGN-apple.md: 단일 강조색·파치먼트·다크 타일·pill)
+├─ llm-server/           내 PC LLM 서버(독립 프로젝트): Ollama 위 OpenAI 호환 API · API 키 · PC 사양 맞춤 카탈로그 · 상태 화면
+├─ docs/                 roadmap.yaml(구현 단계) · 사례분석·설계 · 구동안내서 초안 · 배포·실행 환경 · 05 고도화 계획서
 ├─ demo/                 합성 모의데이터 폴더 · 미리 만든 색인(snapshot.json.gz) · 미리 만든 AI 초안(handover_ai.json.gz)
 ├─ deploy/               웹 배포: Cloud Run(cloudrun.sh) · 서버 한 대 HTTPS(compose.web.yml + Caddyfile)
 ├─ scripts/              모의데이터 생성 · 데모 스냅샷 생성 · 임베딩 모델 측정 · 인수인계서 품질·속도 측정
 ├─ tests/                추출 · 개인정보 · 검색 · 인수인계서 · LLM · 전체 흐름(API) 테스트
-├─ run.bat · run-gpu.bat · run-lan.bat · run.sh   더블클릭 실행(uv 설치 → 실행 → 브라우저, run-lan: 같은 망 공유)
+├─ run.bat · run.sh     더블클릭 실행(uv 설치 → 실행 → 브라우저, GPU 자동 · lan: 같은 망 공유 · cpu: CPU 로)
 ├─ config.yaml · .env.example · pyproject.toml · uv.lock
 └─ Dockerfile · docker-compose.yml
 ```

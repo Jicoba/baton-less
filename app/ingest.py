@@ -19,6 +19,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from . import extract
+from .convert import Conversion, ConvertError, hwp_to_hwpx
 from .embed import EmbeddingError, get_embedder
 from .handover.classify import classify_into
 from .models import Chunk, Document, DocumentFile, PIIFinding, Segment
@@ -193,14 +194,62 @@ def make_chunks(segments: list[Segment], chunk_chars: int) -> list[tuple[list[Se
 
 # ───────────────────────── 처리 ─────────────────────────
 
+def _convert_hwp(row: DocumentFile, doc: Document, method: str) -> tuple[Conversion | None, str]:
+    """HWP 를 HWPX 로 바꿔 row.converted 에 둔다. (변환 결과 | None, 실패 사유)."""
+    try:
+        conv = hwp_to_hwpx(row.data, method)
+    except ConvertError as e:
+        row.converted = None
+        return None, str(e)
+    except Exception as e:  # noqa: BLE001 — 변환기가 처음 보는 문서 구조 등: HWP 직접 추출로 넘어간다
+        log.exception("HWP → HWPX 변환 실패: %s", doc.filename)
+        row.converted = None
+        return None, f"{type(e).__name__}: {e}"
+    row.converted = conv.data
+    return conv, ""
+
+
+def converted_hwpx(db: Session, doc: Document) -> bytes | None:
+    """HWP 문서의 HWPX 변환본. 없으면(데모 스냅샷·예전 자료) 내장 변환기로 만들어 저장한다. 변환할 수 없으면 None."""
+    if doc.ext != "hwp" or get_settings().ingest.hwp_convert == "off":
+        return None
+    row = db.get(DocumentFile, doc.id)
+    if row is None:
+        return None
+    if row.converted is None:
+        method = get_settings().ingest.hwp_convert
+        conv, _err = _convert_hwp(row, doc, "builtin" if method == "auto" else method)
+        if conv is None:
+            return None
+        doc.meta = {**(doc.meta or {}), "converted": "hwpx", "convert_method": conv.method}
+        db.commit()
+    return row.converted
+
+
 def _extract_document(db: Session, doc: Document, settings: Settings) -> list[Segment]:
-    data = db.get(DocumentFile, doc.id).data
-    ex = extract.extract(data, doc.filename, settings.ingest.max_chars_per_file)
-    doc.warnings = ex.result.warnings
+    row = db.get(DocumentFile, doc.id)
+    data, name, conv_meta, conv_warn = row.data, doc.filename, {}, []
+    if doc.ext == "hwp" and settings.ingest.hwp_convert != "off":
+        # HWP 는 HWPX 로 바꿔 처리한다(추출·미리보기·내려받기를 HWPX 한 경로로). 실패하면 HWP 를 바로 읽는다.
+        conv, err = _convert_hwp(row, doc, settings.ingest.hwp_convert)
+        if conv is not None:
+            data, name = conv.data, PurePosixPath(doc.filename).stem + ".hwpx"
+            conv_meta = {k: v for k, v in conv.meta.items() if isinstance(v, (str, int, float)) and v != ""}  # 원본 HWP 메타가 우선
+            conv_meta |= {"converted": "hwpx", "convert_method": conv.method}
+            conv_warn = conv.warnings
+        else:
+            conv_warn = [f"HWPX 로 바꾸지 못해 HWP 를 바로 읽었습니다: {err}"]
+    ex = extract.extract(data, name, settings.ingest.max_chars_per_file)
+    if conv_meta and ex.error:  # 변환본을 읽지 못하면 원본 HWP 로 한 번 더
+        conv_warn = [f"HWPX 변환본을 읽지 못해 HWP 를 바로 읽었습니다: {ex.error}"]
+        conv_meta, row.converted = {}, None
+        ex = extract.extract(row.data, doc.filename, settings.ingest.max_chars_per_file)
+    doc.warnings = conv_warn + ex.result.warnings
     old = doc.meta or {}
     # 사람이 정했거나 문서시스템이 알려 준 성격, 문서시스템 정보(문서번호 등)는 다시 처리해도 남긴다.
     kept = {k: v for k, v in old.items() if k.startswith("source") or (k.startswith("kind") and old.get("kind_by") in ("user", "source"))}
-    doc.meta = {k: v for k, v in ex.result.meta.items() if isinstance(v, (str, int, float, list))} | {"format": ex.format} | kept
+    meta = {k: v for k, v in ex.result.meta.items() if isinstance(v, (str, int, float, list))}
+    doc.meta = meta | conv_meta | {"format": "hwp" if conv_meta else ex.format} | kept
     doc.processed_at = dt.datetime.now(dt.timezone.utc)
     if ex.error:
         doc.status, doc.error = "failed", ex.error

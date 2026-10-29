@@ -2,8 +2,9 @@
 
   base.py           공통 인터페이스(generate) · 오류 · JSON 해석
   claude.py         Claude (Anthropic API, 공식 SDK)
-  openai_compat.py  ChatGPT (OpenAI API) · OpenAI 호환 로컬 서버(Ollama · vLLM · LM Studio)
+  openai_compat.py  ChatGPT (OpenAI API) · Gemini(OpenAI 호환 엔드포인트) · 내 PC LLM 서버(llm-server/) · Ollama · vLLM
   local.py          공통기반 모델을 이 PC 에서 직접 실행(ONNX Runtime — 별도 설치 없이 모델 파일만 자동으로 받음)
+  capabilities.py   AI 기능을 지금 쓸 수 있는지(키·서버 응답·모델 파일) — 없으면 화면이 그 기능을 '제한'으로 막는다
 
 업무 코드는 generate() 만 부른다. 여기서
   1. 쓸 모델을 고른다: 관리자 화면 선택 > config.yaml(.env 의 LLM_ACTIVE). 실패하면 llm.fallback 을 차례로 시도
@@ -20,7 +21,7 @@ import threading
 from dataclasses import dataclass, field
 
 from .. import state
-from ..settings import get_settings
+from ..settings import get_settings, is_same_pc_url
 from .base import LLM, LLMError, LLMResponse, LLMUnavailable, Message, NoneLLM
 from .claude import ClaudeLLM
 from .local import MEASURE_PREFIX, LocalLLM
@@ -32,7 +33,8 @@ __all__ = ["LLM", "LLMError", "LLMResponse", "LLMResult", "LLMUnavailable", "Mes
 log = logging.getLogger(__name__)
 ACTIVE_KEY = "llm.active"  # app_settings: 관리자 화면에서 고른 모델
 TASK_PREFIX = "llm.task."  # app_settings: 화면에서 고른 기능별 모델
-TASKS = {"draft": "인수인계서 초안", "review": "초안 AI 검토", "qa": "질의응답", "manual": "업무매뉴얼"}
+TASKS = {"draft": "인수인계서 초안", "review": "초안 AI 검토", "qa": "질의응답", "manual": "업무매뉴얼",
+         "summary": "문서 요약", "classify": "자료 분류(AI 보정)"}
 PROVIDERS: dict[str, type[LLM]] = {"none": NoneLLM, "anthropic": ClaudeLLM, "openai": OpenAILLM, "local": LocalLLM}
 PII_NOTICE = ("\n\n[개인정보 보호] 입력의 [인물1]·[휴대전화1] 같은 표시는 개인정보를 가린 가명입니다. "
               "표시를 바꾸지 말고 필요한 곳에 그대로 옮겨 쓰세요.")
@@ -136,12 +138,56 @@ def reset_clients(env_name: str) -> None:
             _cache.pop(k)
 
 
+def update_profile(key: str, **fields) -> None:
+    """화면에서 바꾼 서버 주소·모델을 실행 중인 프로필에 바로 반영한다(.env 저장은 부르는 쪽이 한다)."""
+    prof = get_settings().llm.profiles.get(key)
+    if prof is None:
+        raise LLMError(f"config.yaml 에 없는 LLM 프로필입니다: {key}")
+    for name, value in fields.items():
+        setattr(prof, name, value)
+    with _cache_lock:
+        _cache.pop(key, None)
+
+
+def place(prof) -> str:
+    """모델이 도는 곳(화면 표시): 외부 API · 이 PC 바로 실행 · 이 PC LLM 서버 · 다른 PC LLM 서버.
+    화면 묶음은 둘 — 외부 LLM API(kind api) 와 LLM 서버(kind server·local, 이 PC 바로 실행도 이 PC 에서 도는 LLM 서버로 본다)."""
+    if prof.kind == "api":
+        return "외부 API"
+    if prof.kind == "local":
+        return "이 PC 바로 실행"
+    if prof.kind == "server":
+        return "이 PC LLM 서버" if is_same_pc_url(prof.base_url) else "다른 PC LLM 서버"
+    return "AI 없이"
+
+
+def model_name(key: str) -> str:
+    """사람이 알아볼 모델 이름: 서버·API 는 모델 ID(qwen3.5:9b · claude-opus-5-5), 이 PC 바로 실행은 이름표(EXAONE 3.5 2.4B)."""
+    prof = get_settings().llm.profiles.get(key)
+    if prof is None:
+        return key
+    if prof.kind == "local":
+        return (prof.label or key).split(" (")[0]
+    return get_llm(key).model_name or prof.label or key
+
+
+def model_label(ref: str) -> str:
+    """기록에 남긴 'profile:model'(예: mypc:qwen3.5:9b)을 '모델 · 도는 곳'(qwen3.5:9b · 이 PC LLM 서버)으로."""
+    key, _, model = (ref or "").partition(":")
+    prof = get_settings().llm.profiles.get(key)
+    if prof is None:
+        return ref
+    name = (prof.label or key).split(" (")[0] if prof.kind == "local" else (model or prof.model or key)
+    return f"{name} · {place(prof)}"
+
+
 def options() -> list[dict]:
     """초안·질의응답 화면에서 고를 수 있는 AI 목록(쓸 수 있는지 함께)."""
     out = []
     for key, prof in get_settings().llm.profiles.items():
         st = get_llm(key).status()
         out.append({"key": key, "label": prof.label or key, "kind": prof.kind, "external": prof.external,
+                    "place": place(prof), "model": model_name(key),
                     "ready": st["state"] in ("ready", "missing"), "state": st["state"], "message": st.get("message", ""),
                     "korean": prof.info.korean})
     return out

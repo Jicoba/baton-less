@@ -1,6 +1,6 @@
 // ⑦ 후임자 업무매뉴얼: 후임자 상황(처음 맡음 · 비슷한 경력 · 같은 업무 경력)에 맞춰 첫 주 할 일 · 달마다 할 일 · 꼭 챙길 점을 만든다
 import { api, waitJob } from "../api.js";
-import { aiOptions, aiSelect, previewNotice, showSource } from "../ai.js";
+import { aiLock, aiOptions, aiSelect, capabilities, previewNotice, showSource } from "../ai.js";
 import { $, $$, html, mount, progressBar, toast } from "../ui.js";
 
 const LEVELS = [["new", "이 업무를 처음 맡음(신규)"], ["similar", "비슷한 업무 경험 있음"], ["expert", "같은 업무를 해 봄(경력자)"]];
@@ -8,7 +8,7 @@ const keyOf = (pid) => `baton.manual.${pid}`;
 
 export async function render(main, { project }) {
   const pid = project.id;
-  const opts = await aiOptions(true);
+  const [opts, caps] = await Promise.all([aiOptions(true), capabilities()]);
   let stopped = false;
   let manual = null;
   try { manual = JSON.parse(localStorage.getItem(keyOf(pid)) || "null"); } catch { manual = null; }
@@ -21,7 +21,8 @@ export async function render(main, { project }) {
       <div class="actions"><button class="btn" id="m-print">인쇄</button></div>
     </div>
     ${previewNotice(project)}
-    <div class="card" style="margin-bottom:16px">
+    ${caps.features.manual.available ? "" : html`<div style="margin-bottom:16px">${aiLock(caps, "manual")}</div>`}
+    <div class="card" style="margin-bottom:20px">
       <form id="m-form" class="grid-3" style="align-items:end">
         <div class="field"><label for="m-level">후임자 상황</label>
           <select class="select input" id="m-level">${LEVELS.map(([k, l]) => html`<option value="${k}" ${manual?.level === k ? "selected" : ""}>${l}</option>`)}</select></div>
@@ -51,7 +52,7 @@ export async function render(main, { project }) {
     mount(box, html`
       <div class="card m-doc">
         <div class="row" style="margin-bottom:6px"><h2>${project.name} — 후임자 업무매뉴얼</h2><span class="spacer"></span>
-          ${m.mode === "llm" ? html`<span class="badge info">AI · ${(m.model || "").split(":")[0]}</span>` : html`<span class="badge muted">규칙 기반</span>`}
+          ${m.mode === "llm" ? html`<span class="badge info" title="${m.model}">AI · ${m.model_label || m.model}</span>` : html`<span class="badge muted">규칙 기반</span>`}
           <span class="tiny muted">${m.who} · 근거 ${m.basis}</span></div>
         ${m.notice ? html`<div class="tiny muted">${m.notice}</div>` : ""}
         ${m.summary ? html`<p class="small" style="margin:8px 0 4px">${m.summary}</p>` : ""}

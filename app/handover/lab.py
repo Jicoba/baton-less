@@ -21,7 +21,7 @@ SENT_CHARS = 8000  # 기록에 남기는 보낸 글 길이(호출 하나, 글 �
 
 
 def device_of(profile: str) -> str:
-    """실행 장치 표시: 규칙 · CPU · GPU · 로컬 서버 · 상용 API"""
+    """실행 장치 표시: 규칙 · CPU · GPU · LLM 서버 · 외부 API"""
     if profile == "none":
         return "규칙"
     prof = get_settings().llm.profiles.get(profile)
@@ -30,7 +30,7 @@ def device_of(profile: str) -> str:
     kind = prof.kind
     if kind == "local":
         return "GPU" if llm.get_llm(profile).on_gpu else "CPU"
-    return {"api": "상용 API", "server": "로컬 서버", "none": "규칙"}.get(kind, kind)
+    return {"api": "외부 API", "server": "LLM 서버", "none": "규칙"}.get(kind, kind)
 
 
 def label_of(profile: str) -> str:

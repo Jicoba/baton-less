@@ -89,6 +89,82 @@ export function modal(title, build, { wide = false } = {}) {
   return close;
 }
 
+/** 오른쪽에서 밀려 나오는 서랍(출처·달력 항목 상세). build(body, close) 안에서 내용을 채운다. 다시 부르면 내용만 바꾼다. */
+let drawerClose = null;
+export function drawer(title, build) {
+  if (drawerClose) drawerClose();
+  const back = document.createElement("div");
+  back.className = "drawer-back";
+  const panel = document.createElement("aside");
+  panel.className = "drawer";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.innerHTML = `<div class="drawer-head"><h2></h2><button class="close-btn" aria-label="닫기">✕</button></div><div class="drawer-body"></div>`;
+  panel.querySelector("h2").textContent = title;
+  const close = () => { back.remove(); panel.remove(); document.removeEventListener("keydown", onKey); drawerClose = null; };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  back.onclick = close;
+  panel.querySelector(".close-btn").onclick = close;
+  document.addEventListener("keydown", onKey);
+  document.body.append(back, panel);
+  drawerClose = close;
+  build(panel.querySelector(".drawer-body"), close);
+  panel.querySelector(".close-btn").focus();
+  return close;
+}
+
+/** 작은 선 아이콘(외부 글꼴·이미지 없이). name: doc·search·shield·book·inbox·home·calendar·chat·guide·lab·cpu·cloud·server·off·lock·upload·spark·check */
+const ICONS = {
+  doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/>',
+  shield: '<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/>',
+  book: '<path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>',
+  inbox: '<path d="M4 13 6.5 5h11L20 13v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>',
+  home: '<path d="m4 11 8-7 8 7"/><path d="M6 9.5V20h12V9.5"/>',
+  calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  chat: '<path d="M5 5h14v10H9l-4 4z"/>',
+  guide: '<path d="M4 6h7v13H4zM13 6h7v13h-7z"/>',
+  lab: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/>',
+  cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 10h4v4h-4zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
+  cloud: '<path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z"/>',
+  server: '<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+  off: '<circle cx="12" cy="12" r="8"/><path d="m6.5 6.5 11 11"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+  spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
+  check: '<path d="m5 12 5 5 9-10"/>',
+};
+export function icon(name, cls = "ico") {
+  return raw(`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`);
+}
+
+/** 진행 고리(SVG). pct: 0~1, label: 가운데 글자(없으면 비움) */
+export function ring(pct, { size = 44, stroke = 5, label = "", ok = false } = {}) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const v = Math.max(0, Math.min(1, pct || 0));
+  return raw(`<span class="ring${ok || v >= 1 ? " ok" : ""}" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" aria-hidden="true">
+    <circle class="track" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}"/>
+    <circle class="val" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}" stroke-linecap="round"
+      stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - v)).toFixed(1)}"/></svg>${label ? `<span class="lbl">${esc(label)}</span>` : ""}</span>`);
+}
+
+/** 분포 막대: parts = [{label, value, cls}] → 막대 + 범례 */
+export function stackBar(parts, { legend = true } = {}) {
+  const total = parts.reduce((n, p) => n + (p.value || 0), 0) || 1;
+  const shown = parts.filter((p) => p.value);
+  return html`<div class="stackbar" role="img" aria-label="${shown.map((p) => `${p.label} ${p.value}`).join(", ")}">
+      ${shown.map((p) => html`<span class="${p.cls}" style="width:${(100 * p.value) / total}%" title="${p.label} ${p.value}"></span>`)}</div>
+    ${legend ? html`<div class="legend-row">${shown.map((p) => html`<span class="legend"><i class="${p.cls}"></i>${p.label} <b>${p.value}</b></span>`)}</div>` : ""}`;
+}
+
+/** 단계 표시: steps = [[키, 이름]], current: 지금 단계 키(없으면 -1) */
+export function stepper(steps, current, { compact = false } = {}) {
+  const cur = steps.findIndex(([k]) => k === current);
+  return html`<ol class="stepper ${compact ? "compact" : ""}">${steps.map(([, label], i) => html`
+    <li class="${i < cur ? "done" : i === cur ? "now" : ""}"><span class="node">${i < cur ? "✓" : i + 1}</span><span class="cap">${label}</span></li>`)}</ol>`;
+}
+
 export function progressBar(p, ok = false) {
   const pct = Math.round((p || 0) * 100);
   return html`<div class="progress${ok ? " ok" : ""}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>`;

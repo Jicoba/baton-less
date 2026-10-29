@@ -9,22 +9,20 @@
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
-  <div id="app" class="app">
-    <header class="topbar">
-      <button class="icon-btn menu-btn" id="menu-btn" aria-label="메뉴 열기">☰</button>
-      <a class="brand" href="#/">
-        <img src="/static/favicon.svg" alt="" width="26" height="26">
-        <span class="brand-name">Baton-less</span>
-        <span class="brand-sub">업무 인수인계 도우미</span>
-      </a>
-      <div class="topbar-right" id="topbar-status"></div>
-    </header>
-    <nav class="sidebar" id="sidebar" aria-label="주 메뉴"></nav>
-    <main class="main" id="main" tabindex="-1">
-      <div id="notice-banner" class="notice-banner hidden" role="note"></div>
-      <div class="loading">불러오는 중…</div>
-    </main>
-  </div>
+  <nav class="gnav" aria-label="전역 메뉴">
+    <div class="gnav-in">
+      <button class="menu-btn" id="menu-btn" aria-label="메뉴 열기" aria-expanded="false">☰</button>
+      <a class="brand" href="#/"><img src="/static/favicon.svg" alt="" width="20" height="20">Baton-less</a>
+      <div class="gnav-links" id="gnav-links"></div>
+      <div class="gnav-right" id="topbar-status"></div>
+    </div>
+  </nav>
+  <div class="subnav hidden" id="subnav" aria-label="프로젝트 메뉴"></div>
+  <div id="ai-strip"></div>
+  <div id="notice-banner" class="notice-banner hidden" role="note"></div>
+  <main class="main" id="main" tabindex="-1">
+    <div class="loading">불러오는 중…</div>
+  </main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="/static/js/app.js"></script>
 </body>

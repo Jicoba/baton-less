@@ -1,7 +1,8 @@
 // 원문 보기: 원본 모양 미리보기(PDF·HWPX·엑셀·워드 — 출처 위치로 이동), 추출 단위(문단·표 행·시트 행)와 위치, 개인정보 강조,
 // 비식별 보기, 마크다운, 놓친 개인정보 직접 지정, 다른 판과 비교(신구대조), PDF 원본 해당 쪽 열기
-import { api } from "../api.js";
-import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, modal, mount, raw, splitPath, toast } from "../ui.js";
+import { api, waitJob } from "../api.js";
+import { aiLock, capabilities, showSource } from "../ai.js";
+import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, icon, modal, mount, progressBar, raw, splitPath, toast } from "../ui.js";
 
 const DEID_LABEL = { pdf: "비식별 PDF", hwp: "비식별 한글(HWPX)", hwpx: "비식별 한글(HWPX)", docx: "비식별 한글(HWPX)",
   xlsx: "비식별 엑셀", xlsm: "비식별 엑셀", csv: "비식별 CSV" };
@@ -18,7 +19,7 @@ export async function render(main, { params, query, project, refreshNav }) {
   const q = query.get("q") || "";
   // 목록에서 열면 원본 모양(미리보기), 출처·검색에서 열면 추출 단위(그 위치 강조)부터 보여 준다
   const asked = query.get("view");
-  let view = ["md", "preview", "raw"].includes(asked) ? asked : query.get("deid") === "1" ? "deid"
+  let view = ["md", "preview", "raw", "summary"].includes(asked) ? asked : query.get("deid") === "1" ? "deid"
     : targetSeg === null && !q ? "preview" : "raw";
   let deid = view === "deid";
   let mdDeid = true;
@@ -30,6 +31,7 @@ export async function render(main, { params, query, project, refreshNav }) {
     doc = await api.get(`/documents/${did}?deid=${deid}`);
     draw();
     if (view === "md") loadMarkdown();
+    if (view === "summary") loadSummary();
   }
 
   /** 미리보기 안에서 갈 위치: PDF 는 쪽(#page=), 나머지는 추출기 번호와 같은 요소 id(app/preview) */
@@ -48,11 +50,13 @@ export async function render(main, { params, query, project, refreshNav }) {
     const pdf = doc.ext === "pdf";
     const src = (pdf ? `/api/documents/${did}/${pvDeid ? "deidentified" : "original"}?inline=true`
       : `/api/documents/${did}/preview?deid=${pvDeid}`) + (anchor ? `#${anchor}` : "");
-    const partial = ["hwp", "pptx", "eml", "txt", "md", "odt"].includes(doc.ext);
+    const converted = doc.meta?.converted === "hwpx" || doc.ext === "hwp";
+    const partial = ["pptx", "eml", "txt", "md", "odt"].includes(doc.ext);
     return html`<div class="card preview-card">
       <div class="row small" style="margin-bottom:8px">
         <label class="check"><input type="checkbox" id="pv-deid" ${pvDeid ? "checked" : ""}> 개인정보 가리기</label>
-        <span class="muted">${pdf ? "브라우저의 PDF 보기로 엽니다." : partial ? "이 형식은 추출한 문단·표로 문서 모양을 만듭니다(원본 서식과 다를 수 있음)."
+        <span class="muted">${pdf ? "브라우저의 PDF 보기로 엽니다." : converted ? `HWP 를 HWPX 로 바꾼 변환본으로 그립니다(${doc.meta?.convert_method === "hancom" ? "한컴오피스 — 서식 포함" : "내장 변환기 — 문단·표 구조, 글꼴·그림 제외"}).`
+          : partial ? "이 형식은 추출한 문단·표로 문서 모양을 만듭니다(원본 서식과 다를 수 있음)."
           : "원본의 글자 모양·표·칸 합치기·그림을 그대로 그립니다."}${target ? html` <b>${target.label}</b> 위치를 노랗게 표시했습니다.` : ""}</span>
         <span class="spacer"></span>
         <a class="btn sm" href="${src}" target="_blank" rel="noopener">새 창으로 ↗</a>
@@ -60,6 +64,50 @@ export async function render(main, { params, query, project, refreshNav }) {
       ${pdf ? html`<iframe class="preview-frame" src="${src}" title="원본 미리보기"></iframe>`
         : html`<iframe class="preview-frame" src="${src}" title="원본 미리보기" sandbox referrerpolicy="no-referrer"></iframe>`}
     </div>`;
+  }
+
+  // AI 요약: 문서마다 저장해 두고(다시 만들 수 있음), 문장마다 근거(S 번호 → 추출 단위)를 붙인다
+  async function loadSummary(make = false) {
+    const box = $("#sum-box");
+    if (!box) return;
+    let caps = null;
+    let saved = null;
+    try { [caps, saved] = await Promise.all([capabilities(), api.get(`/documents/${did}/summary`)]); } catch (err) { return mount(box, html`<div class="notice fail">${err.message}</div>`); }
+    const s = saved.summary;
+    const can = caps.features.summary.available;
+    if (make && can) {
+      try {
+        const r = await api.post(`/documents/${did}/summary`, {});
+        const show = (j) => mount(box, html`<div class="job"><div class="msg">${j.message}</div>${progressBar(j.progress)}</div>`);
+        show(r.job);
+        const final = await waitJob(r.job.id, (j) => show(j), 900);
+        if (final.status !== "done") { toast(final.message, true); return loadSummary(); }
+        toast(final.message);
+        return loadSummary();
+      } catch (err) { toast(err.message, true); }
+    }
+    const point = (pt, i, list) => html`<li>${pt.text}
+      ${pt.flags.includes("unverified") ? html` <span class="flag fail" title="근거에 없는 값: ${pt.missing.join(", ")}">검증 필요</span>` : ""}
+      ${pt.flags.includes("uncited") ? html` <span class="flag muted">근거 없음</span>` : ""}
+      <span class="srcs" style="margin-left:6px">${pt.citations.slice(0, 3).map((c, k) => html`<button type="button" class="src-chip" data-sum="${list}:${i}:${k}">${c.label}</button>`)}</span></li>`;
+    mount(box, html`
+      ${can ? "" : aiLock(caps, "summary")}
+      ${s ? html`<div class="card summary-card">
+          <div class="one">${s.one_line || doc.title}</div>
+          <ul>${s.points.map((pt, i) => point(pt, i, "p"))}</ul>
+          ${s.actions?.length ? html`<h3 style="margin:20px 0 8px">후임자가 할 일</h3><ul>${s.actions.map((pt, i) => point(pt, i, "a"))}</ul>` : ""}
+          <div class="row tiny faint" style="margin-top:16px"><span>${s.model} · ${(s.elapsed_ms / 1000).toFixed(1)}초 · 추출 단위 ${s.read_segments}/${s.total_segments}개를 읽음</span>
+            <span class="spacer"></span><button class="btn sm" id="sum-make" ${can ? "" : "disabled"}>${can ? "" : icon("lock")}다시 요약</button></div>
+        </div>` : html`<div class="card empty"><div class="big">아직 요약이 없습니다</div>
+          <p class="small muted" style="margin-bottom:16px">AI 가 이 문서의 목적·주요 내용·일정·후속 조치를 근거 위치와 함께 요약합니다.</p>
+          <button class="btn primary" id="sum-make" ${can ? "" : "disabled"}>${can ? icon("spark") : icon("lock")}AI 로 요약</button></div>`}`);
+    if ($("#sum-make")) $("#sum-make").onclick = () => loadSummary(true);
+    $$("[data-sum]", box).forEach((b) => (b.onclick = () => {
+      const [list, i, k] = b.dataset.sum.split(":");
+      const pt = (list === "p" ? s.points : s.actions)[Number(i)];
+      const c = pt.citations[Number(k)];
+      showSource(pid, { document_id: did, seg: c.seg, label: c.label, rel_path: doc.rel_path, quote: c.quote, kind: doc.meta?.kind }, pt.text);
+    }));
   }
 
   async function loadMarkdown() {
@@ -136,10 +184,12 @@ export async function render(main, { params, query, project, refreshNav }) {
             <button class="${view === "raw" ? "on" : ""}" data-v="raw">추출 원문</button>
             <button class="${view === "deid" ? "on" : ""}" data-v="deid">비식별 보기</button>
             <button class="${view === "md" ? "on" : ""}" data-v="md">마크다운</button>
+            <button class="${view === "summary" ? "on" : ""}" data-v="summary">AI 요약</button>
           </div>
           <button class="btn" id="compare-btn">다른 판과 비교</button>
           ${doc.ext === "pdf" ? html`<a class="btn" href="/api/documents/${did}/original?inline=true" target="_blank" rel="noopener">원본 PDF 열기 ↗</a>` : ""}
           <a class="btn" href="/api/documents/${did}/original">원본 내려받기</a>
+          ${doc.ext === "hwp" ? html`<a class="btn" href="/api/documents/${did}/hwpx" title="HWP 를 HWPX 로 바꾼 변환본(원본은 그대로)">HWPX 로 내려받기</a>` : ""}
           <a class="btn" href="/api/documents/${did}/deidentified" title="${DEID_HINT[doc.ext] || "개인정보를 바꾼 텍스트"}">${DEID_LABEL[doc.ext] || "비식별 텍스트"} 내려받기</a>
         </div>
       </div>
@@ -153,7 +203,7 @@ export async function render(main, { params, query, project, refreshNav }) {
           <span class="muted tiny">${deid ? "프로젝트의 비식별 방식으로 바꾼 모습입니다." : "강조된 값을 누르면 '개인정보 아님'으로 뺄 수 있고, 글자를 끌어 선택하면 개인정보로 지정할 수 있습니다."}</span>
         </div>
       </div>
-      ${view === "preview" ? previewBox() : view === "md" ? html`<div class="card" id="md-box"></div>` : html`<div class="card">
+      ${view === "preview" ? previewBox() : view === "md" ? html`<div class="card" id="md-box"></div>` : view === "summary" ? html`<div id="sum-box" class="stack"></div>` : html`<div class="card">
         <div class="segments" id="segments">
           ${doc.segments.map((s) => {
             const g = groupKey(s);

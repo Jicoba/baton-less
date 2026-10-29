@@ -148,6 +148,7 @@ def test_ai_draft_section_with_verification(client, project, monkeypatch):
         return llm.LLMResult(text="{}", data=data, profile="claude", model="fake-model", kind="api", external=True)
 
     monkeypatch.setattr(llm, "generate", fake_generate)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")  # 쓸 수 있는 AI 로 판정되게(호출은 가짜)
     h = _generate(client, project, profile="claude", sections=["overview"])
     sec = _section(h, "overview")
     assert sec["generated_by"] == "claude:fake-model" and seen["tasks"] == ["초안·담당 사무"]
@@ -244,6 +245,7 @@ def test_ai_generate_saves_rules_draft_first(client, project, monkeypatch):
         return llm.LLMResult(text="{}", data=data, profile="claude", model="fake-model", kind="api", external=True)
 
     monkeypatch.setattr(llm, "generate", fake_generate)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")  # 쓸 수 있는 AI 로 판정되게(호출은 가짜)
     before = client.get(f"/api/projects/{project}/handover").json().get("version_no", 0)
     h = _generate(client, project, profile="claude", sections=["issues"])
     revs = [r for r in h["revisions"] if r["version_no"] > before]

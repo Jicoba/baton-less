@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -9,8 +10,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import llm
+from ..llm import capabilities
 from ..db import get_db
-from ..handover import draft, qa, questions, store
+from ..handover import draft, qa, questions, store, summarize
 from ..handover.classify import KIND_LABELS, ensure_kinds
 from ..handover.dates import next_occurrence
 from ..handover.export import (calendar_ics, contacts_xlsx, package_zip, report_hwpx, report_markdown, to_hwpx_bytes,
@@ -87,6 +89,8 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
     keys = [k for k in body.sections if k in {s.key for s in get_settings().handover.sections}]
 
     use_ai = (profile or llm.task_key("draft")) != "none"
+    if use_ai:
+        capabilities.require("draft", profile)  # 쓸 수 있는 AI 가 없으면 409 — 화면은 [규칙 초안]만 열어 둔다
 
     def run(s: Session, prog):
         p = s.get(Project, pid)
@@ -283,6 +287,21 @@ def package_file(pid: int, db: Session = Depends(get_db)):
     return download(package_zip(h, content, published, name, open_q), f"{name}_인수인계_꾸러미.zip", "application/zip")
 
 
+_DATE_BITS = re.compile(r"(?:20\d{2}\s*[.\-/년]\s*)?\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*[.일]?\s*(?:\([월화수목금토일]\))?"
+                        r"|\d{1,2}\s*월\s*(?:초|중순|중|말|하순|상순)?|\(\s*[월화수목금토일]\s*\)")
+
+
+def short_title(text: str, limit: int = 30) -> str:
+    """달력 칸에 쓸 짧은 제목: 날짜 표현을 빼고 앞부분을 낱말 경계에서 자른다(전체 글은 항목을 누르면 보인다)."""
+    t = re.sub(r"\(\s*\)", "", _DATE_BITS.sub(" ", text))
+    t = re.sub(r"\s+", " ", t).strip(" ·,:;-—()[]")
+    t = re.sub(r"(^|[·,]\s*)(?:까지|부터|에|경|중)\s+", r"", t)  # 날짜를 뺀 자리에 남은 조사
+    if len(t) <= limit:
+        return t or text[:limit]
+    cut = t.rfind(" ", 0, limit)
+    return t[:cut if cut > limit // 2 else limit].rstrip(" ,·") + "…"
+
+
 @router.get("/projects/{pid}/calendar")
 def calendar(pid: int, db: Session = Depends(get_db)):
     """연간 업무 달력: 인수인계서 '시기별 할 일' 항목(게시판이 있으면 게시판)을 달별로."""
@@ -297,9 +316,10 @@ def calendar(pid: int, db: Session = Depends(get_db)):
             if "missing" in it.get("flags", []):
                 continue
             d = it.get("data") or {}
-            entry = {"id": it["id"], "text": it["text"], "display": d.get("display", ""), "day": d.get("day"),
-                     "recurrence": d.get("recurrence", "once"), "deadline": bool(d.get("deadline")),
-                     "flags": it.get("flags", []), "citations": it.get("citations", []), "conflicts": d.get("conflicts", [])}
+            entry = {"id": it["id"], "text": it["text"], "title": short_title(it["text"]), "display": d.get("display", ""),
+                     "day": d.get("day"), "year": d.get("year"), "recurrence": d.get("recurrence", "once"),
+                     "deadline": bool(d.get("deadline")), "flags": it.get("flags", []), "citations": it.get("citations", []),
+                     "conflicts": d.get("conflicts", [])}
             ms = [m for m in (d.get("months") or [d.get("month")]) if m]
             if not ms:
                 recurring.append(entry)
@@ -376,6 +396,58 @@ def set_kind(did: int, body: KindIn, db: Session = Depends(get_db)):
     return {"id": doc.id, "kind": body.kind, "label": KIND_LABELS[body.kind]}
 
 
+class AIJobIn(BaseModel):
+    profile: str | None = None   # 비우면 기능별 AI → 지금 쓰는 AI
+    all: bool = False            # 자료 분류: true 면 규칙 확신도와 상관없이 모든 문서(사람이 정한 분류는 제외)
+
+
+@router.post("/projects/{pid}/classify-ai")
+def classify_ai(pid: int, body: AIJobIn, db: Session = Depends(get_db)):
+    """자료 분류 AI 보정(작업): 규칙이 '미분류'이거나 확신도가 낮은 문서만 AI 가 다시 판정한다."""
+    get_project_or_404(db, pid)
+    profile = _profile(body.profile)
+    capabilities.require("classify", profile)
+    ensure_kinds(db, pid)
+
+    def run(s: Session, prog):
+        r = summarize.classify_with_ai(s, pid, profile, prog, only_uncertain=not body.all)
+        return {"message": f"AI 분류 — 대상 {r['targets']}개 · 판정 {r['checked']}개 · 바뀜 {len(r['changed'])}개"
+                           + (f" · 실패 {len(r['failed'])}개" if r["failed"] else ""), "classify": r}
+
+    try:
+        job = start_job(db, pid, "classify", run, "AI 분류 대기 중")
+    except JobBusy as e:
+        raise HTTPException(409, str(e))
+    return {"job": job_out(job)}
+
+
+@router.get("/documents/{did}/summary")
+def get_summary(did: int, db: Session = Depends(get_db)):
+    doc = get_document_or_404(db, did)
+    return {"summary": (doc.meta or {}).get("summary"), "ai": capabilities.capabilities()["features"]["summary"]}
+
+
+@router.post("/documents/{did}/summary")
+def make_summary(did: int, body: AIJobIn, db: Session = Depends(get_db)):
+    """문서 요약(작업 — 결과는 작업의 result.summary, 문서에도 저장). AI 가 없으면 409."""
+    doc = get_document_or_404(db, did)
+    if doc.status != "done":
+        raise HTTPException(400, "처리가 끝난 문서만 요약할 수 있습니다.")
+    profile = _profile(body.profile)
+    capabilities.require("summary", profile)
+
+    def run(s: Session, prog):
+        prog(0.1, f"요약 중: {doc.filename}")
+        out = summarize.summarize_document(s, s.get(Document, did), profile)
+        return {"message": f"요약 {len(out['points'])}문장 · {out['model']}", "summary": out}
+
+    try:
+        job = start_job(db, doc.project_id, "summary", run, "문서 요약 대기 중")
+    except JobBusy as e:
+        raise HTTPException(409, str(e))
+    return {"job": job_out(job)}
+
+
 # ───────────────────────── 질의응답 · 업무매뉴얼 ─────────────────────────
 
 class AskIn(BaseModel):
@@ -386,8 +458,11 @@ class AskIn(BaseModel):
 @router.post("/projects/{pid}/qa")
 def ask(pid: int, body: AskIn, db: Session = Depends(get_db)):
     project = get_project_or_404(db, pid)
+    profile = _profile(body.profile)
+    if (profile or llm.task_key("qa")) != "none":
+        capabilities.require("qa", profile)
     try:
-        return qa.answer(db, project, body.question.strip(), _profile(body.profile))
+        return qa.answer(db, project, body.question.strip(), profile)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -491,6 +566,8 @@ def make_manual(pid: int, body: ManualIn, db: Session = Depends(get_db)):
     get_project_or_404(db, pid)
     _handover_or_404(db, pid)
     profile = _profile(body.profile)
+    if (profile or llm.task_key("manual")) != "none":
+        capabilities.require("manual", profile)
 
     def run(s: Session, prog):
         prog(0.1, "업무매뉴얼 만드는 중" + ("" if profile == "none" else " (AI)"))

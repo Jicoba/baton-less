@@ -139,6 +139,7 @@ def init_db(retries: int = 30) -> None:
 ADDED_COLUMNS = [
     ("projects", "owner", "VARCHAR(64) NOT NULL DEFAULT ''"),
     ("qa_logs", "unverified", "JSONB NOT NULL DEFAULT '[]'::jsonb"),
+    ("document_files", "converted", "BYTEA"),
 ]
 ADDED_INDEXES = ["CREATE INDEX IF NOT EXISTS ix_projects_owner ON projects (owner)"]
 

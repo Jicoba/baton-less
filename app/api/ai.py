@@ -1,31 +1,94 @@
-"""AI 설정 API: 어떤 AI 를 쓸지(규칙만 · 이 PC 공통기반 모델 · 상용 API) 고르고, 상용 API 키를 넣는다.
+"""AI 설정 API: 어떤 AI 를 쓸지(규칙만 · 외부 LLM API · LLM 서버 — 이 PC 바로 실행 · 이 PC/다른 PC 서버) 고르고, API 키를 넣는다.
 
 - 키는 .env 에만 저장하고(app/envfile.py) 화면에는 '설정됨 · 끝 4자리'만 돌려준다.
 - 관리자 코드(APP_ADMIN_CODE)를 정한 공개 서버에서는 관리자만 바꾼다(app/main.py 의 관리자 확인).
 """
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import envfile, llm
 from ..embed_catalog import memory
+from ..llm import capabilities
 from ..llm.local import LocalLLM, runtime_info
-from ..settings import get_settings
+from ..llm.openai_compat import OpenAILLM
+from ..settings import get_settings, is_same_pc_url
 
 router = APIRouter()
 
 KEY_HELP = {
     "ANTHROPIC_API_KEY": ("Claude (Anthropic)", "https://platform.claude.com/settings/keys", "sk-ant-"),
     "OPENAI_API_KEY": ("ChatGPT (OpenAI)", "https://platform.openai.com/api-keys", "sk-"),
+    "GEMINI_API_KEY": ("Gemini (Google)", "https://aistudio.google.com/apikey", "AIza"),
+    "BATON_LLM_API_KEY": ("LLM 서버", "", "bl-"),
     "UPSTAGE_API_KEY": ("Upstage (임베딩)", "https://console.upstage.ai/api-keys", "up_"),
 }
+SERVER_PROFILE = "mypc"  # 화면에서 주소·모델을 바꿀 수 있는 내 PC LLM 서버 프로필
 
 
 @router.get("/ai/options")
 def ai_options():
-    """초안·질의응답 화면에서 고를 AI 목록."""
-    return {"active": llm.active_key(), "options": llm.options(), "tasks": {t: llm.task_key(t) for t in llm.TASKS}}
+    """초안·질의응답 화면에서 고를 AI 목록(쓸 수 있는지 함께)."""
+    opts = llm.options()
+    for o in opts:
+        st = capabilities.model_state(o["key"])
+        o["available"], o["reason"] = st.available, st.reason
+    return {"active": llm.active_key(), "options": opts, "tasks": {t: llm.task_key(t) for t in llm.TASKS}}
+
+
+@router.get("/ai/capabilities")
+def ai_capabilities():
+    """AI 기능별로 지금 쓸 수 있는지 · 쓸 모델 · 못 쓰는 이유 · 대안(화면이 버튼을 잠그고 안내한다)."""
+    return capabilities.capabilities()
+
+
+@router.get("/settings/ai/remote-models")
+def remote_models(profile: str = SERVER_PROFILE):
+    """내 PC LLM 서버(또는 OpenAI 호환 서버)가 제공하는 모델 목록. 내 PC LLM 서버는 PC 사양 적합성(fit)도 준다."""
+    m = llm.get_llm(profile)
+    if not isinstance(m, OpenAILLM):
+        raise HTTPException(400, "OpenAI 호환 서버 프로필이 아닙니다.")
+    try:
+        rows = m.list_models()
+    except llm.LLMError as e:
+        raise HTTPException(502, str(e))
+    m.ping(force=True)
+    return {"profile": profile, "base_url": m.profile.base_url, "model": m.profile.model, "models": rows}
+
+
+class ServerIn(BaseModel):
+    base_url: str | None = Field(default=None, max_length=300)
+    model: str | None = Field(default=None, max_length=200)
+
+
+@router.put("/settings/ai/server")
+def save_server(body: ServerIn, request: Request):
+    """내 PC LLM 서버 주소·모델을 .env(BATON_LLM_URL·BATON_LLM_MODEL)에 저장하고 바로 쓴다."""
+    fields: dict = {}
+    if body.base_url is not None:
+        url = body.base_url.strip().rstrip("/")
+        if url and not re.match(r"^https?://[\w.\-:\[\]]+(/[\w.\-/]*)?$", url):
+            raise HTTPException(400, "서버 주소는 http:// 또는 https:// 로 시작해야 합니다(예: http://192.168.0.10:8100/v1).")
+        if url and not url.endswith("/v1"):
+            url += "/v1"
+        fields["base_url"], env_url = url or "http://127.0.0.1:8100/v1", url
+    if body.model is not None:
+        model = body.model.strip()
+        if model and not re.match(r"^[\w.\-:/]{1,200}$", model):
+            raise HTTPException(400, "모델 이름 형식이 올바르지 않습니다.")
+        fields["model"] = model
+    try:
+        if "base_url" in fields:
+            envfile.set_value("BATON_LLM_URL", env_url)
+        if "model" in fields:
+            envfile.set_value("BATON_LLM_MODEL", fields["model"])
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, f".env 파일에 쓰지 못했습니다: {e}")
+    llm.update_profile(SERVER_PROFILE, **fields)
+    return _state(request)
 
 
 def _state(request: Request) -> dict:
@@ -36,9 +99,12 @@ def _state(request: Request) -> dict:
     profiles = []
     for key, prof in s.llm.profiles.items():
         m = llm.get_llm(key)
+        st = capabilities.model_state(key)
         row = {"key": key, "label": prof.label or key, "kind": prof.kind, "external": prof.external, "provider": prof.provider,
-               "model": m.model_name, "status": m.status(), "info": prof.info.model_dump(), "key_env": prof.api_key_env,
-               "active": key == llm.active_key()}
+               "model": m.model_name, "name": llm.model_name(key), "place": llm.place(prof), "status": m.status(), "info": prof.info.model_dump(), "key_env": prof.api_key_env,
+               "active": key == llm.active_key(), "available": st.available, "reason": st.reason,
+               "base_url": prof.base_url if prof.provider == "openai" else "", "external_mode": prof.external_mode,
+               "same_pc": prof.kind == "server" and is_same_pc_url(prof.base_url)}
         if isinstance(m, LocalLLM):
             row.update(downloaded=m.is_downloaded(), downloaded_mb=round(m.downloaded_mb()), loaded=m.loaded,
                        fits=mem["pc_class"] >= (prof.info.min_ram_gb or 8), context=m.context_limit, measure=m.measure)
@@ -53,7 +119,8 @@ def _state(request: Request) -> dict:
     return {"active": llm.active_key(), "config_default": s.llm.active, "profiles": profiles, "keys": keys, "tasks": tasks,
             "can_edit": is_admin(request), "admin_required": bool(s.app.admin_code), "offline": s.app.offline,
             "env_path": str(envfile.ENV_PATH), "runtime": runtime_info(), "memory": mem,
-            "calls_per_hour": s.llm.calls_per_hour}
+            "calls_per_hour": s.llm.calls_per_hour, "capabilities": capabilities.capabilities(),
+            "server_profile": SERVER_PROFILE}
 
 
 @router.get("/settings/ai")

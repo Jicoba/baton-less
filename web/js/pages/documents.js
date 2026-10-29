@@ -1,6 +1,7 @@
 // ① 자료 투입·문서: 폴더째 올리기(선택·끌어놓기·ZIP) → 처리 진행률 → 문서 목록
 import { api, waitJob } from "../api.js";
-import { $, $$, fmtBadge, fmtBytes, fmtNum, html, modal, mount, progressBar, splitPath, statusBadge, toast } from "../ui.js";
+import { aiLock, capabilities } from "../ai.js";
+import { $, $$, fmtBadge, fmtBytes, fmtNum, html, icon, modal, mount, progressBar, splitPath, stackBar, statusBadge, toast } from "../ui.js";
 
 const SUPPORTED = new Set(["hwp", "hwpx", "pdf", "xlsx", "xlsm", "xls", "csv", "docx", "odt", "pptx", "txt", "md", "eml", "zip"]);
 const KINDS = { official: ["info", "공식문서"], memo: ["warn", "개인메모"], reference: ["ready", "참고자료"], email: ["muted", "업무메일"],
@@ -18,8 +19,8 @@ export async function render(main, { project, refreshNav }) {
   mount(main, html`
     <div class="page-head">
       <div>
-        <h1>자료 투입 · 문서</h1>
-        <p class="sub">업무 폴더를 통째로 올리면 하위 파일(HWP·HWPX·PDF·엑셀·워드·ODT·PPTX·텍스트·메일)을 추출하고, 개인정보를 찾고, 검색용 벡터를 만듭니다.</p>
+        <h1>자료</h1>
+        <p class="sub">업무 폴더를 통째로 올리면 하위 파일(HWP·HWPX·PDF·엑셀·워드·ODT·PPTX·텍스트·메일)을 추출하고, 개인정보를 찾고, 검색용 벡터를 만듭니다. HWP 는 HWPX 로 바꿔 처리합니다.</p>
       </div>
       <div class="actions">
         <a class="btn" href="/api/projects/${pid}/markdown?deid=true" title="표·제목을 살린 마크다운(개인정보 가림) — 다른 AI 도구에 넣거나 후임자가 읽기 좋게">마크다운 ZIP(비식별)</a>
@@ -28,8 +29,9 @@ export async function render(main, { project, refreshNav }) {
       </div>
     </div>
     <div id="stats"></div>
-    <div class="card" style="margin-bottom:16px">
+    <div class="card" style="margin-bottom:20px">
       <div class="dropzone" id="dropzone">
+        ${icon("upload", "drop-ico")}
         <div class="big">업무 폴더를 여기에 끌어다 놓으세요</div>
         <div class="muted small">하위 폴더까지 모두 읽습니다 · ZIP 도 됩니다 · 원본 파일은 바뀌지 않습니다(읽기 전용)</div>
         <div class="tiny faint" id="limits" style="margin-top:4px"></div>
@@ -48,8 +50,10 @@ export async function render(main, { project, refreshNav }) {
       <div class="card-head">
         <h2>문서</h2>
         <div class="tabs" id="doc-tabs"></div>
-        <div class="right"><input class="input" id="doc-filter" placeholder="파일 이름으로 거르기" style="width:220px"></div>
+        <div class="right"><button class="btn sm" id="classify-ai" title="규칙 분류가 '미분류'이거나 확신이 낮은 문서만 AI 가 다시 판정합니다(사람이 정한 분류는 그대로)">${icon("spark")}AI 로 분류 보정</button>
+          <input class="input" id="doc-filter" placeholder="파일 이름으로 거르기" style="width:220px"></div>
       </div>
+      <div id="classify-note"></div>
       <div id="doc-table"></div>
     </div>`);
 
@@ -173,22 +177,69 @@ export async function render(main, { project, refreshNav }) {
   }
 
   async function loadDocs() {
-    const [p, list] = await Promise.all([api.get(`/projects/${pid}`), api.get(`/projects/${pid}/documents`)]);
+    const [p, list, caps] = await Promise.all([api.get(`/projects/${pid}`), api.get(`/projects/${pid}/documents`), capabilities().catch(() => null)]);
     docs = list;
     renderStats(p.stats);
     renderTable();
+    const btn = $("#classify-ai");
+    if (btn && caps && !caps.features.classify.available) {
+      btn.disabled = true;
+      btn.title = `AI 연결 필요 — ${caps.features.classify.reason}`;
+      mount(btn, html`${icon("lock")}AI 로 분류 보정`);
+    }
     return p;
   }
 
+  async function classifyAI() {
+    try {
+      const r = await api.post(`/projects/${pid}/classify-ai`, {});
+      showJob(r.job, "AI 분류");
+      const final = await waitJob(r.job.id, (j) => (stopped ? false : showJob(j, "AI 분류")), 900);
+      if (stopped) return;
+      mount($("#job"), "");
+      const c = final.result?.classify;
+      toast(final.message, final.status !== "done");
+      if (c) mount($("#classify-note"), html`<div class="notice small" style="margin-bottom:12px">AI 가 ${c.checked}개 문서를 판정해 ${c.changed.length}개를 바꿨습니다.
+        ${c.changed.slice(0, 6).map((x) => html`<div class="tiny">· ${x.filename}: ${x.before} → <b>${x.after}</b> — ${x.reason}</div>`)}
+        <div class="tiny muted" style="margin-top:4px">바뀐 분류가 틀리면 표에서 눌러 바로잡으세요(사람이 정한 값은 다시 처리해도 남습니다).</div></div>`);
+      await loadDocs();
+    } catch (err) {
+      if (err.status === 409) {
+        const caps = await capabilities(true);
+        mount($("#classify-note"), html`<div style="margin-bottom:12px">${aiLock(caps, "classify")}</div>`);
+      }
+      toast(err.message, true);
+    }
+  }
+
+  const FMT = [["hwp", "HWP"], ["hwpx", "HWPX"], ["pdf", "PDF"], ["xlsx", "엑셀"], ["docx", "워드"], ["eml", "메일"], ["txt", "텍스트"], ["etc", "그 밖"]];
+  const FMT_OF = { xls: "xlsx", xlsm: "xlsx", csv: "xlsx", md: "txt", odt: "docx", pptx: "etc" };
+  const KIND_CLS = { official: "c1", reference: "c8", email: "c2", memo: "c7", external: "c4", unknown: "c6" };
+
   function renderStats(s) {
+    const done = docs.filter((d) => d.status === "done");
+    const byFmt = {};
+    done.forEach((d) => { const k = FMT_OF[d.ext] || (FMT.some(([f]) => f === d.ext) ? d.ext : "etc"); byFmt[k] = (byFmt[k] || 0) + 1; });
+    const byKind = {};
+    done.forEach((d) => { const k = d.meta?.kind || "unknown"; byKind[k] = (byKind[k] || 0) + 1; });
+    const hwp = done.filter((d) => d.ext === "hwp").length;
+    const converted = done.filter((d) => d.meta?.converted === "hwpx").length;
     mount($("#stats"), html`
       <div class="stats">
         <div class="stat"><div class="label">문서</div><div class="value">${fmtNum(s.documents)}</div>
           <div class="detail">처리 ${s.done} · 제외 ${s.skipped} · 실패 ${s.failed}${s.pending ? ` · 대기 ${s.pending}` : ""}</div></div>
-        <div class="stat"><div class="label">검색 청크</div><div class="value">${fmtNum(s.chunks)}</div><div class="detail">문단·표 행을 묶은 검색 단위</div></div>
-        <div class="stat"><div class="label">벡터</div><div class="value">${fmtNum(s.vectors)}</div><div class="detail">${s.chunks ? Math.round(100 * s.vectors / s.chunks) : 0}% 계산됨</div></div>
-        <div class="stat"><div class="label">개인정보</div><div class="value">${fmtNum(s.pii)}</div><div class="detail"><a href="#/p/${pid}/pii">검토하기 →</a></div></div>
-      </div>`);
+        <div class="stat"><div class="label">검색 단위</div><div class="value">${fmtNum(s.chunks)}</div>
+          <div class="detail">벡터 ${s.chunks ? Math.round(100 * s.vectors / s.chunks) : 0}% 계산됨</div></div>
+        <div class="stat"><div class="label">개인정보</div><div class="value">${fmtNum(s.pii)}<small>건</small></div><div class="detail"><a href="#/p/${pid}/pii">검토하기 →</a></div></div>
+        <div class="stat"><div class="label">HWP → HWPX</div><div class="value">${hwp}<small>개</small></div>
+          <div class="detail">${!hwp ? "HWP 문서 없음" : converted >= hwp ? "모두 HWPX 변환본으로 처리" : `변환본 ${converted}개 · 나머지는 열 때 변환`}</div></div>
+      </div>
+      ${done.length ? html`<div class="grid-2" style="margin-bottom:20px">
+        <div class="card"><div class="card-head"><h3>형식</h3><span class="right count">${done.length}개</span></div>
+          ${stackBar(FMT.map(([k, label], i) => ({ label, value: byFmt[k] || 0, cls: `c${i + 1}` })))}</div>
+        <div class="card"><div class="card-head"><h3>성격</h3><span class="right count">초안에서 근거의 무게가 다릅니다</span></div>
+          ${stackBar(Object.entries(KINDS).map(([k, [, label]]) => ({ label, value: byKind[k] || 0, cls: KIND_CLS[k] })))}</div>
+      </div>` : ""}`);
   }
 
   function renderTable() {
@@ -211,9 +262,9 @@ export async function render(main, { project, refreshNav }) {
             <td><div class="filename">${name}</div><div class="path">${dir}</div>
               ${d.meta?.source_doc_no ? html`<div class="tiny muted">문서시스템 · ${d.meta.source_doc_no} · ${d.meta.source_dept || ""} ${d.meta.source_date || ""}</div>` : ""}
               ${d.error ? html`<div class="small" style="color:var(--fail)">${d.error}</div>` : ""}
-              ${d.warnings.length ? html`<div class="small" style="color:var(--warn)">${d.warnings.join(" · ")}</div>` : ""}</td>
-            <td>${fmtBadge(d.ext)}</td>
-            <td>${d.status === "done" ? kindCell(d) : ""}</td>
+              ${d.warnings.filter((w) => !w.includes("내장 변환기로 구조")).length ? html`<div class="small" style="color:var(--warn)">${d.warnings.filter((w) => !w.includes("내장 변환기로 구조")).join(" · ")}</div>` : ""}</td>
+            <td>${fmtBadge(d.ext)}${d.meta?.converted === "hwpx" ? html`<div class="tiny faint" style="margin-top:4px" title="${d.meta.convert_method === "hancom" ? "한컴오피스로 서식까지 변환" : "내장 변환기로 문단·표 구조 변환"}">→ HWPX</div>` : ""}</td>
+            <td>${d.status === "done" ? kindCell(d) : ""}${d.meta?.kind_by === "ai" ? html`<div class="tiny faint" style="margin-top:4px">AI 판정</div>` : ""}</td>
             <td>${statusBadge(d.status)}</td>
             <td class="num">${d.segment_count ? fmtNum(d.segment_count) : ""}</td>
             <td class="num">${d.pii_count ? html`<span class="badge warn">${d.pii_count}</span>` : ""}</td>
@@ -243,6 +294,7 @@ export async function render(main, { project, refreshNav }) {
   }
 
   $("#pick-docsys").onclick = () => docsysDialog();
+  $("#classify-ai").onclick = () => classifyAI();
 
   async function docsysDialog() {
     let list;

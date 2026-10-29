@@ -236,13 +236,14 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
                          "rel_path": hit.rel_path, "doc_kind": kinds.get(hit.document_id, "unknown")})
     for i, ev in enumerate(evidence):
         ev["eid"] = f"E{i + 1}"
+    profile = llm.task_key("qa") if profile is None else profile
+    ref = "" if profile == "none" else f"{profile}:{llm.model_name(profile)}"  # 고른 AI(쓰지 못해도 무엇을 골랐는지 남긴다)
     if not evidence or coverage(question, [ev["text"] for ev in evidence]) < MIN_COVERAGE:
-        # 질문의 핵심 낱말이 자료에 거의 없으면 AI 를 부르지 않는다(지어낸 답을 막는다)
+        # 질문의 핵심 낱말이 자료에 거의 없으면 AI 를 부르지 않는다(지어낸 답을 막는다) — mode skip: AI 를 골랐지만 부르지 않음
         result = {"answer": NOT_FOUND + " 질문의 핵심 낱말이 자료에 없습니다. 전임자 질문함에 물어보세요.", "citations": [],
-                  "mode": "rules", "found": False, "model": ""}
+                  "mode": "skip" if ref else "rules", "found": False, "model": ref}
         return _log(db, project.id, question, result, basis, log)
 
-    profile = llm.task_key("qa") if profile is None else profile
     notice = ""
     if profile != "none":
         local = is_local(profile)
@@ -282,10 +283,15 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
                 return _log(db, project.id, question, result, basis, log)
             notice = "AI 응답에 답이 없어 근거 문장을 보여 드립니다."
             break
-    return _log(db, project.id, question, _extractive(question, evidence, notice), basis, log)
+    result = _extractive(question, evidence, notice)
+    if ref:  # AI 를 골랐는데 쓰지 못함(연결 실패 등) — 규칙 발췌로 대신했음을 남긴다
+        result |= {"mode": "fallback", "model": ref,
+                   "answer": result["answer"].replace("AI 를 쓰지 않는 설정이라", "AI 답을 받지 못해", 1)}
+    return _log(db, project.id, question, result, basis, log)
 
 
 def _log(db: Session, project_id: int, question: str, result: dict, basis: str, log: bool = True) -> dict:
+    result = result | {"model_label": llm.model_label(result.get("model", ""))}
     if not log:
         return result | {"id": None, "basis": basis, "question": question}
     row = QALog(project_id=project_id, question=question[:2000], answer=result["answer"], citations=result["citations"],
@@ -299,7 +305,7 @@ def _log(db: Session, project_id: int, question: str, result: dict, basis: str, 
 def history(db: Session, project_id: int, limit: int = 30) -> list[dict]:
     rows = db.scalars(select(QALog).where(QALog.project_id == project_id).order_by(QALog.id.desc()).limit(limit)).all()
     return [{"id": r.id, "question": r.question, "answer": r.answer, "citations": r.citations, "mode": r.mode,
-             "model": r.model, "basis": r.basis, "feedback": r.feedback, "unverified": r.unverified or [],
+             "model": r.model, "model_label": llm.model_label(r.model), "basis": r.basis, "feedback": r.feedback, "unverified": r.unverified or [],
              "found": not r.answer.startswith(NOT_FOUND), "created_at": r.created_at} for r in rows]
 
 
@@ -388,7 +394,8 @@ def manual(db: Session, project: Project, level: str = "new", note: str = "", pr
                 return [_ref(by_id[i]["item"]) | {"eid": i, "text": by_id[i]["text"]} for i in ids or [] if i in by_id]
 
             if d.get("first_week") or d.get("monthly"):
-                out = {"mode": "llm", "model": f"{res.profile}:{res.model}", "basis": basis, "level": level, "who": who,
+                out = {"mode": "llm", "model": f"{res.profile}:{res.model}", "model_label": llm.model_label(f"{res.profile}:{res.model}"),
+                       "basis": basis, "level": level, "who": who,
                        "summary": d.get("summary", ""),
                        "first_week": [{"text": s.get("text", ""), "refs": refs(s.get("evidence"))} for s in d.get("first_week", [])],
                        "monthly": [{"month": m.get("month"), "tasks": [{"text": t.get("text", ""), "refs": refs(t.get("evidence"))}

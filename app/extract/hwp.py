@@ -101,6 +101,8 @@ class _SectionReader:
         self.para_no = para_start
         self.table_no = table_start
         self.segments: list[Segment] = []
+        # HWPX 변환용 블록(문서 순서): ("para", 글, 종류) · ("table", [(행, 열, 행병합, 열병합, 글)], 행 수, 열 수)
+        self.blocks: list[tuple] = []
 
     def paragraph(self, node: _Rec, kind: str = "paragraph") -> None:
         text = ""
@@ -116,6 +118,7 @@ class _SectionReader:
                 loc={"section": self.section_no, "para": self.para_no},
                 label=f"문단 {self.para_no}",
             ))
+            self.blocks.append(("para", text, kind))
         for ch in node.children:
             if ch.tag != TAG_CTRL_HEADER or len(ch.payload) < 4:
                 continue
@@ -161,6 +164,7 @@ class _SectionReader:
         max_c = max([c + cs for _, c, _, cs, _ in cells] + [ncols])
         grid = fill_merged(cells, max_r, max_c)
         self.segments.extend(table_to_segments(grid, {"section": self.section_no, "table": table_no}, f"표 {table_no}"))
+        self.blocks.append(("table", cells, max_r, max_c))
 
 
 def _cell_address(payload: bytes, nrows: int, ncols: int, seq_index: int) -> tuple[int, int, int, int]:
@@ -214,6 +218,12 @@ def _meta_str(value) -> str:
 
 
 def extract_hwp(data: bytes) -> ExtractResult:
+    segments, _blocks, meta, warnings = parse_hwp(data)
+    return ExtractResult(segments=segments, meta=meta, warnings=warnings)
+
+
+def parse_hwp(data: bytes) -> tuple[list[Segment], list[tuple], dict, list[str]]:
+    """(추출 단위, HWPX 변환용 블록, 메타, 경고). 변환기(app/convert)와 추출기가 같은 해석을 쓴다 — 문단·표 번호가 같다."""
     import olefile
 
     head = data[:32]
@@ -241,6 +251,7 @@ def extract_hwp(data: bytes) -> ExtractResult:
             key=lambda e: int(e[1][7:] or 0),
         )
         segments: list[Segment] = []
+        blocks: list[tuple] = []
         warnings: list[str] = []
         para_no = table_no = 0
         for entry in section_names:
@@ -258,11 +269,13 @@ def extract_hwp(data: bytes) -> ExtractResult:
                     reader.paragraph(node)
             para_no, table_no = reader.para_no, reader.table_no
             segments.extend(reader.segments)
+            blocks.extend(reader.blocks)
 
         if not segments and ole.exists("PrvText"):
             preview = ole.openstream("PrvText").read().decode("utf-16-le", errors="replace")
             for i, para in enumerate(p for p in clean_text(preview).split("\n") if p.strip()):
                 segments.append(Segment(text=para, loc={"preview": i + 1}, label=f"미리보기 {i + 1}행"))
+                blocks.append(("para", para, "paragraph"))
             warnings.append("본문을 해석하지 못해 미리보기 텍스트(앞부분)만 사용했습니다.")
 
         meta: dict = {"hwp_version": f"{version >> 24}.{(version >> 16) & 0xFF}.{(version >> 8) & 0xFF}.{version & 0xFF}"}
@@ -279,4 +292,4 @@ def extract_hwp(data: bytes) -> ExtractResult:
 
     if not meta.get("title"):
         meta["title"] = next((s.text[:80] for s in segments if s.kind == "paragraph"), "")
-    return ExtractResult(segments=segments, meta=meta, warnings=warnings)
+    return segments, blocks, meta, warnings

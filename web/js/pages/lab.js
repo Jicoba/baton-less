@@ -1,7 +1,7 @@
 // 기능 시험실: 기능 하나(초안 섹션 · 초안 AI 검토 · 질의응답 · 업무매뉴얼)를 고른 모델 여러 개로 같은 입력에 돌려
-// 결과 · 시간 · 토큰 · 실행 장치(규칙/CPU/GPU/상용 API)를 나란히 비교한다. 저장된 인수인계서·질문 기록은 바꾸지 않는다.
+// 결과 · 시간 · 토큰 · 실행 장치(규칙/CPU/GPU/LLM 서버/외부 API)를 나란히 비교한다. 저장된 인수인계서·질문 기록은 바꾸지 않는다.
 import { api, waitJob } from "../api.js";
-import { KIND_LABEL, showSource } from "../ai.js";
+import { showSource } from "../ai.js";
 import { $, $$, fmtDate, fmtNum, html, mount, progressBar, toast } from "../ui.js";
 
 const LEVELS = [["new", "처음 맡는 사람(신규·전입)"], ["similar", "비슷한 업무를 해 본 사람"], ["expert", "같은 업무 경험자"]];
@@ -22,7 +22,7 @@ export async function render(main, { project }) {
   let busy = false;
   let stopped = false;
   const form = { section: info.sections.find((s) => s.mode === "ai")?.key || info.sections[0]?.key || "", reviewSection: "", question: "", level: "new", note: "" };
-  const picked = new Set(["none", info.tasks.draft?.profile].filter((k) => k && (k === "none" || info.profiles.some((p) => p.key === k))));
+  const picked = new Set(["none", info.tasks.draft?.profile].filter((k) => k && (k === "none" || info.profiles.some((p) => p.key === k && p.available !== false))));
 
   function profileBox() {
     const groups = ["local", "server", "api"].map((k) => [k, info.profiles.filter((p) => p.kind === k)]).filter(([, l]) => l.length);
@@ -30,8 +30,8 @@ export async function render(main, { project }) {
       <input type="checkbox" data-prof="${key}" ${picked.has(key) ? "checked" : ""} ${disabled ? "disabled" : ""}><span><b>${label}</b><span class="tiny muted">${sub}</span></span></label>`;
     return html`<div class="lab-models">
       ${chip("none", "AI 없이(규칙)", "모델·키 없이", false)}
-      ${groups.map(([k, list]) => list.map((p) => chip(p.key, p.label, `${KIND_LABEL[k]}${p.device === KIND_LABEL[k] || p.device === "상용 API" ? "" : ` · ${p.device}`}${p.state === "missing" ? " · 처음에 내려받음" : ""}`,
-        p.state === "error", p.message)))}
+      ${groups.map(([, list]) => list.map((p) => chip(p.key, p.label, `${p.place}${p.kind === "local" ? ` · ${p.device}` : ` · ${p.model}`}${p.state === "missing" ? " · 처음에 내려받음" : ""}`,
+        p.state === "error" || p.available === false, p.available === false ? `쓸 수 없음 — ${p.reason}` : p.message)))}
     </div>`;
   }
 
@@ -40,7 +40,7 @@ export async function render(main, { project }) {
       ${info.sections.map((s) => html`<option value="${s.key}" ${cur === s.key ? "selected" : ""}>${s.title}${s.mode === "rules" ? " (늘 규칙)" : s.cpu === "rules" ? " (CPU 는 규칙)" : ""}${s.golds ? ` · 정답 ${s.golds}` : ""}</option>`)}`;
     if (feature === "draft") {
       return html`<div class="field"><label for="lab-sec">섹션</label><select class="select input" id="lab-sec">${secOpts(form.section, false)}</select>
-        <div class="tiny muted">'늘 규칙' 섹션(연락망·문서 목록 등)은 정확성을 위해 AI 를 쓰지 않습니다. 'CPU 는 규칙' 섹션은 이 PC 모델이 GPU 로 돌 때만 AI 를 씁니다.</div></div>`;
+        <div class="tiny muted">'늘 규칙' 섹션(연락망·문서 목록 등)은 정확성을 위해 AI 를 쓰지 않습니다. 'CPU 는 규칙' 섹션은 이 PC 바로 실행 모델이 GPU 로 돌 때만 AI 를 씁니다.</div></div>`;
     }
     if (feature === "review") {
       return html`<div class="field"><label for="lab-rsec">검토할 섹션</label><select class="select input" id="lab-rsec">${secOpts(form.reviewSection, true)}</select>
@@ -73,8 +73,8 @@ export async function render(main, { project }) {
         <p class="small muted" style="margin:10px 0">${FEATURE_HINT[feature]} <span class="tiny">지금 이 기능의 기본 모델: <b>${labelOf(info.tasks[feature]?.profile)}</b></span></p>
         <form id="lab-form" class="stack" style="gap:12px">
           ${inputs()}
-          <div class="field"><label>비교할 모델 <span class="muted">(최대 6개, 이 PC 모델은 차례로 돕니다)</span></label>${profileBox()}</div>
-          ${external ? html`<div class="notice small">상용 API 로는 개인정보를 [인물1] 같은 가명으로 바꾼 글만 보냅니다(보낸 글은 결과의 '보낸 글'에서 확인).
+          <div class="field"><label>비교할 모델 <span class="muted">(최대 6개, 이 PC 바로 실행 모델은 차례로 돕니다)</span></label>${profileBox()}</div>
+          ${external ? html`<div class="notice small">외부 API·다른 PC 의 LLM 서버로는 개인정보를 [인물1] 같은 가명으로 바꾼 글만 보냅니다(보낸 글은 결과의 '보낸 글'에서 확인).
             ${info.demo ? "" : html`<b>실제 업무자료는 기관 정책을 확인한 뒤 외부 API 로 시험하세요.</b>`}</div>` : ""}
           <div class="row"><span class="spacer"></span><button class="btn primary" id="lab-run" ${busy ? "disabled" : ""}>시험 실행</button></div>
         </form>
@@ -160,12 +160,13 @@ export async function render(main, { project }) {
       return html`<div class="lab-answer">${o.answer}</div>
         ${o.unverified?.length ? html`<div class="notice warn small">검증 필요 — 근거에서 확인되지 않는 값: ${o.unverified.join(", ")}</div>` : ""}
         ${o.notice ? html`<div class="tiny muted">${o.notice}</div>` : ""}
-        <div class="tiny muted">${o.mode === "llm" ? `AI · ${o.model}` : "근거 문장 발췌(AI 없이)"}${o.found === false ? " · 자료에서 못 찾음" : ""}</div>
+        <div class="tiny muted">${o.mode === "llm" ? `AI 답 · ${o.model_label || o.model}` : o.mode === "skip" ? "AI 호출 안 함(자료에 없음)"
+          : o.mode === "fallback" ? `AI 답 못 받음 → 근거 문장 발췌 · ${o.model_label}` : "근거 문장 발췌(AI 없이)"}${o.found === false ? " · 자료에서 못 찾음" : ""}</div>
         <div class="srcs">${cites(o.citations, `${ri}-a`)}</div>`;
     }
     const step = (s) => html`<li>${s.text}</li>`;
     return html`${o.notice ? html`<div class="tiny muted">${o.notice}</div>` : ""}
-      <div class="tiny muted">${o.mode === "llm" ? `AI · ${o.model}` : "규칙 기반"}</div>
+      <div class="tiny muted">${o.mode === "llm" ? `AI · ${o.model_label || o.model}` : "규칙 기반"}</div>
       ${o.summary ? html`<p class="small">${o.summary}</p>` : ""}
       <b class="small">첫 주에 할 일</b><ul class="lab-items">${o.first_week.map(step)}</ul>
       <b class="small">달마다 할 일</b>${o.monthly.map((m) => html`<div class="small"><b>${m.month}월</b><ul class="lab-items">${m.tasks.map(step)}</ul></div>`)}
@@ -188,7 +189,7 @@ export async function render(main, { project }) {
       : res.feature === "qa" ? p.question : (LEVELS.find(([k]) => k === p.level) || ["", ""])[1];
     return html`<div class="card-head" style="margin-bottom:8px"><h2>${res.feature_label} — ${what}</h2></div>
       <div class="lab-grid">${res.runs.map((r, ri) => html`<div class="card lab-run">
-        <div class="row"><h3>${r.label}</h3><span class="spacer"></span><span class="badge ${r.device === "GPU" ? "ok" : r.device === "상용 API" ? "ai" : "outline"}">${r.device}</span></div>
+        <div class="row"><h3>${r.label}</h3><span class="spacer"></span><span class="badge ${r.device === "GPU" ? "ok" : r.device === "외부 API" ? "ai" : "outline"}">${r.device}</span></div>
         ${metrics(r)}${scoreView(r)}
         <div class="lab-output">${outputView(r, ri)}</div>
         ${callsView(r)}

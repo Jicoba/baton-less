@@ -4,6 +4,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import os
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -16,11 +18,14 @@ from .api import router as api_router
 from .db import SessionLocal, init_db
 from .embed import load_override, prepare_in_background
 from .jobs import embed_missing, recover_interrupted
+from .llm.capabilities import AIRequired
 from .settings import ROOT_DIR, get_settings
 
 log = logging.getLogger("baton")
 WEB_DIR = ROOT_DIR / "web"
 COOKIE = "baton_access"
+STARTED = time.time()
+STOP_HEADER = "X-Baton-Stop"  # 끄기 열쇠(baton serve 가 data/stop.token 에 써 둔 값 — 이 PC 에서 그 파일을 읽을 수 있어야 끈다)
 ADMIN_COOKIE = "baton_admin"
 # 관리자 코드(APP_ADMIN_CODE)를 정하면 이 경로로 바꾸는 요청(POST·PUT·PATCH·DELETE)에 코드가 필요하다.
 # 모델 선택·API 키·모델 내려받기·관리 목록·데모 초기화처럼 서버 전체에 영향을 주거나 사용료가 드는 일.
@@ -70,7 +75,7 @@ async def access_code_gate(request: Request, call_next):
     """공개 URL 로 운영할 때 쓰는 접근 코드(선택)와 관리자 코드. 화면 파일·상태 확인 API 는 통과시킨다."""
     code = get_settings().app.access_code
     path = request.url.path
-    if code and path.startswith("/api/") and path not in ("/api/health", "/api/session"):
+    if code and path.startswith("/api/") and path not in ("/api/health", "/api/session", "/api/shutdown"):
         if request.cookies.get(COOKIE) != _token(code):
             return JSONResponse({"detail": "접근 코드가 필요합니다."}, status_code=401)
     if request.method not in ("GET", "HEAD", "OPTIONS") and path.startswith(ADMIN_PREFIXES) and not is_admin(request):
@@ -90,7 +95,20 @@ async def access_code_gate(request: Request, call_next):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "version": __version__}
+    return {"ok": True, "version": __version__, "pid": os.getpid(), "started": STARTED}
+
+
+@app.post("/api/shutdown")
+def shutdown(request: Request):
+    """이 PC 에서 `baton stop` 으로 끈다 — Ctrl+C 와 같은 정상 종료(내장 DB 도 함께 멈춤). 이 PC(127.0.0.1)에서 온 요청만 받는다."""
+    host = request.client.host if request.client else ""
+    server, token = getattr(request.app.state, "server", None), getattr(request.app.state, "stop_token", "")
+    if server is None or not token:
+        return JSONResponse({"detail": "이 실행 방식(uvicorn 직접·Docker)에서는 끌 수 없습니다. 그 실행 도구로 멈추세요."}, status_code=409)
+    if host not in ("127.0.0.1", "::1") or not hmac.compare_digest(request.headers.get(STOP_HEADER, ""), token):
+        return JSONResponse({"detail": "이 PC 에서 `uv run baton stop` 으로만 끌 수 있습니다."}, status_code=403)
+    server.should_exit = True
+    return {"ok": True, "pid": os.getpid()}
 
 
 class SessionIn(BaseModel):
@@ -129,6 +147,12 @@ def session_login(body: SessionIn):
     if code:
         resp.set_cookie(COOKIE, _token(code), httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14)
     return resp
+
+
+@app.exception_handler(AIRequired)
+def ai_required(request: Request, exc: AIRequired):
+    """AI 가 꼭 필요한 기능을 쓸 수 있는 AI 없이 요청 → 409(화면은 '제한' 표시와 [AI 설정] 바로가기)."""
+    return JSONResponse({"detail": str(exc), "code": "ai_required", "feature": exc.feature}, status_code=409)
 
 
 app.include_router(api_router)

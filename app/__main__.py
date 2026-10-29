@@ -7,6 +7,8 @@
   uv run baton download-llm gemma3-1b  이 PC 에서 돌릴 LLM(공통기반 모델) 미리 내려받기
   uv run baton ask "질문" [--profile claude]  LLM 연결 시험(설정한 모델에 바로 묻기)
   uv run baton reset                 내장 DB 를 지우고 처음 상태로(데모는 다시 불러옴)
+  uv run baton status                실행 중인지(주소·PID·켠 시각) 확인
+  uv run baton stop [--force]        실행 중인 앱을 끈다(정상 종료 — 내장 DB 도 함께). --force: 응답이 없으면 강제로 끄고 DB 정리
 """
 from __future__ import annotations
 
@@ -38,12 +40,189 @@ def serve(args) -> None:
     port = int(args.port or os.environ.get("PORT") or s.app.port)  # PORT: Cloud Run 등 컨테이너 플랫폼
     shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     url = f"http://{shown}:{port}"
-    print(f"\n  Baton-less 실행 중 → {url}  (끝내려면 이 창을 닫거나 Ctrl+C)\n", flush=True)
+    if _health(port):
+        print(f"\n  이미 실행 중입니다 → {url}  (끄려면: uv run baton stop)\n", flush=True)
+        if args.open:
+            import webbrowser
+            webbrowser.open(url)
+        return
+    print(f"\n  Baton-less 실행 중 → {url}  (끝내려면 이 창에서 Ctrl+C, 다른 창에서 uv run baton stop)\n", flush=True)
     if host in ("0.0.0.0", "::"):
         _print_lan(port, s)
     if args.open:
         _open_when_ready(url)
-    uvicorn.run("app.main:app", host=host, port=port, log_level="info")
+    from .main import app
+
+    import secrets
+
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="info"))
+    app.state.server = server  # /api/shutdown(baton stop)이 정상 종료를 요청할 때 쓴다
+    app.state.stop_token = secrets.token_urlsafe(24)
+    token_file = _token_file(port)
+    try:
+        token_file.parent.mkdir(parents=True, exist_ok=True)
+        token_file.write_text(app.state.stop_token, encoding="utf-8")
+    except OSError:
+        app.state.stop_token = ""  # 열쇠를 남기지 못하면 baton stop 은 쓰지 못한다(Ctrl+C 는 그대로)
+    try:
+        server.run()
+    finally:
+        token_file.unlink(missing_ok=True)
+
+
+def _token_file(port: int):
+    """baton stop 이 읽는 끄기 열쇠 파일(포트마다). data/ 는 저장소에 올리지 않는다."""
+    from .settings import get_settings
+
+    return get_settings().data_path / f"stop-{port}.token"
+
+
+def _port(args) -> int:
+    from .settings import get_settings
+
+    return int(args.port or os.environ.get("PORT") or get_settings().app.port)
+
+
+def _health(port: int) -> dict | None:
+    """이 PC 의 그 포트에서 Baton-less 가 응답하면 /api/health 내용, 아니면 None."""
+    import httpx
+
+    try:
+        r = httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=2)
+        return r.json() if r.status_code == 200 and r.json().get("ok") else None
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
+def _listener(port: int):
+    """그 포트를 열어 둔 프로세스(psutil.Process) — 없으면 None."""
+    import psutil
+
+    try:
+        for c in psutil.net_connections(kind="tcp"):
+            if c.laddr and c.laddr.port == port and c.status == psutil.CONN_LISTEN and c.pid:
+                return psutil.Process(c.pid)
+    except (psutil.Error, OSError):
+        pass
+    return None
+
+
+def _since(started: float) -> str:
+    import datetime as dt
+
+    return dt.datetime.fromtimestamp(started).strftime("%m-%d %H:%M")
+
+
+def _app_running(data_path) -> bool:
+    """이 데이터 폴더(data_path)를 쓰는 Baton-less 웹 앱 프로세스(status·stop 같은 명령 제외)가 떠 있는지. 포트가 달라도 찾는다."""
+    from pathlib import Path
+
+    import psutil
+
+    from .settings import ROOT_DIR
+
+    me = {os.getpid(), *(p.pid for p in psutil.Process().parents())}
+    tools = {"status", "stop", "reset", "ask", "download-model", "download-llm"}
+    for p in psutil.process_iter(["pid", "name", "cmdline"]):
+        try:
+            cmd = p.info["cmdline"] or []
+            if p.info["pid"] in me or not p.info["name"].lower().startswith("python"):
+                continue
+            if not any(os.path.basename(c).lower() in ("baton", "baton.exe") for c in cmd) or tools & set(cmd):
+                continue
+            d = Path(p.environ().get("DATA_DIR") or "./data")
+            if (d if d.is_absolute() else ROOT_DIR / d).resolve() == data_path:
+                return True
+        except psutil.AccessDenied:
+            return True  # 확인할 수 없으면 떠 있다고 보고 DB 를 건드리지 않는다
+        except (psutil.Error, TypeError):
+            continue
+    return False
+
+
+def _leftover_db():
+    """앱은 꺼졌는데 내장 DB(data/pg)가 남아 있으면 그 폴더(외부 DB 를 쓰거나 앱이 떠 있으면 None)."""
+    from .settings import get_settings
+
+    s = get_settings()
+    pg = s.data_path / "pg"
+    return pg if not s.database.url and (pg / "postmaster.pid").exists() and not _app_running(s.data_path) else None
+
+
+def _stop_db(pg) -> None:
+    try:
+        from pgserver import _commands
+        _commands.pg_ctl(["-w", "stop", "-m", "fast"], pgdata=pg)
+    except Exception:
+        pass
+
+
+def status(args) -> None:
+    port = _port(args)
+    h = _health(port)
+    if h:
+        since = f" · {_since(h['started'])} 부터" if h.get("started") else ""
+        print(f"  ● 실행 중 → http://127.0.0.1:{port}  (PID {h.get('pid', '?')}{since} · 버전 {h.get('version')})")
+        print("    끄기: uv run baton stop")
+        return
+    other = _listener(port)
+    if other:
+        print(f"  ○ Baton-less 가 응답하지 않습니다. 포트 {port} 를 쓰는 프로그램: {other.name()} (PID {other.pid})")
+        print("    멈춘 Baton-less 라면: uv run baton stop --force")
+    else:
+        print(f"  ○ 실행 중이 아닙니다(포트 {port}).  켜기: run.bat 또는 uv run baton")
+        if pg := _leftover_db():
+            print(f"    [주의] 강제로 꺼진 뒤 내장 DB 가 남아 있습니다({pg}). 정리: uv run baton stop")
+    raise SystemExit(3)
+
+
+def stop(args) -> None:
+    import time
+
+    import httpx
+
+    port = _port(args)
+    h = _health(port)
+    proc = None if h else _listener(port)
+    if h:
+        try:
+            token = _token_file(port).read_text(encoding="utf-8").strip() if _token_file(port).exists() else ""
+            r = httpx.post(f"http://127.0.0.1:{port}/api/shutdown", headers={"X-Baton-Stop": token}, timeout=5)
+            if r.status_code != 200:
+                print(f"  끄지 못했습니다: {r.json().get('detail', r.status_code)}")
+                raise SystemExit(1)
+        except httpx.HTTPError:
+            pass  # 끄는 중에 연결이 끊길 수 있다
+        print(f"  끄는 중… (PID {h.get('pid', '?')})", flush=True)
+        for _ in range(60):
+            if not _health(port) and not _listener(port):
+                break
+            time.sleep(0.5)
+        else:
+            print("  30초 안에 꺼지지 않았습니다. 강제로 끄려면: uv run baton stop --force")
+            raise SystemExit(1)
+    elif proc and args.force:
+        print(f"  응답이 없어 강제로 끕니다: {proc.name()} (PID {proc.pid})", flush=True)
+        for p in proc.children(recursive=True) + [proc]:
+            try:
+                p.kill()
+            except Exception:
+                pass
+    elif proc:
+        print(f"  포트 {port} 의 프로그램({proc.name()}, PID {proc.pid})이 Baton-less 로 응답하지 않습니다.")
+        print("  멈춘 Baton-less 가 맞으면: uv run baton stop --force")
+        raise SystemExit(1)
+    elif not _leftover_db():
+        print(f"  실행 중이 아닙니다(포트 {port}).")
+        return
+    for _ in range(10):  # 정상 종료면 내장 DB 도 곧 멈춘다 — 그래도 남으면(강제 종료 흔적) 정리
+        if not _leftover_db():
+            break
+        time.sleep(0.5)
+    if pg := _leftover_db():
+        _stop_db(pg)
+        print("  남아 있던 내장 DB 를 정리했습니다.")
+    print("  껐습니다.")
 
 
 def lan_addresses() -> list[str]:
@@ -175,11 +354,7 @@ def reset(args) -> None:
         if answer.strip().lower() != "y":
             return
     if (target / "postmaster.pid").exists():  # 앱이 비정상 종료되어 내장 DB 가 남아 있으면 먼저 멈춘다
-        try:
-            from pgserver import _commands
-            _commands.pg_ctl(["-w", "stop"], pgdata=target)
-        except Exception:
-            pass
+        _stop_db(target)
     shutil.rmtree(target, ignore_errors=True)
     if target.exists():
         print(f"일부 파일을 지우지 못했습니다. Baton-less 창을 모두 닫고 다시 시도하세요: {target}")
@@ -206,8 +381,14 @@ def main() -> None:
     ak.add_argument("--max-tokens", type=int, default=512)
     rs = sub.add_parser("reset", help="내장 DB 초기화")
     rs.add_argument("--yes", action="store_true", help="묻지 않고 지우기")
+    sub.add_parser("status", help="실행 중인지 확인")
+    sp = sub.add_parser("stop", help="실행 중인 앱 끄기(정상 종료)")
+    sp.add_argument("--force", action="store_true", help="응답이 없으면 그 포트의 프로세스를 강제로 끄고 내장 DB 를 정리")
     args = parser.parse_args()
-    {"download-model": download_model, "download-llm": download_llm, "ask": ask, "reset": reset}.get(args.cmd, serve)(args)
+    if args.cmd in ("status", "stop"):
+        logging.getLogger("httpx").setLevel(logging.WARNING)  # 상태 확인 요청 기록은 남기지 않는다
+    {"download-model": download_model, "download-llm": download_llm, "ask": ask, "reset": reset,
+     "status": status, "stop": stop}.get(args.cmd, serve)(args)
 
 
 if __name__ == "__main__":

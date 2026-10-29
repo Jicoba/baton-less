@@ -1,6 +1,7 @@
 // 앱 시작점: 주소(#/...)에 맞는 화면을 그리고, 왼쪽 메뉴·상단 상태를 관리한다.
 import { api } from "./api.js";
-import { $, html, mount, toast } from "./ui.js";
+import { capabilities } from "./ai.js";
+import { $, html, icon, mount, toast } from "./ui.js";
 import * as adminPage from "./pages/admin.js";
 import * as calendarPage from "./pages/calendar.js";
 import * as comparePage from "./pages/compare.js";
@@ -63,55 +64,52 @@ export async function refreshNav() {
   renderNav(parseHash().path);
 }
 
+// 프로젝트 하위 내비: 단계 묶음(준비 · 전임자 · 후임자 · 시험)
+const GROUPS = [
+  ["준비", [["", "자료", "documents", (p) => p.stats.documents], ["/search", "검색", "search"], ["/pii", "개인정보", "pii", (p) => p.stats.pii]]],
+  ["전임자", [["/handover", "인수인계서", "handover"], ["/questions", "질문함", "questions", (p) => p.questions_open || ""]]],
+  ["후임자", [["/home", "후임자 홈", "home"], ["/calendar", "업무 달력", "calendar"], ["/qa", "질의응답", "qa"], ["/manual", "업무매뉴얼", "manual"]]],
+  ["시험", [["/lab", "기능 시험실", "lab"]]],
+];
+
 function renderNav(path) {
   const route = ROUTES.find(([re]) => re.test(path));
   const key = route ? route[2] : "";
   const p = currentProject;
-  const link = (href, label, k, extra = "") => html`<a class="nav-link ${key === k ? "active" : ""}" href="#${href}">${label}${extra}</a>`;
-  const step = (n) => html`<span class="nav-step">${n}</span>`;
-  mount($("#sidebar"), html`
-    <div class="nav-group">
-      ${link("/", "프로젝트 목록", "projects")}
-    </div>
-    ${p ? html`
-      <div class="nav-group">
-        <div class="nav-title">현재 프로젝트</div>
-        <div class="nav-project">${p.name}</div>
-        <a class="nav-link ${key === "documents" ? "active" : ""}" href="#/p/${p.id}">${step(1)}자료 투입·문서<span class="num">${p.stats.documents}</span></a>
-        <a class="nav-link ${key === "search" ? "active" : ""}" href="#/p/${p.id}/search">${step(2)}검색<span class="num">${p.stats.vectors ? "벡터 " + p.stats.vectors : ""}</span></a>
-        <a class="nav-link ${key === "pii" ? "active" : ""}" href="#/p/${p.id}/pii">${step(3)}개인정보<span class="num">${p.stats.pii}</span></a>
-        <div class="nav-title" style="margin-top:10px">전임자 · 인수인계서</div>
-        <a class="nav-link ${key === "handover" ? "active" : ""}" href="#/p/${p.id}/handover">${step(4)}인수인계서 초안·검토</a>
-        <a class="nav-link ${key === "questions" ? "active" : ""}" href="#/p/${p.id}/questions">${step(5)}전임자 질문함<span class="num">${p.questions_open ? `답 기다림 ${p.questions_open}` : ""}</span></a>
-        <div class="nav-title" style="margin-top:10px">후임자</div>
-        <a class="nav-link ${key === "home" ? "active" : ""}" href="#/p/${p.id}/home">${step(6)}후임자 홈${p.handover?.status === "acknowledged" ? html`<span class="num">인수 확인</span>` : ""}</a>
-        <a class="nav-link ${key === "calendar" ? "active" : ""}" href="#/p/${p.id}/calendar">${step(7)}업무 달력</a>
-        <a class="nav-link ${key === "qa" ? "active" : ""}" href="#/p/${p.id}/qa">${step(8)}질의응답</a>
-        <a class="nav-link ${key === "manual" ? "active" : ""}" href="#/p/${p.id}/manual">${step(9)}업무매뉴얼</a>
-        <div class="nav-title" style="margin-top:10px">시험</div>
-        <a class="nav-link ${key === "lab" ? "active" : ""}" href="#/p/${p.id}/lab">기능 시험실<span class="num">모델 비교</span></a>
-      </div>` : ""}
-    <div class="nav-group">
-      <div class="nav-title">운영</div>
-      ${link("/settings", "AI 설정", "settings")}
-      ${link("/admin", "관리자", "admin")}
-    </div>`);
+  const gl = (href, label, k) => html`<a class="${key === k ? "active" : ""}" href="#${href}">${label}</a>`;
+  mount($("#gnav-links"), html`${gl("/", "프로젝트", "projects")}${gl("/settings", "AI 설정", "settings")}${gl("/admin", "관리자", "admin")}`);
+  const sub = $("#subnav");
+  sub.classList.toggle("hidden", !p);
+  if (!p) return mount(sub, "");
+  mount(sub, html`<div class="subnav-in">
+    <a class="subnav-title" href="#/p/${p.id}" title="${p.name}">${p.name}</a>
+    <nav class="subnav-tabs">${GROUPS.map(([label, items]) => html`<div class="subnav-group"><span class="subnav-group-label">${label}</span>
+      ${items.map(([href, name, k, count]) => {
+        const n = count ? count(p) : "";
+        return html`<a class="subnav-tab ${key === k ? "active" : ""}" href="#/p/${p.id}${href}">${name}${k === "questions" && n ? html`<span class="ping" title="답 기다림 ${n}"></span>` : n ? html`<span class="n">${n}</span>` : ""}
+          ${k === "home" && p.handover?.status === "acknowledged" ? html`<span class="n">✓</span>` : ""}</a>`;
+      })}</div>`)}</nav></div>`);
+  const active = sub.querySelector(".subnav-tab.active");
+  if (active) active.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 let statusTimer = null;
 async function renderStatus() {
   clearTimeout(statusTimer);
   try {
-    const s = await api.get("/admin/system");
+    const [s, caps] = await Promise.all([api.get("/admin/system"), capabilities(true)]);
     const st = s.embedding.status;
-    const cls = { ready: "ok", downloading: "info", missing: "warn", error: "fail", off: "muted" }[st.state] || "muted";
-    const text = st.state === "downloading" ? `모델 내려받는 중 ${Math.round((st.progress || 0) * 100)}%`
+    const cls = { ready: "ok", downloading: "info", missing: "warn", error: "fail", off: "" }[st.state] || "";
+    const text = st.state === "downloading" ? `모델 받는 중 ${Math.round((st.progress || 0) * 100)}%`
       : { ready: "준비됨", missing: "모델 없음", error: "오류", off: "꺼짐" }[st.state] || st.state;
     const ai = s.llm || {};
+    const aiOn = ai.active && ai.active !== "none";
+    const aiCls = caps.all ? "ok" : caps.any ? "warn" : aiOn ? "fail" : "";
+    const aiText = caps.all ? `AI · ${ai.name || ai.label}` : caps.any ? `AI 일부 제한 · ${ai.name || ai.label}` : aiOn ? "AI 연결 안 됨" : "AI 없음 · 규칙 기능만";
     mount($("#topbar-status"), html`
-      <a class="badge ${ai.active && ai.active !== "none" ? "ai" : "muted"}" href="#/settings" title="인수인계서 초안·질의응답에 쓸 AI — 눌러서 바꾸기">${ai.active && ai.active !== "none" ? `AI · ${ai.label}` : "AI 없이(규칙 기반)"}</a>
-      <a class="badge ${cls}" href="#/admin?tab=models" title="${st.message} — 눌러서 모델 고르기">임베딩 ${s.embedding.active} · ${text}</a>
-      <span class="badge muted" title="DB">${s.database.mode === "embedded" ? "내장 DB" : "외부 DB"}</span>`);
+      <a class="pill-dark" href="#/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}"><span class="dot ${aiCls}"></span>${aiText}</a>
+      <a class="pill-dark" href="#/admin?tab=models" title="${st.message} — 눌러서 모델 고르기"><span class="dot ${cls}"></span>임베딩 ${s.embedding.active} · ${text}</a>`);
+    renderAiStrip(caps, aiOn);
     if (st.state === "downloading" || s.job) statusTimer = setTimeout(renderStatus, 2500);
   } catch {
     mount($("#topbar-status"), "");
@@ -119,11 +117,21 @@ async function renderStatus() {
 }
 export { renderStatus };
 
+// AI 가 없거나 일부만 쓸 수 있으면 화면 위에 '제한' 띠를 보인다(설정 화면에서는 본문이 자세히 보여 주므로 생략)
+function renderAiStrip(caps, aiOn) {
+  const box = $("#ai-strip");
+  if (caps.all || parseHash().path === "/settings") return mount(box, "");
+  mount(box, html`<div class="ai-strip"><div class="ai-strip-in">
+    <span class="ai-strip-text">${icon("lock")} <b>${aiOn ? "선택한 AI 를 지금 쓸 수 없습니다" : "AI 연결 안 됨"}</b>
+      <span class="muted"> — AI 기능 ${caps.blocked.length}개(${caps.blocked.map((x) => x.replace(/\(AI.*?\)| AI.*$/g, "")).join("·")}) 제한 · 규칙 초안·검색·달력·개인정보는 그대로</span></span>
+    <a href="#/settings">AI 연결하기 →</a></div></div>`);
+}
+
 async function route() {
   const { path, query } = parseHash();
   const found = ROUTES.map(([re, mod, key]) => [path.match(re), mod, key]).find(([m]) => m);
   if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
-  $("#sidebar").classList.remove("open");
+  $("#gnav-links").classList.remove("open");
   const main = $("#main");
   if (!found) {
     mount(main, html`<div class="empty">없는 화면입니다. <a href="#/">처음으로</a></div>`);
@@ -133,6 +141,7 @@ async function route() {
   const params = m.slice(1).map(Number);
   const pid = path.startsWith("/p/") ? params[0] : null;
   if (pid && currentProject?.id !== pid) currentProject = await loadProject(pid);
+  if (!pid) currentProject = null;
   if (pid && !currentProject) {
     mount(main, html`<div class="empty">프로젝트를 찾을 수 없습니다. <a href="#/">프로젝트 목록</a></div>`);
     renderNav(path);
@@ -154,7 +163,7 @@ async function gate() {
   const banner = $("#notice-banner");
   if (banner) { banner.textContent = s.notice || ""; banner.classList.toggle("hidden", !s.notice); }
   if (!s.required || s.ok) return true;
-  mount($("#sidebar"), "");
+  mount($("#subnav"), "");
   mount($("#main"), html`
     <div class="gate card">
       <h2>접근 코드</h2>
@@ -177,7 +186,10 @@ async function gate() {
 }
 
 async function start() {
-  $("#menu-btn").onclick = () => $("#sidebar").classList.toggle("open");
+  $("#menu-btn").onclick = () => {
+    const open = $("#gnav-links").classList.toggle("open");
+    $("#menu-btn").setAttribute("aria-expanded", String(open));
+  };
   window.addEventListener("baton:auth-required", () => gate());
   window.addEventListener("baton:status", () => renderStatus());
   window.addEventListener("hashchange", () => setTimeout(renderStatus, 0), { once: false });

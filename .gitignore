@@ -11,6 +11,7 @@ gitignore file/
 
 # ── 실행 중 생기는 데이터: 내장 DB·임베딩 모델 (지우면 초기화) ──
 /data/
+/llm-server/data/
 
 # ── Python ──
 __pycache__/

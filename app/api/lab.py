@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import llm
+from ..llm import capabilities
 from ..db import get_db
 from ..handover import lab, review, store
 from ..jobs import JobBusy, job_out, start_job
@@ -29,7 +30,12 @@ def lab_info(pid: int, db: Session = Depends(get_db)):
     sections = [{"key": s.key, "title": s.title, "mode": s.mode, "cpu": s.cpu, "golds": len(lab.section_golds(s.key))
                  if project.is_demo else 0} for s in get_settings().handover.sections]
     tasks = {t: {"profile": llm.task_key(t), "source": llm.task_source(t)} for t in llm.TASKS}
-    profiles = [o | {"device": lab.device_of(o["key"])} for o in llm.options() if o["kind"] != "none"]
+    profiles = []
+    for o in llm.options():
+        if o["kind"] == "none":
+            continue
+        st = capabilities.model_state(o["key"])  # 쓸 수 없는 모델(키 없음·서버 응답 없음)은 화면에서 고를 수 없다
+        profiles.append(o | {"device": lab.device_of(o["key"]), "available": st.available, "reason": st.reason})
     return {"features": lab.FEATURES, "sections": sections, "demo": bool(project.is_demo),
             "questions": lab.gold_questions() if project.is_demo else [], "profiles": profiles, "tasks": tasks,
             "has_handover": bool(h and (h.content or {}).get("sections")), "runs": _recent(db, pid)}
@@ -100,6 +106,8 @@ def review_draft(pid: int, body: ReviewIn, db: Session = Depends(get_db)):
     profile = body.profile or None
     if profile not in (None, "none") and profile not in get_settings().llm.profiles:
         raise HTTPException(400, f"config.yaml 에 없는 LLM 프로필입니다: {profile}")
+    if (profile or llm.task_key("review")) != "none":
+        capabilities.require("review", profile)
 
     def run(s: Session, prog):
         r = review.review(s, s.get(Project, pid), body.section or None, profile, prog)

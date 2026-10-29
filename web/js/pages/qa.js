@@ -1,6 +1,6 @@
 // ⑥ 질의응답(후임자): 전임자 자료와 인수인계서를 근거로 답한다. 답의 [E1] 을 누르면 근거 원문이 보인다
 import { api } from "../api.js";
-import { aiOptions, aiSelect, previewNotice, showSource } from "../ai.js";
+import { aiLock, aiOptions, aiSelect, capabilities, previewNotice, showSource } from "../ai.js";
 import { $, $$, esc, fmtDate, html, mount, raw, toast } from "../ui.js";
 
 const DEMO_EXAMPLES = ["11월에 할 일은 무엇인가요?", "대강당 대관은 언제까지 확정해야 하나요?", "성과보고는 누구에게 언제까지 내나요?",
@@ -9,7 +9,7 @@ const EXAMPLES = ["이번 달에 할 일은 무엇인가요?", "지금 진행 �
 
 export async function render(main, { project }) {
   const pid = project.id;
-  const [opts, history] = await Promise.all([aiOptions(true), api.get(`/projects/${pid}/qa`)]);
+  const [opts, history, caps] = await Promise.all([aiOptions(true), api.get(`/projects/${pid}/qa`), capabilities()]);
   let items = history;
   let busy = false;
 
@@ -19,7 +19,8 @@ export async function render(main, { project }) {
         <p class="sub">후임자가 묻는 말에 전임자 자료와 인수인계서(게시판이 있으면 게시판)를 근거로 답합니다. 자료에 없으면 없다고 답합니다.</p></div>
     </div>
     ${previewNotice(project)}
-    <div class="card" style="margin-bottom:16px">
+    ${caps.features.qa.available ? "" : html`<div style="margin-bottom:16px">${aiLock(caps, "qa")}</div>`}
+    <div class="card" style="margin-bottom:20px">
       <form id="qa-form" class="stack" style="gap:10px">
         <textarea class="input" id="qa-q" rows="2" maxlength="1000" placeholder="예: ${project.is_demo ? DEMO_EXAMPLES[1] : EXAMPLES[0]}" aria-label="질문"></textarea>
         <div class="row">
@@ -41,7 +42,9 @@ export async function render(main, { project }) {
   }
 
   function card(a, i) {
-    const by = a.mode === "llm" ? html`<span class="badge info" title="${a.model}">AI · ${(a.model || "").split(":")[0]}</span>`
+    const by = a.mode === "llm" ? html`<span class="badge info" title="${a.model}">AI 답 · ${a.model_label}</span>`
+      : a.mode === "skip" ? html`<span class="badge muted" title="질문의 핵심 낱말이 자료에 없으면 AI 를 부르지 않습니다(지어낸 답을 막음)">AI 호출 안 함 — 자료에 없음 · ${a.model_label}</span>`
+      : a.mode === "fallback" ? html`<span class="badge warn" title="${a.model}">AI 답 못 받음 → 근거 문장 발췌 · ${a.model_label}</span>`
       : html`<span class="badge muted">근거 문장 발췌(AI 없이)</span>`;
     return html`<div class="card qa-card" data-i="${i}">
       <div class="qa-q">Q. ${a.question}</div>
@@ -88,7 +91,7 @@ export async function render(main, { project }) {
     const profile = $("#qa-ai").value || null;
     const o = opts.options.find((x) => x.key === (profile || opts.active));
     btn.disabled = true;
-    btn.textContent = o?.kind === "local" ? "이 PC 모델이 답하는 중…" : "답하는 중…";
+    btn.textContent = o ? `${o.model} 이(가) 답하는 중…` : "답하는 중…";
     try {
       const a = await api.post(`/projects/${pid}/qa`, { question: q, profile });
       items = [a, ...items];

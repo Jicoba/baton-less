@@ -1,0 +1,203 @@
+# ─────────────────────────────────────────────────────────────
+# Baton LLM 서버 모델 카탈로그 — 이 PC 사양(VRAM·RAM)으로 '돌 수 있는지'를 판정해 고를 수 있는 모델만 보여 줍니다.
+#  id       : Ollama 태그(ollama pull 이름). hf.co/<저장소>:<양자화> 처럼 Hugging Face GGUF 도 됩니다.
+#  gov      : 행정안전부 AI 공통기반 지원(또는 지원 예정) 계열 — Gemma · Llama · GPT-OSS · EXAONE · HyperCLOVA X · Solar
+#  size_gb  : 내려받는 모델 파일 크기(=불러올 때 가중치 메모리). ctx: 기본 문맥 길이(num_ctx). kv_gb_8k: 문맥 8K 당 KV 캐시(비우면 추정)
+#  think    : none(사고 없음 — 비우면 Ollama 모델 정보로 판단) | toggle(켜고 끔 — 기본 끔) | level(low·medium·high, 끌 수 없음)
+#  확인: 2026-10-29 ollama.com/library (크기는 태그 페이지 값). 새 모델은 항목만 더하면 됩니다(코드 수정 없음).
+# ─────────────────────────────────────────────────────────────
+defaults:
+  ctx: 8192
+  keep_alive: 30m
+
+models:
+  # ── EXAONE (LG AI연구원) — 한국어 공문서에 강함 ──
+  - id: exaone3.5:7.8b
+    label: EXAONE 3.5 7.8B
+    family: EXAONE
+    gov: true
+    params_b: 7.8
+    quant: Q4_K_M
+    size_gb: 4.8
+    ctx: 16384
+    korean: 3
+    recommended: true
+    license: EXAONE AI Model License 1.1 - NC
+    note: 한국어 공문서 요약·초안의 기본 모델(권장)
+  - id: exaone3.5:2.4b
+    label: EXAONE 3.5 2.4B
+    family: EXAONE
+    gov: true
+    params_b: 2.4
+    quant: Q4_K_M
+    size_gb: 1.6
+    ctx: 16384
+    korean: 2
+    license: EXAONE AI Model License 1.1 - NC
+    note: 가볍고 빠름 — 연결 시험·저사양 GPU
+  - id: exaone3.5:32b
+    label: EXAONE 3.5 32B
+    family: EXAONE
+    gov: true
+    params_b: 32
+    quant: Q4_K_M
+    size_gb: 19
+    korean: 3
+    license: EXAONE AI Model License 1.1 - NC
+    note: 16GB GPU 에는 다 올라가지 않음(일부 CPU — 매우 느림)
+
+  # ── Gemma (Google) ──
+  - id: gemma4:12b-it-qat
+    label: Gemma 4 12B (QAT)
+    family: Gemma
+    gov: true
+    params_b: 12
+    quant: QAT int4
+    size_gb: 7.2
+    ctx: 16384
+    korean: 3
+    recommended: true
+    license: Gemma 이용약관
+    note: 양자화 인지 학습판 — 4비트인데 품질 손실이 적음(권장)
+  - id: gemma4:e4b-it-qat
+    label: Gemma 4 E4B (QAT)
+    family: Gemma
+    gov: true
+    params_b: 8
+    quant: QAT int4
+    size_gb: 6.1
+    ctx: 16384
+    kv_gb_8k: 0.5
+    korean: 2
+    license: Gemma 이용약관
+    note: 실효 4B — 빠른 응답
+  - id: gemma4:26b-a4b-it-qat
+    label: Gemma 4 26B-A4B (MoE, QAT)
+    family: Gemma
+    gov: true
+    params_b: 26
+    quant: QAT int4
+    size_gb: 16
+    kv_gb_8k: 1.2
+    korean: 3
+    license: Gemma 이용약관
+    note: 활성 4B 전문가 혼합 — 일부 CPU 로 돌아도 쓸 만한 속도
+  - id: gemma4:31b-it-qat
+    label: Gemma 4 31B (QAT)
+    family: Gemma
+    gov: true
+    params_b: 31
+    quant: QAT int4
+    size_gb: 19
+    korean: 3
+    license: Gemma 이용약관
+    note: 16GB GPU 에는 다 올라가지 않음
+
+  # ── GPT-OSS (OpenAI 공개 가중치) ──
+  - id: gpt-oss:20b
+    label: GPT-OSS 20B
+    family: GPT-OSS
+    gov: true
+    params_b: 21
+    quant: MXFP4
+    size_gb: 13.8
+    ctx: 8192
+    kv_gb_8k: 0.6
+    think: level
+    korean: 2
+    license: Apache-2.0
+    note: 추론형(사고 수준 low·medium·high) — 16GB 에 빠듯하게 들어감
+
+  # ── Llama (Meta) ──
+  - id: llama3.1:8b
+    label: Llama 3.1 8B
+    family: Llama
+    gov: true
+    params_b: 8
+    quant: Q4_K_M
+    size_gb: 4.9
+    korean: 1
+    license: Llama 3.1 Community License
+    note: 영어·코드에 강함, 한국어는 보통
+  - id: llama3.2:3b
+    label: Llama 3.2 3B
+    family: Llama
+    gov: true
+    params_b: 3.2
+    quant: Q4_K_M
+    size_gb: 2.0
+    korean: 1
+    license: Llama 3.2 Community License
+
+  # ── Solar (업스테이지) ──
+  - id: solar-pro:22b
+    label: Solar Pro 22B
+    family: Solar
+    gov: true
+    params_b: 22
+    quant: Q4_0
+    size_gb: 12.6
+    ctx: 4096
+    korean: 2
+    license: Solar Pro 라이선스(비상업)
+    note: 문맥 4K
+  - id: solar:10.7b
+    label: Solar 10.7B
+    family: Solar
+    gov: true
+    params_b: 10.7
+    quant: Q4_0
+    size_gb: 6.1
+    ctx: 4096
+    korean: 2
+    license: CC-BY-NC-4.0
+    note: 문맥 4K
+
+  # ── HyperCLOVA X SEED (네이버) — Hugging Face GGUF(커뮤니티 변환) ──
+  - id: hf.co/rippertnt/HyperCLOVAX-SEED-Text-Instruct-1.5B-Q4_K_M-GGUF:Q4_K_M
+    label: HyperCLOVA X SEED 1.5B
+    family: HyperCLOVA X
+    gov: true
+    params_b: 1.5
+    quant: Q4_K_M
+    size_gb: 1.1
+    ctx: 8192
+    korean: 2
+    license: HyperCLOVA X SEED Model License
+    note: 커뮤니티 GGUF 변환본 — 가벼운 시험용
+
+  # ── Qwen (알리바바) — 공통기반 계열은 아니나 다국어·도구 사용이 좋음 ──
+  - id: qwen3.5:9b
+    label: Qwen 3.5 9B
+    family: Qwen
+    gov: false
+    params_b: 9
+    quant: Q4_K_M
+    size_gb: 6.6
+    ctx: 16384
+    think: toggle
+    korean: 2
+    license: Apache-2.0
+  - id: qwen3.5:4b
+    label: Qwen 3.5 4B
+    family: Qwen
+    gov: false
+    params_b: 4
+    quant: Q4_K_M
+    size_gb: 3.3
+    ctx: 16384
+    think: toggle
+    korean: 2
+    license: Apache-2.0
+  - id: qwen3.5:35b
+    label: Qwen 3.5 35B-A3B (MoE)
+    family: Qwen
+    gov: false
+    params_b: 35
+    quant: Q4_K_M
+    size_gb: 22
+    kv_gb_8k: 0.8
+    think: toggle
+    korean: 2
+    license: Apache-2.0
+    note: 활성 3B — 일부 CPU 로 돌아도 빠른 편

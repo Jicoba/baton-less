@@ -88,7 +88,7 @@ def classify_into(doc: Document, texts: list[str]) -> None:
     if meta.get("kind_by") in ("user", "source"):
         return
     c = classify_document(doc.rel_path, doc.ext, texts)
-    meta.update(kind=c.kind, kind_reason=c.reason, kind_by="rule")
+    meta.update(kind=c.kind, kind_reason=c.reason, kind_by="rule", kind_conf=c.confidence)
     doc.meta = meta
 
 
