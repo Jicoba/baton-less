@@ -58,11 +58,50 @@ def _patch_pgserver_output() -> None:
     utils.PostmasterInfo.read_from_pgdata = classmethod(read_from_pgdata)
 
 
+def _use_ascii_pg_install() -> None:
+    """Windows 에서 PostgreSQL 실행 파일 경로에 한글이 있으면(예: 'C:/Users/교육원/...') initdb 가 share 폴더 경로를
+    시스템 인코딩(CP949)으로 UTF-8 DB 에 넘겨 'invalid byte sequence for encoding "UTF8"' 로 실패한다.
+    실행 파일 묶음(약 40MB)을 영문 경로에 한 번 복사해 그쪽을 쓰게 한다. 데이터 폴더(data/pg)는 한글 경로여도 된다."""
+    import os
+    import shutil
+    import sys
+    from importlib.metadata import version
+    from pathlib import Path
+
+    from pgserver import _commands
+
+    src = Path(_commands.POSTGRES_BIN_PATH).parent
+    if sys.platform != "win32" or str(src).isascii():
+        return
+    name = f"pginstall-{version('pgserver')}"
+    bases = [os.environ.get("ProgramData", ""), os.environ.get("PUBLIC", ""), Path(sys.executable).anchor]
+    for base in bases:
+        if not base or not str(base).isascii():
+            continue
+        dst = Path(base) / "baton-less" / name
+        if (dst / "bin" / "initdb.exe").exists():
+            break
+        try:
+            tmp = dst.with_name(f"{name}.tmp{os.getpid()}")
+            shutil.copytree(src, tmp, dirs_exist_ok=True)
+            tmp.replace(dst)
+            break
+        except OSError as e:
+            log.warning("PostgreSQL 실행 파일을 %s 에 복사하지 못함: %s", dst, e)
+            shutil.rmtree(tmp, ignore_errors=True)
+    else:
+        log.warning("PostgreSQL 실행 파일을 둘 영문 경로를 찾지 못했습니다. 프로젝트를 영문 경로(예: C:/baton-less)로 옮기세요.")
+        return
+    log.info("PostgreSQL 실행 파일 경로(한글 경로 우회): %s", dst)
+    _commands.POSTGRES_BIN_PATH = dst / "bin"
+
+
 def _start_embedded() -> str:
     global _embedded
     try:
         import pgserver
         _patch_pgserver_output()
+        _use_ascii_pg_install()
     except ImportError as e:
         raise DatabaseUnavailable(
             "내장 PostgreSQL(pgserver)을 쓸 수 없는 환경입니다. .env 에 DATABASE_URL 을 지정하거나 "
