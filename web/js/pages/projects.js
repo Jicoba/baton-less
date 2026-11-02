@@ -6,7 +6,7 @@ import { $, fmtDate, fmtNum, html, icon, modal, mount, stepper, toast } from "..
 const STAGES = [["none", "자료"], ["draft", "초안"], ["approved", "승인"], ["published", "게시"], ["acknowledged", "인수 확인"]];
 
 export async function render(main) {
-  const [projects, caps] = await Promise.all([api.get("/projects"), capabilities().catch(() => null)]);
+  const projects = await api.get("/projects");  // AI 확인(서버 응답 기다림)은 목록을 그린 뒤에 채운다
   const demo = projects.find((p) => p.is_demo && p.handover);
   mount(main, html`
     <section class="tile dark hero-tile" style="margin-bottom:24px">
@@ -22,9 +22,8 @@ export async function render(main) {
       </div>
       <div class="stack" style="gap:10px">
         ${[["doc", "폴더째 투입", "한글·PDF·엑셀·워드·메일 — HWP 는 HWPX 로 바꿔 처리"], ["check", "항목마다 출처", "누르면 원문 위치로, 근거에 없는 값은 '검증 필요'"],
-           ["shield", "개인정보 보호", "14종 탐지·비식별, 외부 AI 로는 가명으로만"], [caps?.any ? "spark" : "lock", caps?.any ? "AI 연결됨" : "AI 없이도 동작",
-            caps?.any ? "외부 LLM API · LLM 서버 중 고른 AI" : "규칙 기능은 그대로 — AI 기능은 연결하면 열립니다"]].map(([ic, t, d]) => html`
-          <div class="cap-tile">${icon(ic)}<div><b>${t}</b><span>${d}</span></div></div>`)}
+           ["shield", "개인정보 보호", "14종 탐지·비식별, 외부 AI 로는 가명으로만"]].map(capTile)}
+        <div id="ai-cap">${capTile(aiTile(null))}</div>
       </div>
     </section>
     ${demo ? tour(demo) : ""}
@@ -39,7 +38,12 @@ export async function render(main) {
   });
   $("#new-project").onclick = () => createDialog();
   $("#new-project2").onclick = () => createDialog();
+  capabilities().then((caps) => { const box = $("#ai-cap"); if (box) mount(box, capTile(aiTile(caps))); }).catch(() => {});
 }
+
+const capTile = ([ic, t, d]) => html`<div class="cap-tile">${icon(ic)}<div><b>${t}</b><span>${d}</span></div></div>`;
+const aiTile = (caps) => (caps?.any ? ["spark", "AI 연결됨", "외부 LLM API · LLM 서버 중 고른 AI"]
+  : ["lock", "AI 없이도 동작", "규칙 기능은 그대로 — AI 기능은 연결하면 열립니다"]);
 
 // 데모를 처음 보는 사람을 위한 순서(눌러서 바로 그 화면으로)
 function tour(p) {

@@ -11,13 +11,13 @@
 <body>
   <nav class="gnav" aria-label="전역 메뉴">
     <div class="gnav-in">
-      <button class="menu-btn" id="menu-btn" aria-label="메뉴 열기" aria-expanded="false">☰</button>
+      <button class="menu-btn" id="menu-btn" aria-label="메뉴 열기" aria-expanded="false" aria-controls="gnav-links">☰</button>
       <a class="brand" href="#/"><img src="/static/favicon.svg" alt="" width="20" height="20">Baton-less</a>
       <div class="gnav-links" id="gnav-links"></div>
       <div class="gnav-right" id="topbar-status"></div>
     </div>
   </nav>
-  <div class="subnav hidden" id="subnav" aria-label="프로젝트 메뉴"></div>
+  <div class="subnav hidden" id="subnav"></div>
   <div id="ai-strip"></div>
   <div id="notice-banner" class="notice-banner hidden" role="note"></div>
   <main class="main" id="main" tabindex="-1">

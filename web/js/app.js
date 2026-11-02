@@ -1,4 +1,4 @@
-// 앱 시작점: 주소(#/...)에 맞는 화면을 그리고, 왼쪽 메뉴·상단 상태를 관리한다.
+// 앱 시작점: 주소(#/...)에 맞는 화면을 그리고, 위쪽 메뉴(전역 · 프로젝트)와 상태 표시를 관리한다.
 import { api } from "./api.js";
 import { capabilities } from "./ai.js";
 import { $, html, icon, mount, toast } from "./ui.js";
@@ -64,33 +64,57 @@ export async function refreshNav() {
   renderNav(parseHash().path);
 }
 
-// 프로젝트 하위 내비: 단계 묶음(준비 · 전임자 · 후임자 · 시험)
+// 프로젝트 메뉴: 넓은 화면은 한 줄에 모든 화면(묶음 사이는 가는 선), 좁은 화면은 [지금 화면 ▾] 을 누르면 묶음별 목록이 펼쳐진다.
+// 화면 항목: [주소, 이름, 메뉴 키, 숫자(선택)]
 const GROUPS = [
   ["준비", [["", "자료", "documents", (p) => p.stats.documents], ["/search", "검색", "search"], ["/pii", "개인정보", "pii", (p) => p.stats.pii]]],
   ["전임자", [["/handover", "인수인계서", "handover"], ["/questions", "질문함", "questions", (p) => p.questions_open || ""]]],
   ["후임자", [["/home", "후임자 홈", "home"], ["/calendar", "업무 달력", "calendar"], ["/qa", "질의응답", "qa"], ["/manual", "업무매뉴얼", "manual"]]],
-  ["시험", [["/lab", "기능 시험실", "lab"]]],
+  ["도구", [["/lab", "기능 시험실", "lab"]]],
 ];
 
 function renderNav(path) {
   const route = ROUTES.find(([re]) => re.test(path));
   const key = route ? route[2] : "";
   const p = currentProject;
-  const gl = (href, label, k) => html`<a class="${key === k ? "active" : ""}" href="#${href}">${label}</a>`;
+  const cur = (k) => (key === k ? "page" : null);
+  const gl = (href, label, k) => html`<a class="${key === k ? "active" : ""}" href="#${href}" aria-current="${cur(k)}">${label}</a>`;
   mount($("#gnav-links"), html`${gl("/", "프로젝트", "projects")}${gl("/settings", "AI 설정", "settings")}${gl("/admin", "관리자", "admin")}`);
   const sub = $("#subnav");
   sub.classList.toggle("hidden", !p);
   if (!p) return mount(sub, "");
+  const here = GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
   mount(sub, html`<div class="subnav-in">
     <a class="subnav-title" href="#/p/${p.id}" title="${p.name}">${p.name}</a>
-    <nav class="subnav-tabs">${GROUPS.map(([label, items]) => html`<div class="subnav-group"><span class="subnav-group-label">${label}</span>
-      ${items.map(([href, name, k, count]) => {
-        const n = count ? count(p) : "";
-        return html`<a class="subnav-tab ${key === k ? "active" : ""}" href="#/p/${p.id}${href}">${name}${k === "questions" && n ? html`<span class="ping" title="답 기다림 ${n}"></span>` : n ? html`<span class="n">${n}</span>` : ""}
-          ${k === "home" && p.handover?.status === "acknowledged" ? html`<span class="n">✓</span>` : ""}</a>`;
-      })}</div>`)}</nav></div>`);
-  const active = sub.querySelector(".subnav-tab.active");
-  if (active) active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    <button class="subnav-toggle" id="subnav-toggle" aria-expanded="false" aria-controls="subnav-menu">
+      ${here ? here[1] : "메뉴"}<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></button>
+    <nav class="subnav-menu" id="subnav-menu" aria-label="프로젝트 메뉴">${GROUPS.map(([label, items]) => html`
+      <div class="subnav-group" role="group" aria-label="${label}"><span class="subnav-group-label" aria-hidden="true">${label}</span>
+        ${items.map(([href, name, k, count]) => {
+          const n = count ? count(p) : "";
+          const ping = k === "questions" && n;
+          const done = k === "home" && p.handover?.status === "acknowledged";
+          return html`<a class="subnav-link ${key === k ? "active" : ""}" href="#/p/${p.id}${href}" aria-current="${cur(k)}">${name}${
+            ping ? html`<span class="ping" title="답 기다리는 질문 ${n}개"></span>` : n ? html`<span class="n">${n}</span>` : ""}${done ? html`<span class="n">✓</span>` : ""}</a>`;
+        })}</div>`)}</nav></div>`);
+  const toggle = $("#subnav-toggle");
+  toggle.onclick = () => {
+    const open = $("#subnav-menu").classList.toggle("open");
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+}
+
+// 펼친 메뉴(전역 ☰ · 프로젝트 ▾)는 바깥을 누르거나 Esc 로 닫는다
+function closeMenus(e) {
+  if (e?.type === "keydown" && e.key !== "Escape") return;
+  for (const [menu, btn] of [["#gnav-links", "#menu-btn"], ["#subnav-menu", "#subnav-toggle"]]) {
+    const m = $(menu);
+    const b = $(btn);
+    if (!m || !m.classList.contains("open")) continue;
+    if (e?.type === "click" && (m.contains(e.target) && !e.target.closest("a") || b?.contains(e.target))) continue;
+    m.classList.remove("open");
+    b?.setAttribute("aria-expanded", "false");
+  }
 }
 
 let statusTimer = null;
@@ -106,9 +130,10 @@ async function renderStatus() {
     const aiOn = ai.active && ai.active !== "none";
     const aiCls = caps.all ? "ok" : caps.any ? "warn" : aiOn ? "fail" : "";
     const aiText = caps.all ? `AI · ${ai.name || ai.label}` : caps.any ? `AI 일부 제한 · ${ai.name || ai.label}` : aiOn ? "AI 연결 안 됨" : "AI 없음 · 규칙 기능만";
+    // 검색 모델(임베딩)은 준비되면 숨기고, 받는 중·없음·오류처럼 사람이 알아야 할 때만 보인다
     mount($("#topbar-status"), html`
-      <a class="pill-dark" href="#/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}"><span class="dot ${aiCls}"></span>${aiText}</a>
-      <a class="pill-dark" href="#/admin?tab=models" title="${st.message} — 눌러서 모델 고르기"><span class="dot ${cls}"></span>임베딩 ${s.embedding.active} · ${text}</a>`);
+      ${st.state === "ready" ? "" : html`<a class="pill-dark" href="#/admin?tab=models" title="임베딩 ${s.embedding.active} — ${st.message} · 눌러서 모델 고르기"><span class="dot ${cls}"></span>검색 모델 · ${text}</a>`}
+      <a class="pill-dark" href="#/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}"><span class="dot ${aiCls}"></span>${aiText}</a>`);
     renderAiStrip(caps, aiOn);
     if (st.state === "downloading" || s.job) statusTimer = setTimeout(renderStatus, 2500);
   } catch {
@@ -117,21 +142,38 @@ async function renderStatus() {
 }
 export { renderStatus };
 
-// AI 가 없거나 일부만 쓸 수 있으면 화면 위에 '제한' 띠를 보인다(설정 화면에서는 본문이 자세히 보여 주므로 생략)
+// AI 가 없거나 일부만 쓸 수 있으면 화면 위에 '제한' 띠를 보인다(설정 화면에서는 본문이 자세히 보여 주므로 생략).
+// 닫으면 이 탭에서는 다시 띄우지 않는다 — 전역 메뉴의 AI 표시와 기능별 🔒 는 그대로 남는다.
+const STRIP_KEY = "baton.aiStripClosed";
+function stripClosed() {
+  try { return sessionStorage.getItem(STRIP_KEY) === "1"; } catch { return false; }
+}
 function renderAiStrip(caps, aiOn) {
   const box = $("#ai-strip");
-  if (caps.all || parseHash().path === "/settings") return mount(box, "");
+  if (caps.all || stripClosed() || parseHash().path === "/settings") return mount(box, "");
+  const names = caps.blocked.map((x) => x.replace(/\(AI.*?\)| AI.*$/g, "")).join("·");
   mount(box, html`<div class="ai-strip"><div class="ai-strip-in">
-    <span class="ai-strip-text">${icon("lock")} <b>${aiOn ? "선택한 AI 를 지금 쓸 수 없습니다" : "AI 연결 안 됨"}</b>
-      <span class="muted"> — AI 기능 ${caps.blocked.length}개(${caps.blocked.map((x) => x.replace(/\(AI.*?\)| AI.*$/g, "")).join("·")}) 제한 · 규칙 초안·검색·달력·개인정보는 그대로</span></span>
-    <a href="#/settings">AI 연결하기 →</a></div></div>`);
+    <span class="ai-strip-text" title="제한된 AI 기능: ${names}">${icon("lock")} <b>${aiOn ? "선택한 AI 를 지금 쓸 수 없습니다" : "AI 연결 안 됨"}</b>
+      <span class="muted"> — AI 기능 ${caps.blocked.length}개는 잠기고, 규칙 기능(초안·검색·달력·개인정보)은 그대로 씁니다</span></span>
+    <a href="#/settings">AI 연결하기 →</a>
+    <button class="ai-strip-close" id="ai-strip-close" aria-label="안내 닫기" title="닫기(이 탭에서)">✕</button></div></div>`);
+  $("#ai-strip-close").onclick = () => {
+    try { sessionStorage.setItem(STRIP_KEY, "1"); } catch { /* 저장 못 해도 지금은 닫는다 */ }
+    mount(box, "");
+  };
 }
 
+// 메뉴를 빠르게 옮겨 다니면 앞 화면의 render 가 늦게 끝나 새 화면을 덮을 수 있다 — 차례 번호로 늦게 끝난 화면을 버린다
+let navSeq = 0;
+let shownSeq = 0;
+let clobbered = 0;
+
 async function route() {
+  const seq = ++navSeq;
   const { path, query } = parseHash();
   const found = ROUTES.map(([re, mod, key]) => [path.match(re), mod, key]).find(([m]) => m);
   if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
-  $("#gnav-links").classList.remove("open");
+  closeMenus();
   const main = $("#main");
   if (!found) {
     mount(main, html`<div class="empty">없는 화면입니다. <a href="#/">처음으로</a></div>`);
@@ -141,6 +183,7 @@ async function route() {
   const params = m.slice(1).map(Number);
   const pid = path.startsWith("/p/") ? params[0] : null;
   if (pid && currentProject?.id !== pid) currentProject = await loadProject(pid);
+  if (seq !== navSeq) return;
   if (!pid) currentProject = null;
   if (pid && !currentProject) {
     mount(main, html`<div class="empty">프로젝트를 찾을 수 없습니다. <a href="#/">프로젝트 목록</a></div>`);
@@ -151,8 +194,18 @@ async function route() {
   main.scrollTop = 0;
   window.scrollTo(0, 0);
   try {
-    cleanup = (await mod.render(main, { params, query, project: currentProject, refreshNav })) || null;
+    const done = (await mod.render(main, { params, query, project: currentProject, refreshNav })) || null;
+    if (seq !== navSeq || clobbered === seq) {
+      try { done?.(); } catch { /* 무시 */ }
+      // 늦게 끝난 앞 화면이 새 화면을 덮었다 → 새 화면이 이미 끝났으면 다시 그리고, 아직이면 끝날 때 다시 그린다
+      if (seq === navSeq || shownSeq === navSeq) route();
+      else clobbered = navSeq;
+      return;
+    }
+    shownSeq = seq;
+    cleanup = done;
   } catch (e) {
+    if (seq !== navSeq) return;
     console.error(e);
     mount(main, html`<div class="notice fail">화면을 그리지 못했습니다: ${e.message}</div>`);
   }
@@ -190,6 +243,8 @@ async function start() {
     const open = $("#gnav-links").classList.toggle("open");
     $("#menu-btn").setAttribute("aria-expanded", String(open));
   };
+  document.addEventListener("click", closeMenus);
+  document.addEventListener("keydown", closeMenus);
   window.addEventListener("baton:auth-required", () => gate());
   window.addEventListener("baton:status", () => renderStatus());
   window.addEventListener("hashchange", () => setTimeout(renderStatus, 0), { once: false });
