@@ -75,7 +75,14 @@ code { font-family: var(--mono); font-size: 14px; }
 .fit.gpu { color: var(--ok); } .fit.partial { color: var(--warn); } .fit.no { color: var(--fail); } .fit.unknown { color: var(--ink-48); }
 .tag { font-size: 12px; border: 1px solid var(--hairline); border-radius: var(--r-pill); padding: 2px 8px; color: var(--ink-80); }
 .tag.gov { border-color: var(--ink); color: var(--ink); }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; position: relative; }
+/* 버튼 설명: 버튼 줄 바로 위에 카드 폭만큼 뜬다(화면 밖으로 넘치지 않게). 마우스는 잠깐 머물면, 키보드 초점은 바로 */
+.actions [data-tip]::after { content: attr(data-tip); position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 5;
+  background: var(--ink); color: #fff; font: 400 12px/1.5 var(--font); letter-spacing: -0.12px; white-space: normal; word-break: keep-all; text-align: left;
+  padding: 8px 12px; border-radius: var(--r-md); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .15s, visibility .15s; }
+.actions [data-tip]:hover::after { opacity: 1; visibility: visible; transition-delay: .35s; }
+.actions [data-tip]:focus-visible::after { opacity: 1; visibility: visible; }
+.actions [data-tip]:active::after { display: none; }
 
 /* 버튼 */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 18px; border-radius: var(--r-pill); border: 1px solid var(--primary); background: transparent; color: var(--primary); font: 400 14px var(--font); letter-spacing: -0.224px; cursor: pointer; white-space: nowrap; }

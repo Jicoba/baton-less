@@ -45,7 +45,17 @@ function askKey() {
 
 const gb = (v) => (v || v === 0 ? `${Number(v).toFixed(v >= 10 ? 0 : 1)}GB` : "-");
 const FIT_TEXT = { gpu: "GPU 전부", partial: "일부 CPU(느림)", no: "메모리 부족", unknown: "알 수 없음" };
+// 모델 버튼 설명(마우스를 올리거나 키보드로 고르면 보임)
+const TIPS = {
+  pull: "모델 파일을 인터넷에서 이 PC 로 내려받습니다. 한 번 받으면 다시 받지 않고, 인터넷 없이도 씁니다.",
+  load: "모델을 GPU·메모리에 미리 올려 첫 응답을 빠르게 합니다. 하지 않아도 첫 요청 때 저절로 올라갑니다(그때만 몇~수십 초 더 걸림).",
+  unload: "GPU·메모리에서 모델을 비워 다른 모델·프로그램이 쓰게 합니다. 받은 파일은 그대로 남고, 다음 요청 때 다시 올라갑니다.",
+  default: "모델을 정하지 않고 보낸 요청(Baton-less 의 기본 설정 등)이 이 모델을 씁니다. 서버 모델 목록에서도 맨 앞에 보입니다.",
+};
+const actBtn = (name, cls, label, m, extra = "") =>
+  `<button class="btn ${cls}" data-act="${name}" data-m="${esc(m.id)}" data-tip="${esc(TIPS[name])}" aria-description="${esc(TIPS[name])}" ${extra}>${label}</button>`;
 let state = null;
+let modelsHtml = "";
 let filter = "fit";
 let timer = null;
 
@@ -68,10 +78,10 @@ function modelCard(m) {
   const pulling = pull && pull.state === "running";
   const pct = pull && pull.total ? Math.round((pull.completed / pull.total) * 100) : 0;
   const acts = [];
-  if (!m.installed && m.allowed) acts.push(`<button class="btn primary" data-act="pull" data-m="${esc(m.id)}" ${pulling ? "disabled" : ""}>${pulling ? `받는 중 ${pct}%` : `받기 ${gb(m.size_gb)}`}</button>`);
-  if (m.installed && !m.loaded && m.allowed) acts.push(`<button class="btn primary" data-act="load" data-m="${esc(m.id)}">불러오기</button>`);
-  if (m.loaded) acts.push(`<button class="btn" data-act="unload" data-m="${esc(m.id)}">내리기</button>`);
-  if (m.installed && m.allowed && state.default_model !== m.id) acts.push(`<button class="btn quiet" data-act="default" data-m="${esc(m.id)}">기본으로</button>`);
+  if (!m.installed && m.allowed) acts.push(actBtn("pull", "primary", pulling ? `받는 중 ${pct}%` : `받기 ${gb(m.size_gb)}`, m, pulling ? "disabled" : ""));
+  if (m.installed && !m.loaded && m.allowed) acts.push(actBtn("load", "primary", "불러오기", m));
+  if (m.loaded) acts.push(actBtn("unload", "", "내리기", m));
+  if (m.installed && m.allowed && state.default_model !== m.id) acts.push(actBtn("default", "quiet", "기본으로", m));
   return `<article class="card model ${m.allowed ? "" : "off"}">
     <div class="top"><span class="fam">${esc(m.family || "직접 받은 모델")}</span>${m.gov ? '<span class="tag gov">공통기반</span>' : ""}
       ${m.recommended ? '<span class="tag">권장</span>' : ""}${state.default_model === m.id ? '<span class="tag gov">기본 모델</span>' : ""}</div>
@@ -96,7 +106,10 @@ function renderModels() {
   if (filter === "installed") rows = rows.filter((m) => m.installed);
   const order = { gpu: 0, partial: 1, unknown: 2, no: 3 };
   rows = [...rows].sort((a, b) => (b.installed - a.installed) || (order[a.fit] - order[b.fit]) || (b.gov - a.gov) || (b.recommended - a.recommended));
-  $("#model-grid").innerHTML = rows.length ? rows.map(modelCard).join("") : `<div class="empty">해당하는 모델이 없습니다.</div>`;
+  const html = rows.length ? rows.map(modelCard).join("") : `<div class="empty">해당하는 모델이 없습니다.</div>`;
+  if (html === modelsHtml) return; // 6초마다 다시 읽어도 바뀐 게 없으면 그대로 둔다(보던 설명·초점 유지)
+  modelsHtml = html;
+  $("#model-grid").innerHTML = html;
 }
 
 function renderConn() {
