@@ -216,7 +216,14 @@ export async function render(main, { project, refreshNav }) {
   }
 
   function bind() {
-    const gen = () => generateDialog();
+    // AI 목록을 받는 동안(서버 응답 확인) 누른 버튼에 '준비 중' 을 보인다
+    const gen = async (e) => {
+      const b = e.currentTarget;
+      const label = b.textContent;
+      b.disabled = true;
+      b.textContent = "준비 중…";
+      try { await generateDialog(); } finally { b.disabled = false; b.textContent = label; }
+    };
     $("#generate").onclick = gen;
     if ($("#generate2")) $("#generate2").onclick = gen;
     if (!h.exists) return;

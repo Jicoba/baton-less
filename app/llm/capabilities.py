@@ -11,6 +11,7 @@ AI 가 꼭 있어야 하는 기능(FEATURES)만 여기에 적는다. 규칙으�
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 
 from ..settings import get_settings
@@ -82,6 +83,24 @@ def model_state(key: str) -> ModelState:
     return ModelState(key, label, prof.kind, True, st.get("message") or "사용 가능")
 
 
+def warm_pings() -> None:
+    """LLM 서버 프로필들의 응답 확인을 한꺼번에(병렬로) 해 둔다 — 하나씩 물으면 꺼진 서버마다 기다림이 쌓인다.
+    결과는 ping 캐시(PING_TTL)에 남아 뒤따르는 model_state 가 바로 쓴다."""
+    from . import get_llm
+    from .openai_compat import OpenAILLM
+
+    servers = []
+    for key, prof in get_settings().llm.profiles.items():
+        if prof.kind != "server" or prof.provider == "none":
+            continue
+        m = get_llm(key)
+        if isinstance(m, OpenAILLM) and m.status()["state"] == "ready":
+            servers.append(m)
+    if len(servers) > 1:
+        with ThreadPoolExecutor(len(servers)) as ex:
+            list(ex.map(lambda m: m.ping(), servers))
+
+
 def resolve(feature: str, profile: str | None = None) -> tuple[ModelState | None, list[ModelState]]:
     """기능에 쓸 모델: (쓸 수 있는 첫 모델 | None, 살펴본 모델들). profile 을 주면 그 모델부터."""
     from . import chain, task_key
@@ -109,6 +128,7 @@ def capabilities() -> dict:
     """화면용: 기능별 쓸 수 있는지 · 쓸 모델(name: '모델 · 도는 곳') · 못 쓰는 이유 · 대안. any: AI 기능을 하나라도 쓸 수 있나."""
     from . import model_label, model_name
 
+    warm_pings()
     out: dict[str, dict] = {}
     for feature, (label, _task, alt) in FEATURES.items():
         st, tried = resolve(feature)

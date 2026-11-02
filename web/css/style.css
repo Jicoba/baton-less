@@ -97,6 +97,9 @@ a.pill-dark:hover { background: #424245; text-decoration: none; }
 
 .main { max-width: 1280px; margin: 0 auto; padding: 36px 22px 80px; min-width: 0; outline: none; }
 .loading { color: var(--ink-60); padding: 60px 0; text-align: center; }
+.main.pending > * { opacity: .4; pointer-events: none; transition: opacity .2s; }
+.main.pending::before { content: "불러오는 중…"; position: fixed; top: calc(var(--gnav-h) + 14px); left: 50%; transform: translateX(-50%); z-index: 40;
+  padding: 7px 16px; border-radius: var(--r-pill); background: var(--ink); color: #fff; font-size: 13px; letter-spacing: -0.12px; }
 .notice-banner { max-width: 1236px; margin: 16px auto 0; padding: 12px 18px; border-radius: var(--r-md); background: var(--warn-bg); color: var(--warn); font-size: 14px; }
 @media (max-width: 1280px) { .notice-banner { margin: 16px 22px 0; } }
 
@@ -241,6 +244,8 @@ a.badge:hover { text-decoration: none; filter: brightness(.97); }
 /* 분포 색(형식·성격) — 회색 계열 + 강조색 한 단계씩 */
 .c1 { background: var(--primary); } .c2 { background: #4f8fd6; } .c3 { background: #8fb7e6; } .c4 { background: var(--ink-80); }
 .c5 { background: var(--ink-48); } .c6 { background: var(--chip); } .c7 { background: #c9a227; } .c8 { background: var(--ready); }
+.next-step { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; padding: 18px 22px;
+  border-radius: var(--r-lg); background: var(--canvas); box-shadow: inset 0 0 0 2px var(--primary-focus); }
 .job { display: grid; gap: 8px; padding: 16px 20px; border-radius: var(--r-md); background: var(--canvas); }
 .job .msg { font-size: 14px; color: var(--ink-60); }
 
@@ -438,6 +443,12 @@ pre.md { white-space: pre-wrap; word-break: break-word; font-family: var(--mono)
 .tour .n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #f5f5f7; color: var(--ink); font-size: 13px; font-weight: 600; }
 .tour b { color: #fff; font-weight: 600; font-size: 15px; }
 .tour .d { font-size: 13px; color: var(--on-dark-muted); margin-top: 2px; }
+/* 밝은 타일 위의 둘러보기(어두운 히어로 다음 — 밝음·어두움을 번갈아) */
+.tile.light .tour a { background: var(--parchment); }
+.tile.light .tour a:hover { background: var(--fill-2); }
+.tile.light .tour .n { background: var(--ink); color: #fff; }
+.tile.light .tour b { color: var(--ink); }
+.tile.light .tour .d { color: var(--ink-60); }
 
 /* ── 모달·서랍·알림 ── */
 .modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .36); display: grid; place-items: center; z-index: 60; padding: 16px;

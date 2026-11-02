@@ -13,7 +13,7 @@ import time
 
 import httpx
 
-from ..settings import get_settings
+from ..settings import get_settings, is_same_pc_url
 from .base import LLM, LLMError, LLMResponse, check_shape, parse_json, schema_instruction
 
 
@@ -35,6 +35,8 @@ def _raise_for(resp: httpx.Response, who: str) -> None:
 
 
 PING_TTL = 20.0  # 서버 응답 확인 결과를 이만큼(초) 재사용한다(화면이 자주 물어도 서버를 두드리지 않게)
+# 이 PC 의 서버는 켜져 있으면 바로 붙는다 — 꺼진 서버를 2초씩 기다리지 않게 연결만 짧게 본다(Windows 는 거절도 늦게 알려 줌)
+SAME_PC_CONNECT = 0.5
 _ping_cache: dict[str, tuple[float, bool, str]] = {}
 _ping_lock = threading.Lock()
 
@@ -70,7 +72,7 @@ class OpenAILLM(LLM):
             return {"state": "error", "message": f".env 에 {self.profile.api_key_env} 가 없습니다."}
         return {"state": "ready", "message": "API 키 있음(연결은 호출할 때 확인)"}
 
-    def list_models(self, timeout: float = 5.0) -> list[dict]:
+    def list_models(self, timeout: float | httpx.Timeout = 5.0) -> list[dict]:
         """서버가 제공하는 모델 목록(GET /models). 내 PC LLM 서버는 적합성(fit)·용량 같은 덧붙인 정보도 준다."""
         url = self.profile.base_url.rstrip("/") + "/models"
         try:
@@ -90,7 +92,8 @@ class OpenAILLM(LLM):
         if hit and not force and now - hit[0] < PING_TTL:
             return hit[1], hit[2]
         try:
-            ids = [r["id"] for r in self.list_models(timeout=2.0)]
+            same_pc = is_same_pc_url(self.profile.base_url)
+            ids = [r["id"] for r in self.list_models(timeout=httpx.Timeout(2.0, connect=SAME_PC_CONNECT if same_pc else 2.0))]
             ok = True
             msg = f"응답함 · 모델 {len(ids)}개"
             if self.profile.model and ids and self.profile.model not in ids:

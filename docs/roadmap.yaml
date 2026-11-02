@@ -475,6 +475,11 @@ stages:
         title: 화면 재설계(DESIGN-apple.md) — 상단 내비 · 프로젝트 · 자료 분포 · 인수인계서 단계·목차·출처 서랍 · 월 격자 달력 · 후임자 홈 · AI 설정
         status: done
         done: 2026-10-29
+      - id: S10-7
+        title: 메뉴 두 줄로 단순화(전역 · 프로젝트 한 줄, 좁은 화면은 펼침 목록) + 처음 쓰는 사람 사용성 점검(불러오는 중 표시 · 다음 단계 안내 · 서버 확인 병렬 · 포트 안내 · 문제 해결)
+        status: done
+        done: 2026-11-02
+        note: docs/05 10장. 꺼진 LLM 서버 확인 때문에 AI 설정 4.8초 → 1.0초
 
   - id: S8
     title: 배포·제출
@@ -498,7 +503,8 @@ stages:
         done: 2026-10-27
       - id: S8-2
         title: GPU 없는 깨끗한 PC 에서 구동안내서대로 재현 시험
-        status: todo
+        status: doing
+        note: 2026-11-02 받은 그대로(git archive · .env 없음 · 빈 DB)로 켜서 자료 올리기 → 규칙 초안 → 전 화면 확인(콘솔 오류 0). 다른 PC 에서 다시 해 볼 것
       - id: S8-3
         title: 구동안내서(PDF) · README
         status: doing

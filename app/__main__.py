@@ -22,6 +22,7 @@ import sys
 def _setup_logging() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("pgserver").setLevel(logging.WARNING)  # 내장 DB 명령 기록은 문제가 있을 때만
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # 요청마다 찍히는 주소(모델 내려받기·서버 확인)로 창이 덮이지 않게
     for stream in (sys.stdout, sys.stderr):  # 윈도 콘솔에서 한글 로그가 깨지지 않게
         if hasattr(stream, "reconfigure"):
             try:
@@ -46,6 +47,10 @@ def serve(args) -> None:
             import webbrowser
             webbrowser.open(url)
         return
+    if _port_busy(host, port):  # 다른 프로그램이 이 포트를 쓰면 내장 DB 를 켜기 전에 알기 쉽게 알린다
+        print(f"\n  포트 {port} 을(를) 다른 프로그램이 쓰고 있어 켤 수 없습니다.\n"
+              f"  다른 포트로 켜세요:  run.bat --port 8080   (또는 uv run baton --port 8080 → http://127.0.0.1:8080)\n", flush=True)
+        sys.exit(1)
     print(f"\n  Baton-less 실행 중 → {url}  (끝내려면 이 창에서 Ctrl+C, 다른 창에서 uv run baton stop)\n", flush=True)
     if host in ("0.0.0.0", "::"):
         _print_lan(port, s)
@@ -68,6 +73,18 @@ def serve(args) -> None:
         server.run()
     finally:
         token_file.unlink(missing_ok=True)
+
+
+def _port_busy(host: str, port: int) -> bool:
+    """이 주소·포트에 지금 붙을 수 없는가(다른 프로그램이 씀)."""
+    import socket
+
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as sk:
+        try:
+            sk.bind((host, port))
+        except OSError:
+            return True
+    return False
 
 
 def _token_file(port: int):

@@ -28,6 +28,7 @@ export async function render(main, { project, refreshNav }) {
         <button class="btn danger" id="delete-project">프로젝트 삭제</button>
       </div>
     </div>
+    <div id="next-step"></div>
     <div id="stats"></div>
     <div class="card" style="margin-bottom:20px">
       <div class="dropzone" id="dropzone">
@@ -180,6 +181,11 @@ export async function render(main, { project, refreshNav }) {
     const [p, list, caps] = await Promise.all([api.get(`/projects/${pid}`), api.get(`/projects/${pid}/documents`), capabilities().catch(() => null)]);
     docs = list;
     renderStats(p.stats);
+    // 처음 쓰는 사람에게 다음 할 일: 자료 처리가 끝났고 초안이 없으면 인수인계서로 이끈다
+    const next = $("#next-step");
+    if (next) mount(next, p.stats.done && !p.handover && !p.job ? html`<div class="next-step">
+      <div><b>자료 준비가 끝났습니다</b><span class="muted"> — 문서 ${fmtNum(p.stats.done)}개를 읽었습니다. 다음은 인수인계서 초안입니다(AI 없이 몇 초).</span></div>
+      <a class="btn primary" href="#/p/${pid}/handover">인수인계서 초안 만들기 →</a></div>` : "");
     renderTable();
     const btn = $("#classify-ai");
     if (btn && caps && !caps.features.classify.available) {

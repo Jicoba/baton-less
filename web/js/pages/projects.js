@@ -55,7 +55,7 @@ function tour(p) {
     [`/p/${p.id}/qa`, "질의응답", "답의 [E1] → 근거, 자료에 없으면 '없음'"],
     [`/p/${p.id}/lab`, "기능 시험실", "규칙 · LLM 서버 · 외부 API 비교"],
   ];
-  return html`<section class="tile dark" style="padding:32px;margin-bottom:8px">
+  return html`<section class="tile light" style="padding:32px;margin-bottom:8px">
     <div class="row" style="margin-bottom:18px"><h2>데모 3분 둘러보기</h2><span class="small muted">합성 모의데이터 · 모델·키·GPU 없이도</span></div>
     <div class="tour">${steps.map(([href, label, desc], i) => html`<a href="#${href}"><span class="n">${i + 1}</span><span><b>${label}</b><div class="d">${desc}</div></span></a>`)}</div></section>`;
 }

@@ -33,6 +33,7 @@ SERVER_PROFILE = "mypc"  # 화면에서 주소·모델을 바꿀 수 있는 내 
 def ai_options():
     """초안·질의응답 화면에서 고를 AI 목록(쓸 수 있는지 함께)."""
     opts = llm.options()
+    capabilities.warm_pings()
     for o in opts:
         st = capabilities.model_state(o["key"])
         o["available"], o["reason"] = st.available, st.reason
@@ -51,12 +52,14 @@ def remote_models(profile: str = SERVER_PROFILE):
     m = llm.get_llm(profile)
     if not isinstance(m, OpenAILLM):
         raise HTTPException(400, "OpenAI 호환 서버 프로필이 아닙니다.")
+    base = {"profile": profile, "base_url": m.profile.base_url, "model": m.profile.model}
     try:
         rows = m.list_models()
     except llm.LLMError as e:
-        raise HTTPException(502, str(e))
+        # 서버가 꺼져 있는 것은 흔한 상태라 오류 응답 대신 이유를 실어 보낸다(화면이 그대로 안내)
+        return base | {"models": [], "error": str(e)}
     m.ping(force=True)
-    return {"profile": profile, "base_url": m.profile.base_url, "model": m.profile.model, "models": rows}
+    return base | {"models": rows}
 
 
 class ServerIn(BaseModel):
@@ -96,6 +99,7 @@ def _state(request: Request) -> dict:
 
     s = get_settings()
     mem = memory()
+    capabilities.warm_pings()
     profiles = []
     for key, prof in s.llm.profiles.items():
         m = llm.get_llm(key)

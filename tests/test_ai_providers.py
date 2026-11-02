@@ -179,6 +179,36 @@ def test_mypc_server_down_is_blocked(client, clean, monkeypatch):
     llm.set_active("mypc")
     caps = capabilities.capabilities()
     assert not caps["any"] and "서버 응답 없음" in caps["features"]["qa"]["reason"]
+    # 꺼진 서버의 모델 목록은 오류 응답 대신 이유를 싣는다(화면 콘솔에 오류가 남지 않게)
+    r = client.get("/api/settings/ai/remote-models")
+    assert r.status_code == 200 and r.json()["models"] == [] and "연결 거부" in r.json()["error"]
+
+
+def test_server_pings_run_together(monkeypatch):
+    """꺼진 서버가 여럿이어도 기다림이 쌓이지 않게 한꺼번에 확인하고, 이 PC 주소는 연결을 짧게 기다린다."""
+    import threading
+    import time
+
+    from app.llm.openai_compat import SAME_PC_CONNECT
+
+    seen: list = []
+    lock = threading.Lock()
+
+    def slow_refuse(url, headers=None, timeout=None):
+        with lock:
+            seen.append((url, timeout))
+        time.sleep(0.3)
+        raise httpx.ConnectError("연결 거부")
+
+    monkeypatch.setattr("app.llm.openai_compat.httpx.get", slow_refuse)
+    _ping_cache.clear()
+    servers = [k for k, p in get_settings().llm.profiles.items() if p.kind == "server" and p.provider != "none"]
+    assert len(servers) >= 2
+    t0 = time.monotonic()
+    capabilities.warm_pings()
+    assert len(seen) == len(servers) and time.monotonic() - t0 < 0.3 * len(servers) - 0.1  # 하나씩이면 0.3초 × 서버 수
+    assert all(t.connect == SAME_PC_CONNECT for u, t in seen if "127.0.0.1" in u or "localhost" in u)
+    _ping_cache.clear()
 
 
 @pytest.fixture

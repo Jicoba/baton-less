@@ -80,10 +80,13 @@ function renderNav(path) {
   const cur = (k) => (key === k ? "page" : null);
   const gl = (href, label, k) => html`<a class="${key === k ? "active" : ""}" href="#${href}" aria-current="${cur(k)}">${label}</a>`;
   mount($("#gnav-links"), html`${gl("/", "프로젝트", "projects")}${gl("/settings", "AI 설정", "settings")}${gl("/admin", "관리자", "admin")}`);
+  const here = p && GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
+  // 브라우저 탭·방문 기록에서 화면을 구분할 수 있게: '화면 · 프로젝트 · Baton-less'
+  const page = here ? here[1] : { projects: "프로젝트", settings: "AI 설정", admin: "관리자" }[key];
+  document.title = [page, p?.name, "Baton-less"].filter(Boolean).join(" · ");
   const sub = $("#subnav");
   sub.classList.toggle("hidden", !p);
   if (!p) return mount(sub, "");
-  const here = GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
   mount(sub, html`<div class="subnav-in">
     <a class="subnav-title" href="#/p/${p.id}" title="${p.name}">${p.name}</a>
     <button class="subnav-toggle" id="subnav-toggle" aria-expanded="false" aria-controls="subnav-menu">
@@ -124,7 +127,7 @@ async function renderStatus() {
     const [s, caps] = await Promise.all([api.get("/admin/system"), capabilities(true)]);
     const st = s.embedding.status;
     const cls = { ready: "ok", downloading: "info", missing: "warn", error: "fail", off: "" }[st.state] || "";
-    const text = st.state === "downloading" ? `모델 받는 중 ${Math.round((st.progress || 0) * 100)}%`
+    const text = st.state === "downloading" ? `받는 중 ${Math.round((st.progress || 0) * 100)}%`
       : { ready: "준비됨", missing: "모델 없음", error: "오류", off: "꺼짐" }[st.state] || st.state;
     const ai = s.llm || {};
     const aiOn = ai.active && ai.active !== "none";
@@ -193,8 +196,14 @@ async function route() {
   renderNav(path);
   main.scrollTop = 0;
   window.scrollTo(0, 0);
+  // 새 화면이 늦게 그려지면(서버 응답 대기) 앞 화면을 흐리게 하고 '불러오는 중' 을 띄운다 — 새 화면이 main 을 채우는 순간 걷힌다
+  const slow = setTimeout(() => main.classList.add("pending"), 200);
+  const settle = () => { clearTimeout(slow); watch.disconnect(); main.classList.remove("pending"); };
+  const watch = new MutationObserver(settle);
+  watch.observe(main, { childList: true });
   try {
     const done = (await mod.render(main, { params, query, project: currentProject, refreshNav })) || null;
+    settle();
     if (seq !== navSeq || clobbered === seq) {
       try { done?.(); } catch { /* 무시 */ }
       // 늦게 끝난 앞 화면이 새 화면을 덮었다 → 새 화면이 이미 끝났으면 다시 그리고, 아직이면 끝날 때 다시 그린다
@@ -205,6 +214,7 @@ async function route() {
     shownSeq = seq;
     cleanup = done;
   } catch (e) {
+    settle();
     if (seq !== navSeq) return;
     console.error(e);
     mount(main, html`<div class="notice fail">화면을 그리지 못했습니다: ${e.message}</div>`);
