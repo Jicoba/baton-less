@@ -123,7 +123,7 @@ def session_state(request: Request):
             "name": s.name, "version": __version__, "notice": s.notice,
             "admin_required": bool(s.admin_code), "admin": is_admin(request), "dev_admin": s.show_dev_admin,
             "limits": {"max_upload_mb": s.max_upload_mb, "max_file_mb": s.max_file_mb, "max_files": s.max_files,
-                       "max_projects": s.max_projects}}
+                       "max_project_mb": s.max_project_mb, "max_projects": s.max_projects}}
 
 
 @app.post("/api/session/admin")

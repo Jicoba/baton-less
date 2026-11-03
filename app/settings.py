@@ -42,6 +42,7 @@ class AppSection(BaseModel):
     max_upload_mb: int = 300
     max_file_mb: int = 50
     max_files: int = 0        # 프로젝트 하나에 올릴 수 있는 파일 수(0: 제한 없음)
+    max_project_mb: int = 2048  # 프로젝트 하나에 저장할 원본 총량(MB, 0: 제한 없음) — 수백 GB 폴더로 DB·디스크가 차지 않게
     max_projects: int = 0     # 만들 수 있는 프로젝트 수(데모 제외, 0: 제한 없음)
     show_dev_admin: bool = False  # 관리자 화면에 개발 관리 탭(구현 단계·사례 적용·기술 스택·참고 자료)을 보임(개발 PC 용)
     isolate_projects: str = "auto"  # 브라우저별 작업공간: auto(접근 코드가 있으면 켬) | true | false (app/workspace.py)

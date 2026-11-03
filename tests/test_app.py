@@ -93,9 +93,9 @@ def test_admin_roadmap_and_checks(client, project):
     assert roadmap["summary"]["counts"]["ready"] >= 1
     results = {c["id"]: c for c in client.post("/api/admin/checks", json={"names": []}).json()}
     for name in ("db", "zip", "extract_hwp", "extract_hwpx", "extract_pdf", "extract_excel", "pii_detect", "pii_deid",
-                 "pii_pdf", "hwpx_export", "embed_catalog", "catalog"):
+                 "pii_pdf", "hwpx_export", "embed_catalog", "catalog", "original"):
         assert results[name]["status"] == "ok", results[name]
-    for name in ("demo", "markdown", "search_ops", "compare"):
+    for name in ("demo", "markdown", "search_ops", "compare", "mock_pii"):
         assert results[name]["status"] == "skip", results[name]  # 시험 환경은 데모를 불러오지 않음
     system = client.get("/api/admin/system").json()
     assert system["database"]["pgvector"]
@@ -134,3 +134,29 @@ def test_workspace_isolation(client, project, monkeypatch):
     assert a.get("/api/projects").json() == []  # 보관 기간이 지나 지워짐
     monkeypatch.setattr(get_settings().app, "isolate_projects", "false")
     assert client.get(f"/api/projects/{project}").status_code == 200
+
+
+def test_upload_rules_skipped_and_project_limit(client, monkeypatch):
+    """큰 폴더·외장 저장장치: 올리기 전 규칙, 내용 없이 '제외'만 남기기, 프로젝트 총량 한도(413)."""
+    from app.settings import get_settings
+
+    pid = client.post("/api/projects", json={"name": "한도 시험"}).json()["id"]
+    rules = client.get(f"/api/projects/{pid}/upload-rules").json()
+    assert "hwp" in rules["extensions"] and "zip" in rules["extensions"] and "png" not in rules["extensions"]
+    assert rules["files"] == 0 and rules["max_project_mb"] > 0 and "$RECYCLE.BIN" in rules["exclude_dirs"]
+
+    r = client.post(f"/api/projects/{pid}/skipped", json={"files": [
+        {"path": "업무/영상/교육.mp4", "size": 3_000_000_000, "reason": "지원하지 않는 형식(.mp4)"},
+        {"path": "업무/백업/a.backup_20240101", "size": 10},
+        {"path": "업무/계획.hwp", "size": 99, "reason": "읽지 못함(장치 분리·권한)"}]})
+    assert r.status_code == 200 and r.json()["skipped"] == 3, r.text
+    docs = {d["filename"]: d for d in client.get(f"/api/projects/{pid}/documents").json()}
+    assert docs["교육.mp4"]["status"] == "skipped" and "mp4" in docs["교육.mp4"]["error"]
+    assert docs["계획.hwp"]["error"].startswith("읽지 못함")
+    assert client.get(f"/api/projects/{pid}/upload-rules").json()["files"] == 0  # 제외 파일은 총량·개수에 세지 않음
+
+    monkeypatch.setattr(get_settings().app, "max_project_mb", 1)
+    big = ("files", ("큰.txt", b"a" * (1024 * 1024 + 1)))
+    r = client.post(f"/api/projects/{pid}/files", files=[big, ("paths", (None, "업무/큰.txt"))])
+    assert r.status_code == 413 and "MAX_PROJECT_MB" in r.json()["detail"]
+    client.delete(f"/api/projects/{pid}")

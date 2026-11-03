@@ -2,18 +2,19 @@
 from __future__ import annotations
 
 import datetime as dt
+import shutil
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import preview, workspace
+from .. import extract, preview, workspace
 from ..db import get_db
 from ..diff import compare, segment_blocks, similar_names
 from ..export import markdown_file, project_markdown_zip
-from ..ingest import Registered, converted_hwpx, expand_zip, process_project, register_file
+from ..ingest import Registered, converted_hwpx, expand_zip, process_project, register_file, register_skipped
 from ..jobs import JobBusy, active_job, job_out, start_job
 from ..models import Chunk, Document, DocumentFile, Handover, HandoverQuestion, Job, PIIFinding, Project, Segment
 from ..pii import TYPE_LABELS
@@ -103,20 +104,56 @@ def delete_project(pid: int, db: Session = Depends(get_db)):
 
 # ───────────────────────── 자료 투입 ─────────────────────────
 
+MB = 1024 * 1024
+DISK_RESERVE_MB = 1024  # 원본을 저장한 뒤에도 남겨 둘 디스크 여유(DB·처리용)
+
+
+def _usage(db: Session, pid: int) -> tuple[int, int]:
+    """프로젝트에 저장한 원본 수·총 바이트(목록에만 남긴 '제외' 파일은 세지 않음)."""
+    n, size = db.execute(select(func.count(Document.id), func.coalesce(func.sum(Document.size), 0))
+                         .where(Document.project_id == pid, Document.status != "skipped")).one()
+    return int(n), int(size)
+
+
+def _disk_free_mb() -> int | None:
+    """내장 DB 가 있는 디스크의 여유(MB). 외부 DB(DATABASE_URL)는 이 PC 디스크와 무관하므로 None."""
+    if get_settings().database.url.strip():
+        return None
+    path = get_settings().data_path
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return shutil.disk_usage(path).free // MB
+
+
+@router.get("/projects/{pid}/upload-rules")
+def upload_rules(pid: int, db: Session = Depends(get_db)):
+    """올리기 전 살펴보기: 화면이 서버와 같은 규칙으로 미리 걸러 지원하는 형식만 보내도록 규칙·한도·사용량을 준다."""
+    get_project_or_404(db, pid)
+    s = get_settings()
+    files, stored = _usage(db, pid)
+    return {"extensions": sorted((set(s.ingest.extensions) & extract.SUPPORTED) | {"zip"}),
+            "exclude_dirs": s.ingest.exclude_dirs, "exclude_files": s.ingest.exclude_files,
+            "max_file_mb": s.app.max_file_mb, "max_upload_mb": s.app.max_upload_mb,
+            "max_files": s.app.max_files, "max_project_mb": s.app.max_project_mb,
+            "files": files, "stored_mb": round(stored / MB, 1),
+            "disk_free_mb": _disk_free_mb(), "disk_reserve_mb": DISK_RESERVE_MB}
+
+
 @router.post("/projects/{pid}/files")
 async def upload_files(pid: int, files: list[UploadFile] = File(...), paths: list[str] = Form(default=[]),
                        db: Session = Depends(get_db)):
     """폴더 선택·끌어놓기·여러 파일·ZIP 업로드. paths 는 폴더 기준 상대 경로(files 와 같은 순서).
 
     화면은 큰 폴더를 여러 번에 나눠 보내고, 다 보낸 뒤 /process 로 처리를 시작한다.
+    지원하지 않는 형식은 화면이 내용을 보내지 않고 /skipped 로 목록만 남긴다.
     """
     get_project_or_404(db, pid)
     if active_job(db, pid):
         raise HTTPException(409, "처리 중인 작업이 끝난 뒤 올리세요.")
     settings = get_settings()
     max_file = settings.app.max_file_mb * 1024 * 1024
+    have, stored = _usage(db, pid)
     if settings.app.max_files:
-        have = db.scalar(select(func.count(Document.id)).where(Document.project_id == pid)) or 0
         if have + len(files) > settings.app.max_files:
             raise HTTPException(413, f"이 서버에서는 프로젝트 하나에 파일 {settings.app.max_files}개까지 올릴 수 있습니다"
                                      f"(지금 {have}개, 처리 한도). 내 PC 에서 실행하면 한도를 늘릴 수 있습니다.")
@@ -127,14 +164,45 @@ async def upload_files(pid: int, files: list[UploadFile] = File(...), paths: lis
         total += len(data)
         if total > settings.app.max_upload_mb * 1024 * 1024:
             raise HTTPException(413, f"한 번에 올릴 수 있는 용량({settings.app.max_upload_mb}MB)을 넘었습니다.")
+        if settings.app.max_project_mb and stored + total > settings.app.max_project_mb * MB:
+            raise HTTPException(413, f"프로젝트 하나에 저장할 수 있는 원본 총량({settings.app.max_project_mb:,}MB)을 넘습니다"
+                                     f"(지금 {stored / MB:,.0f}MB). 하위 폴더만 고르거나 .env 의 MAX_PROJECT_MB 를 늘리세요.")
         entries = expand_zip(data, rel[:-4]) if rel.lower().endswith(".zip") else [(rel, data)]
         for name, content in entries:
             if len(content) > max_file:
                 too_big.append(name)
                 continue
             register_file(db, pid, name, content, settings, summary)
+    free = _disk_free_mb()
+    if free is not None and free - total / MB < DISK_RESERVE_MB:
+        db.rollback()
+        raise HTTPException(507, f"디스크 여유가 부족합니다(남은 {free:,}MB, 저장 뒤에도 {DISK_RESERVE_MB:,}MB 는 남겨야 함). "
+                                 "다른 파일을 정리하거나 DATA_DIR 을 여유 있는 드라이브로 옮기세요.")
     db.commit()
     return summary.as_dict() | {"too_big": too_big}
+
+
+class SkippedFile(BaseModel):
+    path: str = Field(max_length=2000)
+    size: int = 0
+    reason: str = Field(default="", max_length=100)
+
+
+class SkippedIn(BaseModel):
+    files: list[SkippedFile] = Field(max_length=5000)
+
+
+@router.post("/projects/{pid}/skipped")
+def register_skipped_files(pid: int, body: SkippedIn, db: Session = Depends(get_db)):
+    """보내지 않은 파일(지원하지 않는 형식·크기 초과·읽지 못함)을 내용 없이 목록에만 '제외'로 남긴다."""
+    get_project_or_404(db, pid)
+    if active_job(db, pid):
+        raise HTTPException(409, "처리 중인 작업이 끝난 뒤 올리세요.")
+    settings, summary = get_settings(), Registered()
+    for f in body.files:
+        register_skipped(db, pid, f.path, f.size, f.reason, settings, summary)
+    db.commit()
+    return summary.as_dict()
 
 
 @router.get("/connectors")

@@ -16,8 +16,8 @@ def test_rrn_with_checksum_and_new_format():
 
 
 def test_phone_email_card():
-    t = types("연락처 010-1234-5678, 사무실 (02)2100-3456, 메일 kim.ms@example.go.kr")
-    assert ("MOBILE", "010-1234-5678") in t
+    t = types("연락처 010-0234-5678, 사무실 (02)2100-3456, 메일 kim.ms@example.go.kr")
+    assert ("MOBILE", "010-0234-5678") in t
     assert any(x[0] == "PHONE" for x in t)
     assert ("EMAIL", "kim.ms@example.go.kr") in t
     assert ("CARD", "4111-1111-1111-1111") in types("카드 4111-1111-1111-1111")
@@ -39,7 +39,7 @@ def test_person_by_title_and_context():
 
 
 def test_person_in_table_row():
-    assert ("PERSON", "윤가람") in types("과정: AI 기초 | 강사명: 윤가람 | 소속: 가온대학교 | 연락처: 010-3412-7781")
+    assert ("PERSON", "윤가람") in types("과정: AI 기초 | 강사명: 윤가람 | 소속: 가온대학교 | 연락처: 010-0734-7781")
     assert not [v for k, v in types("과정: 생성형 AI 심화 | 강사명: 미정") if k == "PERSON"]
 
 
@@ -61,7 +61,7 @@ def test_review_rules_include_and_exclude():
 
 
 def test_deidentify_methods():
-    text = "담당자: 박지훈 010-1234-5678 park@example.go.kr 900101-1234568"
+    text = "담당자: 박지훈 010-0234-5678 park@example.go.kr 900101-1234568"
     deid = Deidentifier({"PERSON": "mask", "MOBILE": "mask", "EMAIL": "mask", "RRN": "redact"})
     out = deid.apply(text, D.detect(text))
     assert "박*훈" in out and "010-****-5678" in out and "p***@example.go.kr" in out
@@ -70,10 +70,10 @@ def test_deidentify_methods():
 
 def test_pseudonym_is_consistent():
     deid = Deidentifier({"PERSON": "pseudonym", "MOBILE": "keep"})
-    a = deid.apply("담당자: 박지훈 010-1234-5678", D.detect("담당자: 박지훈 010-1234-5678"))
+    a = deid.apply("담당자: 박지훈 010-0234-5678", D.detect("담당자: 박지훈 010-0234-5678"))
     b = deid.apply("성명: 최유진", D.detect("성명: 최유진"))
     c = deid.apply("담당자: 박지훈", D.detect("담당자: 박지훈"))
-    assert a == "담당자: [인물1] 010-1234-5678"
+    assert a == "담당자: [인물1] 010-0234-5678"
     assert b == "성명: [인물2]" and c == "담당자: [인물1]"
     assert [r["pseudonym"] for r in deid.pseudonym_table] == ["[인물1]", "[인물2]"]
     assert all("박지훈" not in r["masked"] for r in deid.pseudonym_table)

@@ -5,7 +5,7 @@ import datetime as dt
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
-    Boolean, Computed, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint,
+    BigInteger, Boolean, Computed, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -39,7 +39,7 @@ class Document(Base):
     rel_path: Mapped[str] = mapped_column(String(1000))  # 올린 폴더 기준 경로(출처 표시)
     filename: Mapped[str] = mapped_column(String(300))
     ext: Mapped[str] = mapped_column(String(10))
-    size: Mapped[int] = mapped_column(Integer, default=0)
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
     sha256: Mapped[str] = mapped_column(String(64), default="")
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | done | failed | skipped
     error: Mapped[str] = mapped_column(Text, default="")

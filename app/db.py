@@ -181,6 +181,8 @@ ADDED_COLUMNS = [
     ("document_files", "converted", "BYTEA"),
 ]
 ADDED_INDEXES = ["CREATE INDEX IF NOT EXISTS ix_projects_owner ON projects (owner)"]
+# 열 넓히기(integer → bigint): 2GB 가 넘는 파일(외장 디스크의 동영상 등)도 '제외' 목록에 크기를 남긴다.
+WIDENED_COLUMNS = [("documents", "size", "BIGINT")]
 
 
 def ensure_columns(engine) -> None:
@@ -189,6 +191,11 @@ def ensure_columns(engine) -> None:
             conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {ddl}"))
         for ddl in ADDED_INDEXES:
             conn.execute(text(ddl))
+        for table, column, ddl in WIDENED_COLUMNS:
+            kind = conn.execute(text("SELECT data_type FROM information_schema.columns "
+                                     "WHERE table_name = :t AND column_name = :c"), {"t": table, "c": column}).scalar()
+            if kind == "integer":
+                conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {ddl}"))
 
 
 def db_info() -> dict:

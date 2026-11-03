@@ -20,6 +20,7 @@ app:
   max_upload_mb: ${MAX_UPLOAD_MB:-300}     # 한 번에 올릴 수 있는 총 용량
   max_file_mb: ${MAX_FILE_MB:-50}          # 파일 1개 최대 크기
   max_files: ${MAX_FILES:-0}               # 프로젝트 하나에 올릴 수 있는 파일 수
+  max_project_mb: ${MAX_PROJECT_MB:-2048}  # 프로젝트 하나에 저장할 원본 총량(0: 제한 없음, 지원하지 않는 형식은 보내지 않아 세지 않음)
   max_projects: ${MAX_PROJECTS:-0}         # 만들 수 있는 프로젝트 수(데모 제외)
   show_dev_admin: ${SHOW_DEV_ADMIN:-false}  # 관리자 화면에 개발 관리 탭(구현 단계·사례 적용·기술 스택·참고 자료) 보이기(개발 PC 용)
   # 웹 체험판: 브라우저마다 작업공간을 나눠 다른 접속자의 자료가 보이지 않게(auto: 접근 코드가 있으면 켬), 보관 기간(일)
@@ -575,7 +576,10 @@ connectors:
 # ── 자료 투입 ─────────────────────────────────────────────────
 ingest:
   extensions: [hwp, hwpx, pdf, xlsx, xlsm, xls, csv, docx, odt, pptx, txt, md, eml]
-  exclude_dirs: [output, outputs, result, results, .git, node_modules, __MACOSX]
+  # 외장 디스크·USB 의 드라이브 시스템 폴더(휴지통 · 볼륨 정보)도 뺀다. 이름은 대소문자를 가리지 않는다.
+  exclude_dirs: [output, outputs, result, results, .git, node_modules, __MACOSX,
+                $RECYCLE.BIN, RECYCLER, System Volume Information, found.000, .Trashes, .Trash-1000,
+                .Spotlight-V100, .fseventsd, .TemporaryItems]
   exclude_files: ["~$*", ".~lock*", "Thumbs.db", ".DS_Store", "desktop.ini"]
   max_chars_per_file: 300000
   # HWP(5.0)는 HWPX 로 바꿔 처리합니다(추출·원문 미리보기·내려받기). builtin: 내장 변환기(구조 — 문단·표·칸 합치기, 모든 PC)

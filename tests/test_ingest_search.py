@@ -93,3 +93,10 @@ def test_outline_heading_path():
     heads = [h for _, h in chunks]
     assert heads == ["추진계획", "추진계획 > 추진 목적", "추진계획 > 추진 일정"]
     assert [s.ord for s in chunks[2][0]] == [3, 4, 5, 6, 7]
+
+
+def test_excluded_reason_drive_system_folders():
+    """외장 디스크·USB 의 휴지통·볼륨 정보 폴더는 대소문자와 상관없이 뺀다."""
+    s = get_settings()
+    assert excluded_reason("$RECYCLE.BIN/S-1-5/보고.hwp", s).startswith("제외 폴더")
+    assert excluded_reason("E드라이브/system volume information/a.txt", s).startswith("제외 폴더")

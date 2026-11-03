@@ -20,7 +20,7 @@ from .db import db_info
 from .demo import MOCK_DIR, demo_project
 from .embed import get_embedder
 from .ingest import expand_zip
-from .models import CatalogItem, Chunk, Document
+from .models import CatalogItem, Chunk, Document, DocumentFile, PIIFinding, Segment
 from .pii import Deidentifier, PIIDetector
 from .search import search
 from .settings import ROOT_DIR, get_settings
@@ -171,7 +171,7 @@ def _search_check(mode: str, query: str, expect: str) -> Callable[[Session], Che
     return run
 
 
-_PII_SAMPLE = ("담당자: 김민수 주무관(010-1234-5678, minsu.kim@example.go.kr). "
+_PII_SAMPLE = ("담당자: 김민수 주무관(010-0234-5678, minsu.kim@example.go.kr). "
                "주민등록번호 900101-1234568, 환급 계좌 농협 302-1234-5678-91")
 
 
@@ -189,7 +189,7 @@ def check_pii_deid(db: Session) -> CheckResult:
     deid = Deidentifier({"PERSON": "pseudonym", "MOBILE": "mask", "EMAIL": "mask", "RRN": "redact", "ACCOUNT": "redact"})
     out = deid.apply(_PII_SAMPLE, det.detect(_PII_SAMPLE))
     again = deid.apply("김민수 주무관", det.detect("김민수 주무관"))
-    leaked = [v for v in ("김민수", "1234-5678", "minsu.kim", "900101-1234568", "302-1234-5678-91") if v in out]
+    leaked = [v for v in ("김민수", "0234-5678", "minsu.kim", "900101-1234568", "302-1234-5678-91") if v in out]
     if leaked or not again.startswith("[인물1]"):
         return CheckResult("fail", f"원래 값이 남았습니다: {leaked}" if leaked else f"가명이 일관되지 않습니다: {again}")
     return CheckResult("ok", out)
@@ -502,6 +502,31 @@ def check_verify(db: Session) -> CheckResult:
     return CheckResult("ok" if ok else "fail", f"틀린 값 {a} · 맞는 값 통과 {not b} · 깨진 이름 {c}")
 
 
+def check_mock_pii(db: Session) -> CheckResult:
+    """데모(합성) 자료의 휴대전화가 모두 배정되지 않는 010-0xxx 대역인지 본다(실제 번호가 섞이지 않게)."""
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    rows = db.execute(select(Segment.text, PIIFinding.start, PIIFinding.end)
+                      .join(PIIFinding, PIIFinding.segment_id == Segment.id)
+                      .where(PIIFinding.project_id == p.id, PIIFinding.pii_type == "MOBILE")).all()
+    phones = {"".join(ch for ch in t[a:b] if ch.isdigit()) for t, a, b in rows}
+    bad = sorted(n for n in phones if not n.startswith("0100"))
+    if bad:
+        return CheckResult("fail", f"010-0xxx 대역 밖 휴대전화 {len(bad)}개: " + ", ".join(n[:3] + "-" + n[3:5] + "**" for n in bad))
+    return CheckResult("ok" if phones else "warn", f"합성 휴대전화 {len(phones)}개 모두 010-0xxx 대역")
+
+
+def check_original(db: Session) -> CheckResult:
+    """원본 보호: 저장한 원본 바이트의 SHA-256 이 올릴 때 기록한 값과 같은지(처리 중 바뀌지 않았는지) DB 안에서 잰다."""
+    rows = db.execute(select(Document.id, Document.sha256, func.encode(func.sha256(DocumentFile.data), "hex"))
+                      .join(DocumentFile, DocumentFile.document_id == Document.id)).all()
+    changed = [i for i, want, got in rows if want != got]
+    if changed:
+        return CheckResult("fail", f"원본 {len(rows)}개 중 {len(changed)}개가 등록 값과 다릅니다(문서 id {changed[:5]})")
+    return CheckResult("ok" if rows else "warn", f"저장한 원본 {len(rows)}개 모두 올릴 때의 SHA-256 과 같음(수정·대체 없음)")
+
+
 CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "db": ("DB · pgvector", check_db),
     "demo": ("데모 프로젝트", check_demo),
@@ -533,6 +558,8 @@ CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "catalog": ("기술 스택·참고 자료 목록", check_catalog),
     "preview": ("원문 미리보기(위치 이동)", check_preview),
     "review": ("초안 검토(규칙 대조)", check_review),
+    "mock_pii": ("모의데이터 합성 대역", check_mock_pii),
+    "original": ("원본 보호(해시 일치)", check_original),
 }
 
 

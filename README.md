@@ -174,7 +174,7 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 | `EMBED_ACTIVE` | 임베딩 모델(`e5-small` 기본 · `e5-small-ko` · `kure-v1` · `bge-m3` · …). 관리자 [임베딩 모델]이 우선 |
 | `OFFLINE` | `true` 면 외부 통신 차단(폐쇄망 — 모델 파일을 `data/models/` 에) |
 | `DATABASE_URL` | 비우면 내장 PostgreSQL. 외부 DB 는 pgvector 필요 |
-| `MAX_FILE_MB` · `MAX_UPLOAD_MB` · `MAX_FILES` · `MAX_PROJECTS` | 처리 한도(실행하는 PC·서버 사양에 맞게) |
+| `MAX_FILE_MB` · `MAX_UPLOAD_MB` · `MAX_FILES` · `MAX_PROJECT_MB` · `MAX_PROJECTS` | 처리 한도(실행하는 PC·서버 사양에 맞게). `MAX_PROJECT_MB` 는 프로젝트 하나에 저장할 원본 총량(기본 2048, 웹 체험판 권장 200) |
 | `APP_ACCESS_CODE` · `APP_ADMIN_CODE` · `APP_NOTICE` · `LLM_CALLS_PER_HOUR` | 공개 서버용: 접속 코드 · 설정은 관리자만 · 화면 안내 · 외부 API 시간당 상한 |
 | `ISOLATE_PROJECTS` · `PROJECT_TTL_DAYS` | 공개 서버용: 브라우저마다 작업공간을 나눔(기본 auto — 접속 코드가 있으면 켬, 데모는 사본) · 보관 기간(일) |
 | `SHOW_DEV_ADMIN` | `true` 면 관리자 화면에 개발 관리 탭(구현 단계·사례 적용·기술 스택·참고 자료) |
@@ -268,7 +268,13 @@ DATA_DIR=<임시 폴더> MODELS_DIR=data/models LLM_DEVICE=cpu uv run python scr
 ## 데이터·보안 원칙
 
 - 개발·시연에는 **합성 모의데이터만** 씁니다(실제 업무자료·민감자료 금지).
-- 사용자 PC 의 폴더는 읽기만 합니다. 올린 원본은 DB 에 한 번 저장한 뒤 바꾸지 않습니다.
+- 사용자 PC 의 폴더는 읽기만 합니다(브라우저가 사본을 보냄 — USB·외장 디스크도 같음). 올린 원본은 DB 에 한 번 저장한 뒤 바꾸지 않습니다
+  (관리자 자가 점검 `original` 이 저장 원본의 SHA-256 을 다시 재어 확인).
+- 올리기 전에 화면이 지원하는 형식만 골라 보내고, 나머지(동영상·이미지·임시 파일·휴지통 등)는 내용 없이 목록에만 '제외'로 남깁니다.
+- **자료를 올리고 처리할 때는 생성형 AI 를 쓰지 않습니다** — 추출 · HWP→HWPX · 성격 분류 · 개인정보 탐지 · 검색 벡터(이 PC CPU)는 모두 이 PC 안에서.
+  생성형 AI 는 초안 다듬기 · AI 검토 · 질의응답 · 문서 요약 · AI 분류 · 업무매뉴얼을 사용자가 누를 때만 부릅니다.
+- 외부 LLM API · 다른 PC 의 LLM 서버로 보낼 때는 탐지한 개인정보 14종을 모두 가명(`[인물1]` · `[휴대전화1]` · `[주민번호1]` …)으로 바꿔 보내고,
+  답에서는 이름·전화·메일만 되돌립니다(주민번호·계좌·카드는 가린 채). 보낸 글은 관리자 [LLM 모델] 연결 시험에서 확인할 수 있습니다.
 - API 키·토큰은 `.env` 에만 둡니다. 외부 서비스로는 개인정보를 가린 글만 보냅니다.
 - 실행 중 생기는 데이터는 `data/`(내장 DB·모델)에만 생기며 지우면 초기화됩니다.
 

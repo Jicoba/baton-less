@@ -6,7 +6,7 @@
 #  기능을 끝내면 status·done 날짜를 고치고, 점검을 만들 수 있으면 check 를 붙입니다.
 #  참고 사례에서 가져온 기능이면 app/catalog.py 의 기능 상태도 함께 고칩니다.
 # ─────────────────────────────────────────────────────────────
-updated: 2026-10-29
+updated: 2026-11-03
 
 stages:
   - id: S0
@@ -480,6 +480,57 @@ stages:
         status: done
         done: 2026-11-02
         note: docs/05 10장. 꺼진 LLM 서버 확인 때문에 AI 설정 4.8초 → 1.0초
+
+  - id: S11
+    title: 사용자 점검 반영 — 규칙·큰 폴더 · PC 사양 맞춤 · OCR · 한글 서식 · 전달
+    goal: 실제로 써 보며 나온 10가지 점검(2026-11-03)을 묶음 A~D 로 나눠 반영한다(docs/06)
+    items:
+      - id: S11-1
+        title: 모의데이터 합성 대역 점검·수정(휴대전화 010-0xxx) + 자가 점검
+        status: done
+        done: 2026-11-03
+        check: mock_pii
+        note: 묶음 A · 점검 5·6. 강사 3명·위탁사 1명 번호를 010-0xxx 로(엑셀·워드 2개만 다시 만듦, 데모·AI 초안 스냅샷 반영)
+      - id: S11-2
+        title: 원본 보호 자가 점검(저장 원본 SHA-256 = 등록 값)
+        status: done
+        done: 2026-11-03
+        check: original
+        note: 묶음 A · 점검 5. 해시는 DB 안에서 잼(sha256(bytea))
+      - id: S11-3
+        title: 큰 폴더·외장 저장장치 투입 — 올리기 전 살펴보기 · 지원 형식만 전송 · 프로젝트 총량·디스크 한도 · 읽기 실패 건너뛰기 · 시스템 폴더 제외
+        status: done
+        done: 2026-11-03
+        check: original
+        note: 묶음 A · 점검 3·4. upload-rules · skipped API, MAX_PROJECT_MB(기본 2048), 디스크 여유 1GB, documents.size BIGINT(2GB 넘는 파일)
+      - id: S11-4
+        title: AI 를 쓰는 곳 · 외부로 나가는 글 안내(자료 올리기 화면 · README)
+        status: done
+        done: 2026-11-03
+        check: llm_pii
+        note: 묶음 A · 점검 2-1·2-2. 답은 docs/06 2장
+      - id: S11-5
+        title: PC 진단(CPU·RAM·GPU·디스크) → 권장 구성 · 필요한 모델만 받기 · 안 쓰는 모델 지우기
+        status: todo
+        note: 묶음 B · 점검 1
+      - id: S11-6
+        title: 스캔 PDF·이미지 OCR — 사양별 엔진(CPU 빠름 · GPU 정확 · LLM 서버 비전), S1-12 를 이 묶음에서 구현
+        status: todo
+        note: 묶음 B · 점검 10
+        refs: [ref.kordoc]
+      - id: S11-7
+        title: 인수인계서 HWPX 서식 — 표지 · 결재란 · 공문서 항목 기호 · 글꼴 · 출처 · 확인 필요 표시
+        status: todo
+        note: 묶음 C · 점검 8
+        refs: [ref.kordoc, ref.gov-doc-rule]
+      - id: S11-8
+        title: 기술 구성 화면을 기능 지도(처리 흐름 · 기능별 기술 · 도는 곳)로
+        status: todo
+        note: 묶음 C · 점검 9
+      - id: S11-9
+        title: 프로젝트 꾸러미(.baton) 내보내기·가져오기 — 전임자 PC → 후임자 PC
+        status: todo
+        note: 묶음 D · 점검 7 (시간이 모자라면 제출 뒤)
 
   - id: S8
     title: 배포·제출

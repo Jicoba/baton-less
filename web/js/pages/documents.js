@@ -3,11 +3,32 @@ import { api, waitJob } from "../api.js";
 import { aiLock, capabilities } from "../ai.js";
 import { $, $$, fmtBadge, fmtBytes, fmtNum, html, icon, modal, mount, progressBar, splitPath, stackBar, statusBadge, toast } from "../ui.js";
 
-const SUPPORTED = new Set(["hwp", "hwpx", "pdf", "xlsx", "xlsm", "xls", "csv", "docx", "odt", "pptx", "txt", "md", "eml", "zip"]);
+const MB = 1024 * 1024;
 const KINDS = { official: ["info", "공식문서"], memo: ["warn", "개인메모"], reference: ["ready", "참고자료"], email: ["muted", "업무메일"],
   external: ["outline", "외부자료"], unknown: ["muted", "미분류"] };
 const BATCH_BYTES = 16 * 1024 * 1024;
 const BATCH_FILES = 40;
+const SKIP_BATCH = 1000;
+const MANY_FILES = 1000; // 이보다 많으면 처리 시간이 길다고 미리 알린다
+
+// 서버(config.yaml ingest)와 같은 규칙으로 미리 거른다 — 지원하지 않는 파일은 내용을 보내지 않는다.
+const globRe = (pat) => new RegExp(`^${pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "i");
+function skipReason(path, size, rules) {
+  const parts = path.split("/");
+  const dirs = new Set(rules.exclude_dirs.map((d) => d.toLowerCase()));
+  const dir = parts.slice(0, -1).find((d) => dirs.has(d.toLowerCase()));
+  if (dir) return `제외 폴더(${dir})`;
+  const name = parts.at(-1);
+  if (rules.exclude_files.some((pat) => globRe(pat).test(name))) return "임시·시스템 파일";
+  const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
+  if (!rules.extensions.includes(ext)) return ext ? `지원하지 않는 형식(.${ext})` : "확장자 없음";
+  const limit = ext === "zip" ? rules.max_upload_mb : rules.max_file_mb;
+  if (size > limit * MB) return `크기 제한(${limit}MB) 초과`;
+  return "";
+}
+const reasonGroup = (r) => r.replace(/\(.*\)/, "").trim();
+// 장치를 빼거나 권한이 없으면 읽기에서 실패한다(외장 디스크·USB).
+const readable = async (file) => { try { await file.slice(0, 1).arrayBuffer(); return true; } catch { return false; } };
 
 export async function render(main, { project, refreshNav }) {
   const pid = project.id;
@@ -34,7 +55,8 @@ export async function render(main, { project, refreshNav }) {
       <div class="dropzone" id="dropzone">
         ${icon("upload", "drop-ico")}
         <div class="big">업무 폴더를 여기에 끌어다 놓으세요</div>
-        <div class="muted small">하위 폴더까지 모두 읽습니다 · ZIP 도 됩니다 · 원본 파일은 바뀌지 않습니다(읽기 전용)</div>
+        <div class="muted small">하위 폴더까지 모두 읽습니다 · ZIP 도 됩니다 · USB·외장 디스크도 됩니다(드라이브 전체보다 업무 폴더를 고르세요) · 원본 파일은 바뀌지 않습니다(읽기 전용)</div>
+        <div class="tiny faint" style="margin-top:2px">지원하는 형식만 보내고 나머지는 목록에만 남깁니다 · 추출·개인정보 찾기·검색 벡터 계산은 이 PC 에서 AI 없이 합니다(AI 는 초안·질의응답에서 누를 때만)</div>
         <div class="tiny faint" id="limits" style="margin-top:4px"></div>
         <div class="row">
           <button class="btn primary" id="pick-folder">폴더 선택</button>
@@ -58,37 +80,73 @@ export async function render(main, { project, refreshNav }) {
       <div id="doc-table"></div>
     </div>`);
 
+  let rules = null;
+  let skipped = [];
+
   const showPicked = () => {
     const box = $("#pick-summary");
-    if (!picked.length) return mount(box, "");
-    const byExt = {};
-    let size = 0;
+    if (!picked.length && !skipped.length) return mount(box, "");
+    const sum = (list) => list.reduce((n, p) => n + p.file.size, 0);
+    const size = sum(picked), skippedSize = sum(skipped);
+    const byExt = {}, byReason = {}, byDir = {};
     for (const { file, path } of picked) {
       const ext = (path.split(".").pop() || "").toLowerCase();
       byExt[ext] = (byExt[ext] || 0) + 1;
-      size += file.size;
+      const dir = path.split("/").slice(0, -1).slice(0, 2).join("/") || "(맨 위)";
+      byDir[dir] = byDir[dir] || { n: 0, size: 0 };
+      byDir[dir].n += 1;
+      byDir[dir].size += file.size;
     }
-    const supported = picked.filter(({ path }) => SUPPORTED.has((path.split(".").pop() || "").toLowerCase())).length;
-    const root = picked[0].path.split("/")[0];
+    for (const { reason } of skipped) byReason[reasonGroup(reason)] = (byReason[reasonGroup(reason)] || 0) + 1;
+    const bigDirs = Object.entries(byDir).sort((x, y) => y[1].size - x[1].size).slice(0, 5);
+    const first = (picked[0] || skipped[0]).path;
+    const root = first.includes("/") ? first.split("/")[0] : "";
+    // 막을 일: 프로젝트 총량 · 파일 수 · 디스크 여유
+    const stops = [];
+    if (rules.max_project_mb && rules.stored_mb + size / MB > rules.max_project_mb) {
+      stops.push(`이 프로젝트에 더 저장할 수 있는 양은 ${fmtNum(Math.max(0, Math.floor(rules.max_project_mb - rules.stored_mb)))}MB 입니다(한도 ${fmtNum(rules.max_project_mb)}MB). 하위 폴더만 고르거나 .env 의 MAX_PROJECT_MB 를 늘리세요.`);
+    }
+    if (rules.max_files && rules.files + picked.length > rules.max_files) {
+      stops.push(`이 서버는 프로젝트 하나에 파일 ${fmtNum(rules.max_files)}개까지 처리합니다(지금 ${fmtNum(rules.files)}개).`);
+    }
+    if (rules.disk_free_mb != null && rules.disk_free_mb - size / MB < rules.disk_reserve_mb) {
+      stops.push(`디스크 여유가 부족합니다(남은 ${fmtNum(rules.disk_free_mb)}MB). 저장한 뒤에도 ${fmtNum(rules.disk_reserve_mb)}MB 는 남아야 합니다.`);
+    }
+    const many = picked.length > MANY_FILES;
     mount(box, html`
       <hr class="sep">
-      <div class="row"><b>${picked.length}개 파일</b><span class="muted">· ${fmtBytes(size)}</span>
-        ${picked.some((p) => p.path.includes("/")) ? html`<span class="muted">· 최상위 폴더 '${root}'</span>` : ""}</div>
+      <div class="row"><b>올릴 파일 ${fmtNum(picked.length)}개</b><span class="muted">· ${fmtBytes(size)}</span>
+        ${root ? html`<span class="muted">· 최상위 폴더 '${root}'</span>` : ""}</div>
       <div class="chips" style="margin-top:8px">
-        ${Object.entries(byExt).sort((a, b) => b[1] - a[1]).map(([ext, n]) => html`<span class="badge ${SUPPORTED.has(ext) ? "fmt fmt-" + ext : "muted"}">${ext || "확장자 없음"} ${n}</span>`)}
+        ${Object.entries(byExt).sort((x, y) => y[1] - x[1]).map(([ext, n]) => html`<span class="badge fmt fmt-${ext}">${ext} ${fmtNum(n)}</span>`)}
       </div>
-      <p class="small muted" style="margin-top:8px">처리 대상 ${supported}개 · 나머지(이미지·임시파일·산출물 폴더 등)는 목록에 '제외'로 남깁니다.</p>
+      ${skipped.length ? html`<p class="small muted" style="margin-top:8px">제외 ${fmtNum(skipped.length)}개 · ${fmtBytes(skippedSize)} — 내용은 보내지 않고 문서 목록에 '제외'로만 남깁니다:
+        ${Object.entries(byReason).sort((x, y) => y[1] - x[1]).map(([r, n]) => `${r} ${fmtNum(n)}`).join(" · ")}</p>` : ""}
+      ${picked.length > 50 && bigDirs.length > 1 ? html`<details class="small" style="margin-top:6px"><summary class="muted">용량이 큰 폴더</summary>
+        <ul class="tiny">${bigDirs.map(([d, v]) => html`<li>${d} — ${fmtNum(v.n)}개 · ${fmtBytes(v.size)}</li>`)}</ul></details>` : ""}
+      ${stops.map((m) => html`<div class="notice fail small" style="margin-top:8px">${m}</div>`)}
+      ${!stops.length && many ? html`<div class="notice warn small" style="margin-top:8px">파일이 ${fmtNum(picked.length)}개라 추출·검색 준비에 시간이 오래 걸립니다. 인수인계에 필요한 하위 폴더만 골라도 됩니다.</div>` : ""}
       <div class="row" style="margin-top:10px">
-        <button class="btn primary" id="do-upload">올리고 처리 시작</button>
+        <button class="btn primary" id="do-upload" ${stops.length ? "disabled" : ""}>${picked.length ? "올리고 처리 시작" : "제외 목록만 남기기"}</button>
         <button class="btn ghost" id="cancel-pick">취소</button>
       </div>`);
     $("#do-upload").onclick = () => upload();
-    $("#cancel-pick").onclick = () => { picked = []; showPicked(); };
+    $("#cancel-pick").onclick = () => { picked = []; skipped = []; showPicked(); };
   };
 
-  const setPicked = (list) => {
-    picked = list.filter(({ file }) => file.size >= 0);
-    if (!picked.length) toast("올릴 파일이 없습니다.", true);
+  const setPicked = async (list) => {
+    try {
+      rules = await api.get(`/projects/${pid}/upload-rules`);
+    } catch (err) { return toast(err.message, true); }
+    picked = [];
+    skipped = [];
+    for (const item of list) {
+      const reason = skipReason(item.path, item.file.size, rules);
+      if (reason) skipped.push({ ...item, reason });
+      else picked.push(item);
+    }
+    if (!picked.length && !skipped.length) toast("올릴 파일이 없습니다.", true);
+    else if (!picked.length) toast("처리할 수 있는 형식의 파일이 없습니다(제외 목록만 남길 수 있음).", true);
     showPicked();
   };
 
@@ -111,6 +169,15 @@ export async function render(main, { project, refreshNav }) {
     setPicked(files);
   };
 
+  function send(batch, onProgress) {
+    const form = new FormData();
+    for (const { file, path } of batch) {
+      form.append("files", file, file.name);
+      form.append("paths", path);
+    }
+    return api.upload(`/projects/${pid}/files`, form, onProgress);
+  }
+
   async function upload() {
     const batches = [];
     let cur = [], bytes = 0;
@@ -125,27 +192,54 @@ export async function render(main, { project, refreshNav }) {
     if (cur.length) batches.push(cur);
     const total = picked.reduce((s, p) => s + p.file.size, 0) || 1;
     let sent = 0;
-    const sum = { added: 0, updated: 0, unchanged: 0, skipped: 0, too_big: [] };
+    const empty = { added: 0, updated: 0, unchanged: 0, skipped: 0, too_big: [] };
+    const sum = { ...empty, too_big: [] };
+    const unreadable = [];
     mount($("#pick-summary"), "");
     try {
       for (const [i, batch] of batches.entries()) {
-        const form = new FormData();
-        for (const { file, path } of batch) {
-          form.append("files", file, file.name);
-          form.append("paths", path);
-        }
         const batchBytes = batch.reduce((s, p) => s + p.file.size, 0);
-        const r = await api.upload(`/projects/${pid}/files`, form, (p) => showJob({
-          status: "running", progress: (sent + p * batchBytes) / total * 0.98,
+        const onProgress = (p) => showJob({
+          status: "running", progress: (sent + p * batchBytes) / total * 0.95,
           message: `파일 올리는 중 (${i + 1}/${batches.length}묶음)`,
-        }, "업로드"));
+        }, "업로드");
+        let r;
+        try {
+          r = await send(batch, onProgress);
+        } catch (err) {
+          if (err.status !== 0) throw err; // 서버가 거절(한도 등) — 그대로 알린다
+          // 연결 오류: 읽지 못하는 파일(장치 분리·권한) 때문인지 보고, 그 파일만 빼고 한 번 더 보낸다.
+          const ok = [];
+          for (const item of batch) (await readable(item.file) ? ok : unreadable).push(item);
+          if (ok.length === batch.length) throw err;
+          r = ok.length ? await send(ok, onProgress) : empty;
+        }
         sent += batchBytes;
         for (const k of ["added", "updated", "unchanged", "skipped"]) sum[k] += r[k];
         sum.too_big.push(...r.too_big);
       }
+      // 보내지 않은 파일은 목록에만 남긴다(제외 사유와 함께).
+      const listOnly = [...skipped.map((x) => ({ path: x.path, size: x.file.size, reason: x.reason })),
+        ...unreadable.map((x) => ({ path: x.path, size: x.file.size, reason: "읽지 못함(장치 분리·권한)" }))];
+      for (let k = 0; k < listOnly.length; k += SKIP_BATCH) {
+        showJob({ status: "running", progress: 0.96, message: `제외 목록 남기는 중 (${fmtNum(Math.min(k + SKIP_BATCH, listOnly.length))}/${fmtNum(listOnly.length)})` }, "업로드");
+        const r = await api.post(`/projects/${pid}/skipped`, { files: listOnly.slice(k, k + SKIP_BATCH) });
+        sum.skipped += r.skipped;
+      }
+      const sentAny = picked.length > unreadable.length;
       picked = [];
+      skipped = [];
       toast(`새 문서 ${sum.added} · 바뀐 문서 ${sum.updated} · 같은 문서 ${sum.unchanged} · 제외 ${sum.skipped}`);
       if (sum.too_big.length) toast(`크기 제한으로 건너뜀: ${sum.too_big.join(", ")}`, true);
+      if (unreadable.length) {
+        const names = unreadable.slice(0, 5).map((x) => x.path.split("/").pop()).join(", ");
+        toast(`읽지 못해 건너뜀 ${unreadable.length}개(장치를 뺐거나 권한 없음): ${names}${unreadable.length > 5 ? " …" : ""}`, true);
+      }
+      if (!sentAny) {
+        showJob(null);
+        await loadDocs();
+        return;
+      }
       const { job } = await api.post(`/projects/${pid}/process`);
       await follow(job);
     } catch (err) {
@@ -377,6 +471,7 @@ export async function render(main, { project, refreshNav }) {
   api.get("/session").then((s) => {
     const l = s.limits || {};
     const parts = [`파일 1개 ${l.max_file_mb}MB`, `한 번에 ${l.max_upload_mb}MB`];
+    if (l.max_project_mb) parts.push(`프로젝트당 ${fmtNum(l.max_project_mb)}MB`);
     if (l.max_files) parts.push(`프로젝트당 ${l.max_files}개`);
     const el = $("#limits");
     if (el) el.textContent = `이 ${l.max_files ? "서버" : "PC"}의 처리 한도: ${parts.join(" · ")} (한도는 실행하는 PC·서버 사양에 맞게 config.yaml·.env 에서 바꿉니다)`;

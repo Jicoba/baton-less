@@ -36,7 +36,7 @@ Progress = Callable[[float, str], None]
 def safe_rel_path(name: str) -> str:
     """업로드 경로 정리: 절대 경로·상위 폴더 이동(..)을 막는다."""
     parts = [p for p in PurePosixPath(name.replace("\\", "/")).parts if p not in ("", ".", "..", "/")]
-    return "/".join(parts) or "unnamed"
+    return ("/".join(parts) or "unnamed")[-1000:]  # documents.rel_path 길이(외장 디스크의 깊은 경로)
 
 
 def excluded_reason(rel_path: str, settings: Settings) -> str:
@@ -83,6 +83,12 @@ class Registered:
         return self.__dict__.copy()
 
 
+def _name_ext(rel_path: str) -> tuple[str, str]:
+    """파일 이름·확장자(열 길이에 맞춤 — '.backup_20240101' 같은 긴 확장자도 등록되게)."""
+    name = rel_path.rsplit("/", 1)[-1]
+    return name[-300:], extract.file_ext(name)[:10]
+
+
 def register_file(db: Session, project_id: int, rel_path: str, data: bytes, settings: Settings,
                   summary: Registered) -> Document | None:
     """파일 하나를 문서로 등록한다. 같은 경로·같은 내용이면 건너뛰고, 내용이 바뀌면 다시 처리한다."""
@@ -100,8 +106,8 @@ def register_file(db: Session, project_id: int, rel_path: str, data: bytes, sett
     else:
         clear_derived(db, doc.id)
         summary.updated += 1
-    name = rel_path.rsplit("/", 1)[-1]
-    doc.filename, doc.ext, doc.size, doc.sha256 = name, extract.file_ext(name), len(data), digest
+    doc.filename, doc.ext = _name_ext(rel_path)
+    doc.size, doc.sha256 = len(data), digest
     doc.title, doc.meta, doc.warnings, doc.segment_count, doc.char_count, doc.pii_count = "", {}, [], 0, 0, 0
     doc.status, doc.error = ("skipped", reason) if reason else ("pending", "")
     if reason:
@@ -113,6 +119,27 @@ def register_file(db: Session, project_id: int, rel_path: str, data: bytes, sett
             db.add(DocumentFile(document_id=doc.id, data=data))
         else:
             file_row.data = data  # 같은 경로에 새 내용이 올라온 경우(이전 원본은 대체)
+    return doc
+
+
+def register_skipped(db: Session, project_id: int, rel_path: str, size: int, reason: str, settings: Settings,
+                     summary: Registered) -> Document:
+    """내용을 보내지 않은 파일(지원하지 않는 형식·크기 초과·읽지 못함)을 목록에만 '제외'로 남긴다.
+
+    이미 처리한 같은 경로의 문서가 있으면 그대로 둔다(이번에 못 읽었다고 저장한 원본을 지우지 않는다).
+    """
+    rel_path = safe_rel_path(rel_path)
+    doc = db.scalar(select(Document).where(Document.project_id == project_id, Document.rel_path == rel_path))
+    if doc is not None and doc.status != "skipped":
+        summary.unchanged += 1
+        return doc
+    if doc is None:
+        doc = Document(project_id=project_id, rel_path=rel_path)
+        db.add(doc)
+    doc.filename, doc.ext = _name_ext(rel_path)
+    doc.size, doc.status = max(size, 0), "skipped"
+    doc.error = excluded_reason(rel_path, settings) or reason or "올리지 않음"
+    summary.skipped += 1
     return doc
 
 

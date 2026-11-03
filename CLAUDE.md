@@ -78,7 +78,8 @@
   S9 기능 시험실(`#/p/{id}/lab`)·기능별 AI(`llm.tasks`)·초안 AI 검토(`handover/review.py`)·원문 미리보기(`app/preview/`)·같은 망 공유(`run.bat lan`). 설계 `docs/04`.
   S10 고도화(`docs/05`): Gemini · 내 PC LLM 서버(`llm-server/`) · AI 기능 제한(`llm/capabilities.py`) · 문서 요약·AI 분류(`handover/summarize.py`) ·
   HWP→HWPX(`app/convert/`) · 화면 재설계(디자인 시스템 · 상단 내비 · 월 격자 달력 · 섹션 목차 · 출처 서랍).
-  다음: S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상 · S1-13 제목 계층 · S1-12 OCR. 계획: 2026-10-27 보강 계획(L 트랙 우선).
+  S11 사용자 점검 반영(`docs/06`, 묶음 A~D): A 규칙·큰 폴더(완료 11/3) → B PC 진단·OCR → C 한글 서식·기능 지도 → D 프로젝트 꾸러미.
+  세션을 시작하면 `docs/06` 과 `roadmap.yaml` S11 부터 읽는다. 다음: 묶음 B~D, S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상(11/7~9).
 - **최우선 기준: 외부 서버·GPU 없이 이 PC CPU 로 정확도·품질·속도.** 바꾸면 `scripts/bench_handover.py`(정답셋 `app/handover/evaluate.py`)로
   규칙·Gemma·EXAONE(CPU)을 재서 확인한다. 결과는 `data/bench/`(저장소 제외). 정답셋은 모의데이터에서 뽑았으므로 모의데이터를 바꾸면 함께 고친다.
 - 기능별 모델은 `llm.task_key('draft'|'review'|'qa'|'manual')`(화면 > `config.yaml` `llm.tasks` > active). 시험실은 `llm.capture()` 로 호출을 모은다.
@@ -87,6 +88,7 @@
   `app/handover/draft.py` 의 `output_tokens`·`evidence_budget`·`focus_evidence`, 질의응답은 `qa.py` 의 `QA_LOCAL_CHARS`·`MIN_COVERAGE`.
   CPU 에서 AI 를 쓰지 않을 섹션은 `config.yaml` 의 `cpu: rules`, 이 PC 모델 응답 형식은 프로필의 `draft_format`(json|lines).
 - 기존 테이블에 열을 더하면 `app/db.py` 의 `ADDED_COLUMNS` 에 적는다(앱 시작 때 `ALTER TABLE … ADD COLUMN IF NOT EXISTS`).
+  열 형식을 넓히면(integer → bigint 등) `WIDENED_COLUMNS`.
 - 인수인계서 섹션은 `config.yaml` 의 `handover.sections`('사무 인계·인수서' 표준 서식 + 시기별 할 일·R&R·노하우). 연락망·문서 목록·폴더·예산은
   정확성을 위해 늘 규칙(mode: rules). 초안·답에는 주민번호·계좌·카드 같은 민감정보를 남기지 않는다(`draft.mask_sensitive`).
 - 시제품 커밋 `06f8e18`(로컬 태그 `prototype-v0`)은 4~7단계를 옮길 때 참고했다. 태그는 예전 의존성 때문에 GitLab 보안 검사에 걸려 원격에 올리지 않는다.
@@ -146,3 +148,4 @@ BATON_LLM_MODEL=gemma4:12b-it-qat DATA_DIR=<임시> MODELS_DIR=data/models uv ru
 - Windows 개발 PC: 파일은 UTF-8·LF. Git Bash 의 curl 은 한글 인자를 깨뜨리므로 한글이 든 API 시험은 파이썬(httpx)으로 한다.
 - 코드를 바꾸면 `uv run pytest`, 화면을 바꾸면 브라우저로 확인(콘솔 오류 0, 390px 폭에서 가로 넘침 없음).
 - 모의데이터·추출·청크 규칙을 바꾸면 데모 스냅샷을 다시 만든다(스냅샷은 파일 SHA-256 이 맞을 때만 쓰인다).
+  `make_mock_data.py` 는 모든 파일을 새로 써서(시각 포함) 해시가 다 바뀐다 → 내용이 바뀐 파일만 남기고 나머지는 `git checkout` 으로 되돌린다.
