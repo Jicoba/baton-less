@@ -575,7 +575,8 @@ connectors:
 
 # ── 자료 투입 ─────────────────────────────────────────────────
 ingest:
-  extensions: [hwp, hwpx, pdf, xlsx, xlsm, xls, csv, docx, odt, pptx, txt, md, eml]
+  # 그림(png·jpg·tif 등)은 OCR 이 켜져 있을 때만 처리합니다.
+  extensions: [hwp, hwpx, pdf, xlsx, xlsm, xls, csv, docx, odt, pptx, txt, md, eml, png, jpg, jpeg, tif, tiff, bmp, webp]
   # 외장 디스크·USB 의 드라이브 시스템 폴더(휴지통 · 볼륨 정보)도 뺀다. 이름은 대소문자를 가리지 않는다.
   exclude_dirs: [output, outputs, result, results, .git, node_modules, __MACOSX,
                 $RECYCLE.BIN, RECYCLER, System Volume Information, found.000, .Trashes, .Trash-1000,
@@ -585,3 +586,6 @@ ingest:
   # HWP(5.0)는 HWPX 로 바꿔 처리합니다(추출·원문 미리보기·내려받기). builtin: 내장 변환기(구조 — 문단·표·칸 합치기, 모든 PC)
   #  hancom: 한컴오피스 한글이 설치된 Windows 에서 서식까지(파일마다 몇 초) · auto: 한글이 있으면 hancom · off: HWP 를 바로 추출
   hwp_convert: ${HWP_CONVERT:-builtin}
+  # 스캔 PDF(글자 층이 없는 쪽)·그림의 글자 읽기(PP-OCRv5, ONNX Runtime — 임베딩과 같은 실행기). 화면 [AI 설정 → 이 PC 진단]이 우선
+  #  auto: fast 와 같고 처음 필요할 때 모델을 받음(약 18MB) · fast: CPU 8GB PC · accurate: 서버 검출 모델(88MB), GPU·16GB 권장 · off
+  ocr: ${OCR_ENGINE:-auto}

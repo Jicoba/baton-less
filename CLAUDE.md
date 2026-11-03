@@ -78,7 +78,9 @@
   S9 기능 시험실(`#/p/{id}/lab`)·기능별 AI(`llm.tasks`)·초안 AI 검토(`handover/review.py`)·원문 미리보기(`app/preview/`)·같은 망 공유(`run.bat lan`). 설계 `docs/04`.
   S10 고도화(`docs/05`): Gemini · 내 PC LLM 서버(`llm-server/`) · AI 기능 제한(`llm/capabilities.py`) · 문서 요약·AI 분류(`handover/summarize.py`) ·
   HWP→HWPX(`app/convert/`) · 화면 재설계(디자인 시스템 · 상단 내비 · 월 격자 달력 · 섹션 목차 · 출처 서랍).
-  S11 사용자 점검 반영(`docs/06`, 묶음 A~D): A 규칙·큰 폴더(완료 11/3) → B PC 진단·OCR → C 한글 서식·기능 지도 → D 프로젝트 꾸러미.
+  S11 사용자 점검 반영(`docs/06`, 묶음 A~D): A 규칙·큰 폴더 · B PC 진단·OCR(완료 11/3) → C 한글 서식·기능 지도 → D 프로젝트 꾸러미.
+  OCR(`app/ocr/`): PP-OCRv5 공식 ONNX, OpenCV 없이 numpy 후처리. 추출기는 `extract(..., ocr=읽기 함수)` 로만 받고(`OCR_FORMATS`), OCR 꺼짐은 `NeedsOcr` → '제외'.
+  시험은 OCR 꺼짐(`TEST_OCR_ENGINE`), 실제 인식은 `TEST_MODELS_DIR=data/models`.
   세션을 시작하면 `docs/06` 과 `roadmap.yaml` S11 부터 읽는다. 다음: 묶음 B~D, S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상(11/7~9).
 - **최우선 기준: 외부 서버·GPU 없이 이 PC CPU 로 정확도·품질·속도.** 바꾸면 `scripts/bench_handover.py`(정답셋 `app/handover/evaluate.py`)로
   규칙·Gemma·EXAONE(CPU)을 재서 확인한다. 결과는 `data/bench/`(저장소 제외). 정답셋은 모의데이터에서 뽑았으므로 모의데이터를 바꾸면 함께 고친다.
@@ -92,7 +94,7 @@
 - 인수인계서 섹션은 `config.yaml` 의 `handover.sections`('사무 인계·인수서' 표준 서식 + 시기별 할 일·R&R·노하우). 연락망·문서 목록·폴더·예산은
   정확성을 위해 늘 규칙(mode: rules). 초안·답에는 주민번호·계좌·카드 같은 민감정보를 남기지 않는다(`draft.mask_sensitive`).
 - 시제품 커밋 `06f8e18`(로컬 태그 `prototype-v0`)은 4~7단계를 옮길 때 참고했다. 태그는 예전 의존성 때문에 GitLab 보안 검사에 걸려 원격에 올리지 않는다.
-- 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `convert/`, `preview/`, `ingest.py`, `embed.py`, `search.py`, `pii/`, `llm/`, `handover/`, `connectors.py`),
+- 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `convert/`, `preview/`, `ocr/`, `ingest.py`, `embed.py`, `search.py`, `pii/`, `llm/`, `handover/`, `connectors.py`, `sysinfo.py`),
   API 는 `app/api/`, 화면은 `web/`(빌드 없음). 미리보기 HTML 은 올린 파일로 만드므로 글자 이스케이프·CSP·sandbox iframe 을 지킨다.
 - HWP 는 `app/convert` 로 HWPX 변환본(`document_files.converted`)을 만들어 추출·미리보기한다. 내장 변환기는 HWP 추출기와 같은 해석(`parse_hwp`)을 써서
   문단·표 번호가 같다 — HWP 추출기를 고치면 `tests/test_convert.py` 의 왕복 시험을 함께 본다.

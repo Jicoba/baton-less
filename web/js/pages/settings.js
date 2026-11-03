@@ -2,6 +2,7 @@
 //   LLM 서버는 모델이 도는 곳으로 다시 나눈다: 이 PC 바로 실행(설치 없이 ONNX, provider local) · 이 PC 에서 켠 LLM 서버 · 다른 PC 의 LLM 서버.
 //   맨 위에 AI 기능별로 지금 쓸 수 있는지(못 쓰면 이유)를 보여 주고, 키·서버 주소·모델을 넣으면 바로 다시 판정한다.
 //   LLM 서버가 다른 PC 면(주소가 127.0.0.1 이 아니면) 외부 API 처럼 개인정보를 가명처리해 보낸다(config.yaml mypc.external: auto).
+//   그 아래 '이 PC 진단'은 CPU·메모리·GPU·디스크로 검색 모델·OCR·글쓰기 AI 를 권하고, OCR 엔진을 고르고 받는다(app/sysinfo.py).
 import { api, waitJob } from "../api.js";
 import { aiOptions, capabilities } from "../ai.js";
 import { $, $$, fmtNum, html, icon, mount, progressBar, toast } from "../ui.js";
@@ -28,6 +29,8 @@ export async function render(main) {
   let stopped = false;
   let test = null;
   let remote = null;   // LLM 서버가 알려 준 모델 목록 { models, error }
+  let diag = null;     // 이 PC 진단(따로 불러 채운다 — GPU 확인에 시간이 걸릴 수 있음)
+  let ocrBusy = "";
   let sub = whereOf(st.active) || (st.profiles.find((x) => x.key === st.server_profile)?.same_pc === false ? "remote" : "here");
 
   // 연결 방식(none · api · server). 이 PC 바로 실행(kind local)도 이 PC 에서 도는 LLM 서버로 묶는다
@@ -72,6 +75,7 @@ export async function render(main) {
         이 서버에서는 관리자만 AI 와 API 키를 바꿀 수 있습니다. 화면마다 'AI 고르기'에서 준비된 모델을 골라 쓰세요.
         <form id="admin-form" class="row" style="margin-top:8px"><input class="input" id="admin-code" type="password" placeholder="관리자 코드" style="max-width:220px">
           <button class="btn sm">관리자로 들어가기</button></form></div>`}
+      <div id="diag">${diagCard()}</div>
       <h2 class="section-title">연결 방식</h2>
       <p class="small muted" style="margin:-8px 0 14px">방식을 누르면 아래에 고를 수 있는 모델이 나옵니다. 모델의 [이 AI 쓰기]를 눌러야 실제로 바뀝니다.</p>
       <div class="mode-grid">${MODES.map(([k, ic, title, desc]) => html`
@@ -84,6 +88,62 @@ export async function render(main) {
       <p class="tiny faint" style="margin-top:20px">자세한 설정(폴백 모델 · 호출 기록 · 외부 API 시간당 상한)은 관리자 화면 [LLM 모델]에서 봅니다.
         설정 파일로 정하려면 <code>.env</code> 의 <code>LLM_ACTIVE</code>(none · 외부 API: claude · openai · gemini · LLM 서버: mypc · gemma3-1b · exaone3.5-2.4b)를 고칩니다.</p>`);
     bind();
+    bindDiag();
+  }
+
+  // 이 PC 진단: 사양 → 권장 구성(검색 모델 · OCR · 글쓰기 AI), OCR 엔진 고르기·받기·지우기, 받아 둔 모델 용량
+  function diagCard() {
+    if (!diag) return html`<div class="card small muted" style="margin-bottom:28px">이 PC 사양을 확인하는 중…</div>`;
+    const d = diag, o = d.ocr;
+    return html`<div class="card" style="margin-bottom:28px">
+      <div class="card-head"><h2>이 PC 진단</h2><span class="badge ${d.tier === "gpu" ? "ok" : d.tier === "standard" ? "info" : "muted"}">${d.tier_label}</span>
+        <span class="spacer"></span><span class="small muted">${d.tier_note}</span></div>
+      <div class="stats">
+        <div class="stat"><div class="label">CPU</div><div class="value">${d.cpu.logical}<small>스레드</small></div><div class="detail">${d.cpu.name}</div></div>
+        <div class="stat"><div class="label">메모리</div><div class="value">${d.memory.total_gb}<small>GB</small></div><div class="detail">지금 여유 ${d.memory.available_gb}GB</div></div>
+        <div class="stat"><div class="label">GPU</div><div class="value">${d.gpu ? d.gpu.vram_gb : "–"}<small>${d.gpu ? "GB" : ""}</small></div>
+          <div class="detail">${d.gpu ? `${d.gpu.name} · ${d.gpu_runtime ? "GPU 런타임으로 실행 중" : "run.bat 으로 켜면 GPU 사용"}` : "NVIDIA GPU 없음 — CPU 로 동작"}</div></div>
+        <div class="stat"><div class="label">디스크 여유</div><div class="value">${fmtNum(Math.round(d.disk_free_gb))}<small>GB</small></div><div class="detail">받아 둔 모델 ${mb(d.models.total_mb)}</div></div>
+      </div>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th><th>이 PC 권장</th><th>지금</th><th>상태</th></tr></thead><tbody>
+        ${d.recommendations.map((r) => html`<tr><td><b>${r.title}</b><div class="tiny faint">${r.why}</div></td><td>${r.pick}</td><td>${r.now}</td>
+          <td><span class="flag ${r.ok ? "ready" : "warn"}">${r.ok ? "맞음" : "바꾸면 좋음"}</span><div class="tiny faint">${r.where}</div></td></tr>`)}
+      </tbody></table></div>
+      <h3 style="margin:22px 0 4px">OCR — 스캔 PDF·그림 글자 읽기</h3>
+      <p class="small muted" style="margin-bottom:10px">글자 층이 없는 PDF 쪽과 그림 파일을 이 PC 에서 읽습니다(PP-OCRv5, 밖으로 보내지 않음). 바꾼 뒤 이미 올린 스캔 문서는 자료 화면의 [전체 다시 처리]로 다시 읽습니다.</p>
+      <div class="row">${Object.entries(o.choices).map(([k, label]) => html`<button class="btn sm ${o.setting === k ? "primary" : ""}" data-ocr="${k}"
+        aria-pressed="${o.setting === k}" ${st.can_edit && !ocrBusy ? "" : "disabled"}>${label}</button>`)}</div>
+      <div class="row small" style="margin-top:10px">${Object.entries(o.engines).map(([k, e]) => html`<span class="flag ${e.ready ? "ready" : "muted"}">${o.choices[k]} ${e.ready ? `받음(${e.total_mb}MB)` : `받지 않음(${e.download_mb}MB)`}</span>
+        ${e.ready ? (o.engine !== k && st.can_edit ? html`<button class="btn ghost sm" data-ocr-del="${k}" ${ocrBusy ? "disabled" : ""}>지우기</button>` : "")
+          : st.can_edit && !o.offline ? html`<button class="btn sm" data-ocr-get="${k}" ${ocrBusy ? "disabled" : ""}>${ocrBusy === k ? "받는 중…" : "받기"}</button>` : ""}`)}</div>
+      <details style="margin-top:18px"><summary class="small muted" style="cursor:pointer">받아 둔 모델 ${mb(d.models.total_mb)} — 저장소에는 모델이 없고, 처음 실행 때 검색 모델(약 130MB)만 받습니다</summary>
+        <div class="table-wrap" style="margin-top:8px"><table class="tbl"><tbody>${d.models.items.map((m) => html`<tr><td class="small muted">${m.group}</td><td>${m.name}</td><td class="num">${mb(m.mb)}</td></tr>`)}</tbody></table></div>
+        <p class="tiny faint" style="margin-top:6px">지우기: 검색 모델은 관리자 → 임베딩 모델, 이 PC LLM 은 LLM 서버 → 이 PC 바로 실행의 모델 카드, OCR 은 위 [지우기]. 위치: ${d.models.path}</p></details>
+    </div>`;
+  }
+
+  async function loadDiag() {
+    try { diag = await api.get("/settings/diagnosis"); } catch { return; }
+    const box = $("#diag");
+    if (!stopped && box) { mount(box, diagCard()); bindDiag(); }
+  }
+
+  function bindDiag() {
+    const run = async (key, fn, done) => {
+      ocrBusy = key;
+      loadDiagView();
+      try { await fn(); toast(done); } catch (err) { toast(err.message, true); }
+      ocrBusy = "";
+      await loadDiag();
+    };
+    $$("[data-ocr]").forEach((b) => { b.onclick = () => run("set", () => api.put("/settings/ocr", { engine: b.dataset.ocr }), `OCR: ${b.textContent.trim()}`); });
+    $$("[data-ocr-get]").forEach((b) => { b.onclick = () => run(b.dataset.ocrGet, () => api.post(`/settings/ocr/${b.dataset.ocrGet}/download`), "OCR 모델을 받았습니다."); });
+    $$("[data-ocr-del]").forEach((b) => { b.onclick = () => run("del", () => api.del(`/settings/ocr/${b.dataset.ocrDel}/files`), "OCR 모델을 지웠습니다."); });
+  }
+
+  function loadDiagView() {
+    const box = $("#diag");
+    if (box) { mount(box, diagCard()); bindDiag(); }
   }
 
   // 기능별 AI: 느리거나 품질이 모자란 기능만 다른 AI 로(비우면 지금 쓰는 AI)
@@ -371,5 +431,6 @@ export async function render(main) {
 
   if (mode === "server" && sub !== "builtin") await loadRemote();
   draw();
+  loadDiag();
   return () => { stopped = true; };
 }

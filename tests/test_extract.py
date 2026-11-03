@@ -118,7 +118,8 @@ def test_eml_with_attachment(tmp_path):
 
 
 def test_unsupported_and_broken(tmp_path):
-    assert "지원하지 않는" in extract(b"PNG", "그림.png").error
+    assert "지원하지 않는" in extract(b"MP4", "영상.mp4").error
+    assert extract(b"PNG", "그림.png").needs_ocr  # 그림은 OCR 이 있어야 읽음(없으면 실패 대신 '제외')
     assert extract(b"not a zip", "broken.hwpx").error
     assert extract(b"not ole", "broken.hwp").error
 

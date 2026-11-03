@@ -217,6 +217,7 @@ class IngestSection(BaseModel):
     exclude_files: list[str] = Field(default_factory=list)
     max_chars_per_file: int = 300_000
     hwp_convert: str = "builtin"   # HWP → HWPX 변환: builtin | hancom | auto | off (app/convert)
+    ocr: str = "auto"              # 스캔 PDF·그림 글자 읽기: auto | fast | accurate | off (app/ocr)
 
 
 class HandoverSectionCfg(BaseModel):

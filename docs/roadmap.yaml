@@ -121,7 +121,10 @@ stages:
         refs: [ref.kordoc]
       - id: S1-12
         title: 스캔 PDF · 이미지 OCR (PP-OCR ONNX — 임베딩과 같은 ONNX Runtime)
-        status: ready
+        status: done
+        done: 2026-11-03
+        check: ocr
+        note: S11-6 에서 구현(app/ocr/)
         refs: [ref.kordoc, ref.docufinder]
       - id: S1-13
         title: 공문서 항목 기호(Ⅰ. □ 1. 가.)로 제목 계층 인식 → 청크 '제목 경로'(□ 에서 청크를 나눔, 출처 창에 표시)
@@ -511,12 +514,16 @@ stages:
         note: 묶음 A · 점검 2-1·2-2. 답은 docs/06 2장
       - id: S11-5
         title: PC 진단(CPU·RAM·GPU·디스크) → 권장 구성 · 필요한 모델만 받기 · 안 쓰는 모델 지우기
-        status: todo
-        note: 묶음 B · 점검 1
+        status: done
+        done: 2026-11-03
+        check: ocr
+        note: 묶음 B · 점검 1. AI 설정 → 이 PC 진단(app/sysinfo.py · /api/settings/diagnosis). 검색 모델·LLM 지우기는 기존 화면, OCR 은 진단 카드에서
       - id: S11-6
-        title: 스캔 PDF·이미지 OCR — 사양별 엔진(CPU 빠름 · GPU 정확 · LLM 서버 비전), S1-12 를 이 묶음에서 구현
-        status: todo
-        note: 묶음 B · 점검 10
+        title: 스캔 PDF·이미지 OCR — 사양별 엔진(CPU 빠름 · GPU 정확), S1-12 를 이 묶음에서 구현
+        status: done
+        done: 2026-11-03
+        check: ocr
+        note: 묶음 B · 점검 10. PP-OCRv5 공식 ONNX(빠름 18MB · 정확 101MB) · OpenCV 없이 numpy 후처리 · 모의 스캔 공문 쪽당 약 1초(CPU). LLM 서버 비전 모델은 제출 뒤
         refs: [ref.kordoc]
       - id: S11-7
         title: 인수인계서 HWPX 서식 — 표지 · 결재란 · 공문서 항목 기호 · 글꼴 · 출처 · 확인 필요 표시

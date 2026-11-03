@@ -10,7 +10,7 @@ import re
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import envfile, llm
+from .. import envfile, llm, ocr, sysinfo
 from ..embed_catalog import memory
 from ..llm import capabilities
 from ..llm.local import LocalLLM, runtime_info
@@ -176,3 +176,45 @@ def choose(body: ActiveIn, request: Request):
     except llm.LLMError as e:
         raise HTTPException(400, str(e))
     return _state(request)
+
+
+# ───────────────────────── 이 PC 진단 · OCR ─────────────────────────
+
+@router.get("/settings/diagnosis")
+def diagnosis():
+    """CPU·메모리·GPU·디스크 → 검색 모델·OCR·글쓰기 AI 권장, 받아 둔 모델 용량(app/sysinfo.py)."""
+    return sysinfo.diagnose()
+
+
+class OcrIn(BaseModel):
+    engine: str
+
+
+@router.put("/settings/ocr")
+def choose_ocr(body: OcrIn):
+    try:
+        ocr.set_engine(body.engine)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return ocr.status()
+
+
+@router.post("/settings/ocr/{engine}/download")
+def download_ocr(engine: str):
+    """OCR 모델 받기(빠름 18MB · 정확 101MB). 받은 뒤 바로 불러 써 보지는 않는다."""
+    if engine not in ocr.ENGINES:
+        raise HTTPException(404, "없는 OCR 엔진입니다.")
+    try:
+        ocr.download(engine)
+    except Exception as e:  # noqa: BLE001 — 오프라인·네트워크
+        raise HTTPException(400, str(e))
+    return ocr.status()
+
+
+@router.delete("/settings/ocr/{engine}/files")
+def delete_ocr(engine: str):
+    if engine not in ocr.ENGINES:
+        raise HTTPException(404, "없는 OCR 엔진입니다.")
+    if ocr.engine_name() == engine:
+        raise HTTPException(400, "지금 쓰는 엔진의 모델은 지울 수 없습니다(다른 엔진을 고른 뒤 지우세요).")
+    return {"freed_mb": ocr.remove(engine), **ocr.status()}

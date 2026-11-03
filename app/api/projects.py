@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import extract, preview, workspace
+from .. import extract, ocr, preview, workspace
 from ..db import get_db
 from ..diff import compare, segment_blocks, similar_names
 from ..export import markdown_file, project_markdown_zip
@@ -131,7 +131,10 @@ def upload_rules(pid: int, db: Session = Depends(get_db)):
     get_project_or_404(db, pid)
     s = get_settings()
     files, stored = _usage(db, pid)
-    return {"extensions": sorted((set(s.ingest.extensions) & extract.SUPPORTED) | {"zip"}),
+    exts = set(s.ingest.extensions) & extract.SUPPORTED
+    if not ocr.enabled():  # 그림은 OCR 이 켜져 있을 때만 처리한다
+        exts -= set(extract.IMAGE_EXTS)
+    return {"extensions": sorted(exts | {"zip"}),
             "exclude_dirs": s.ingest.exclude_dirs, "exclude_files": s.ingest.exclude_files,
             "max_file_mb": s.app.max_file_mb, "max_upload_mb": s.app.max_upload_mb,
             "max_files": s.app.max_files, "max_project_mb": s.app.max_project_mb,

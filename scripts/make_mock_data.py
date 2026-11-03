@@ -7,11 +7,13 @@
   - 연락처 충돌: 시설관리과 박지훈 주무관 전화 — 공문 031-8000-2314 / 개인메모 031-8000-2341
   - 불확실: 개인메모 '강사료 단가는 작년과 같은 것 같음(시간당 25만원?)' ↔ 엑셀 시간당 200,000원
   - 개인정보: 강사 지급정보 시트의 주민등록번호·계좌번호, 업무분장 HWP 의 비상연락망 휴대전화(모두 합성)
-  - 처리 제외: 임시파일(~$), 지원하지 않는 형식(PNG), 산출물 폴더(outputs)
+  - 처리 제외: 임시파일(~$), 산출물 폴더(outputs), 그림(PNG — OCR 이 꺼져 있을 때)
+  - OCR: 글자 층이 없는 스캔 공문 PDF(대관 결과 알림 — 기울임·잡티·직인), 글자가 있는 포스터 그림(PNG)
   - 판이 다른 같은 문서: 추진계획(초안) ↔ 추진계획(최종) — 예산·인원·일정·협조 사항이 다름(문서 비교 시험)
 
 HWP(5.0 바이너리)는 공개된 작성 도구가 없어, 한컴오피스 한글이 설치된 Windows 에서만 HWPX 를 한글로 열어
 HWP 로 저장해 만든다. 한글이 없으면 저장소에 들어 있는 기존 HWP 파일을 그대로 둔다.
+스캔 PDF·포스터는 한글 글꼴(맑은 고딕·나눔고딕·Noto CJK)로 그린다. 글꼴이 없으면 기존 파일을 그대로 둔다.
 
 사용법:  uv run python scripts/make_mock_data.py [--font-dir 나눔고딕_TTF_폴더]
 """
@@ -31,6 +33,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "demo" / "mock_data" / "가온시_디지털교육_업무폴더"
 HWP_PATH = OUT / "01_계획" / "2026_디지털역량팀_업무분장_및_비상연락망.hwp"
+SCAN_PATH = OUT / "02_추진" / "[스캔] 교육장_대관_결과_알림.pdf"
+POSTER_PATH = OUT / "99_기타" / "교육_포스터_시안.png"
 
 ORG = "가온시"
 DEPT = "디지털혁신과"
@@ -222,6 +226,89 @@ def write_report_request_eml(path: Path) -> None:
               "붙임 양식에 따라 2026. 12. 5.(토)까지 제출하여 주시기 바랍니다.\n\n올해는 우수사례(업무 자동화 사례) 1건 이상을 "
               "반드시 포함해야 합니다.\n\n한서준 드림 (누리도 인재개발원, 031-9000-1150)", [form])
     shutil.rmtree(work, ignore_errors=True)
+
+
+KO_FONTS = ("C:/Windows/Fonts/malgun.ttf", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/System/Library/Fonts/AppleSDGothicNeo.ttc")
+
+
+def korean_font(font_dir: Path | None) -> Path | None:
+    cands = ([font_dir / "NanumGothic-Regular.ttf"] if font_dir else []) + [Path(f) for f in KO_FONTS]
+    return next((f for f in cands if f.exists()), None)
+
+
+def write_scan_pdf(path: Path, font: Path, lines: list[tuple[str, float, str]]) -> None:
+    """스캔한 공문처럼 글자 층이 없는 그림 PDF(OCR 시연): 150dpi 회색조, 살짝 기울임·잡티·흐림, 빨간 직인."""
+    import datetime as dt
+    import random
+
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+    k = 150 / 72
+    img = Image.new("RGB", (int(595 * k), int(842 * k)), "white")
+    d = ImageDraw.Draw(img)
+    y = 70 * k
+    for text, pt, align in lines:
+        f = ImageFont.truetype(str(font), int(pt * k))
+        if align == "c":
+            d.text((img.width / 2, y), text, font=f, fill="black", anchor="ma")
+        elif text:
+            d.text(((70 if align == "l" else 95) * k, y), text, font=f, fill="black")
+        y += pt * k * 1.85
+    cx, cy, r = int(430 * k), int(y - 22 * k), int(24 * k)  # 직인(빨간 원 + 글자)
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(200, 30, 30), width=int(2.2 * k))
+    small = ImageFont.truetype(str(font), int(7 * k))
+    for i, part in enumerate(("가온시시설", "관리과장인")):
+        d.text((cx, cy - 8 * k + i * 10 * k), part, font=small, fill=(200, 30, 30), anchor="mm")
+    img = img.rotate(0.5, resample=Image.BICUBIC, fillcolor="white").filter(ImageFilter.GaussianBlur(0.5))
+    rnd = random.Random(7)
+    px = img.load()
+    for _ in range(img.width * img.height // 400):  # 잡티
+        x, yy = rnd.randrange(img.width), rnd.randrange(img.height)
+        g = rnd.randrange(120, 200)
+        px[x, yy] = (g, g, g)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    when = dt.datetime(2026, 10, 27, 9, 0, 0).timetuple()  # 다시 만들어도 같은 파일이 되게 날짜를 고정
+    img.save(path, "PDF", resolution=150, quality=80, creationDate=when, modDate=when, producer="scanner")
+
+
+def write_poster_png(path: Path, font: Path) -> None:
+    """교육 홍보 포스터 시안(그림 — OCR 로 읽는 글자가 있음)."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (900, 1270), (245, 247, 250))
+    d = ImageDraw.Draw(img)
+    f = lambda pt: ImageFont.truetype(str(font), pt)  # noqa: E731
+    d.rectangle((0, 0, 900, 330), fill=(20, 60, 140))
+    d.text((70, 80), "2026 하반기", font=f(44), fill="white")
+    d.text((70, 150), "공무원 AI 역량강화 교육", font=f(62), fill="white")
+    d.text((70, 250), "생성형 AI, 내 업무에 바로 쓰기", font=f(36), fill=(200, 220, 255))
+    rows = [("교육 기간", "2026. 11. 16.(월) ~ 11. 27.(금)"), ("장소", "본관 대강당"),
+            ("과정", "AI 기초 · 데이터 분석 · 생성형 AI 활용"), ("신청", "'가온배움' 학습관리시스템"),
+            ("주관", "가온시 디지털혁신과")]
+    y = 420
+    for k, v in rows:
+        d.text((70, y), k, font=f(30), fill=(20, 60, 140))
+        d.text((260, y), v, font=f(30), fill=(30, 30, 30))
+        y += 90
+    d.text((70, 1150), "시안 — 확정 전(문구·일정 변경 가능)", font=f(26), fill=(150, 60, 60))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, "PNG", optimize=True)
+
+
+def facility_reply_scan():
+    """시설관리과의 대관 결과 회신(스캔본). 전화번호는 넣지 않는다(공문·메모의 번호 충돌 시험을 그대로 두려고)."""
+    return [("가 온 시", 22, "c"), ("", 8, "l"),
+            ("수신  디지털혁신과장", 10.5, "l"),
+            ("제목  하반기 공무원 AI 역량강화 교육장 대관 결과 알림", 11.5, "l"), ("", 8, "l"),
+            ("1. 관련: 디지털혁신과 「하반기 공무원 AI 역량강화 교육장 대관 협조 요청」", 10.5, "l"),
+            ("2. 위 호와 관련하여 본관 대강당 사용을 아래와 같이 승인합니다.", 10.5, "l"),
+            ("가. 사용 기간: 2026. 11. 16.(월) ~ 11. 27.(금), 평일 10일 09:00~18:00", 10.5, "i"),
+            ("나. 사용 장소: 본관 대강당(전산교육장은 11. 18.·11. 25. 오후만 사용 가능)", 10.5, "i"),
+            ("다. 준비 사항: 사용 전날 17:00까지 좌석 배치도와 장비 사용 목록 제출", 10.5, "i"),
+            ("3. 사용 후에는 의자·장비를 원래대로 정리하여 주시기 바랍니다.  끝.", 10.5, "l"), ("", 14, "l"),
+            ("가 온 시 시 설 관 리 과 장", 15, "c"), ("", 10, "l"),
+            ("시행  시설관리과-2215 (2026. 10. 27.)", 9.5, "l")]
 
 
 def write_png(path: Path, w: int = 4, h: int = 4) -> None:
@@ -523,6 +610,8 @@ def main() -> None:
     args = ap.parse_args()
 
     keep_hwp = HWP_PATH.read_bytes() if HWP_PATH.exists() else None  # 한글이 없는 PC 에서 다시 만들 때 보존
+    font = korean_font(args.font_dir)
+    keep = {p: p.read_bytes() for p in (SCAN_PATH, POSTER_PATH) if p.exists() and not font}  # 한글 글꼴이 없으면 보존
     if OUT.exists():
         shutil.rmtree(OUT)
     pdf = PdfWriter(args.font_dir)
@@ -551,7 +640,14 @@ def main() -> None:
     (OUT / "개인메모" / "인수인계_메모_김도윤.txt").write_text(MEMO_TXT, encoding="utf-8", newline="\r\n")
     (OUT / "개인메모" / "업무_TODO.md").write_text(TODO_MD, encoding="utf-8", newline="\r\n")
     # 처리 제외·미지원 시험용
-    write_png(OUT / "99_기타" / "교육_포스터_시안.png")
+    if font:
+        write_scan_pdf(SCAN_PATH, font, facility_reply_scan())
+        write_poster_png(POSTER_PATH, font)
+    for path, data in keep.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    if not font and not POSTER_PATH.exists():
+        write_png(POSTER_PATH)
     (OUT / "99_기타" / "~$교육_결과보고.docx").write_bytes(b"temporary lock file")
     (OUT / "outputs").mkdir(parents=True, exist_ok=True)
     (OUT / "outputs" / "이전_생성본.txt").write_text("이전에 만든 결과물(입력에서 제외되어야 함)", encoding="utf-8")

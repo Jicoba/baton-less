@@ -14,7 +14,8 @@ def test_documents_processed(client, project):
     for d in docs:
         by_status.setdefault(d["status"], []).append(d["filename"])
     assert len(by_status["done"]) == 16 and not by_status.get("failed")
-    assert {"교육_포스터_시안.png", "~$교육_결과보고.docx", "이전_생성본.txt"} == set(by_status["skipped"])
+    # OCR 꺼짐(시험 기본): 그림은 올릴 때, 스캔 PDF 는 처리 때 '제외'
+    assert {"교육_포스터_시안.png", "~$교육_결과보고.docx", "이전_생성본.txt", "[스캔] 교육장_대관_결과_알림.pdf"} == set(by_status["skipped"])
     hwp = next(d for d in docs if d["ext"] == "hwp")
     detail = client.get(f"/api/documents/{hwp['id']}").json()
     assert any(s["label"] == "표 2 3행" and s["pii"] for s in detail["segments"])

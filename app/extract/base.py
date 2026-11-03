@@ -19,6 +19,10 @@ class ExtractError(Exception):
     """사용자에게 그대로 보여 줄 수 있는 추출 실패 사유."""
 
 
+class NeedsOcr(ExtractError):
+    """글자 층이 없는 스캔 PDF·그림인데 OCR 이 꺼져 있음 — 실패가 아니라 '제외(OCR 꺼짐)'로 둔다."""
+
+
 @dataclass
 class Segment:
     text: str

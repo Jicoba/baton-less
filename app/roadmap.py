@@ -62,7 +62,8 @@ def _mock_file(*exts: str):
     if not MOCK_DIR.exists():
         return None
     for p in sorted(MOCK_DIR.rglob("*")):
-        if p.is_file() and p.suffix.lower().lstrip(".") in exts and not p.name.startswith("~$"):
+        # 스캔 공문은 글자 층이 없어 OCR 점검(check_ocr)에서 따로 본다
+        if p.is_file() and p.suffix.lower().lstrip(".") in exts and not p.name.startswith("~$") and "스캔" not in p.name:
             return p
     return None
 
@@ -527,6 +528,26 @@ def check_original(db: Session) -> CheckResult:
     return CheckResult("ok" if rows else "warn", f"저장한 원본 {len(rows)}개 모두 올릴 때의 SHA-256 과 같음(수정·대체 없음)")
 
 
+def check_ocr(db: Session) -> CheckResult:
+    """모의 스캔 공문(글자 층 없는 PDF)을 OCR 로 읽어 날짜·시각·문서번호가 나오는지 본다."""
+    from . import ocr
+
+    st = ocr.status()
+    if st["engine"] == "off":
+        return CheckResult("skip", "OCR 이 꺼져 있습니다(AI 설정 → 이 PC 진단 · config.yaml ingest.ocr).")
+    if not st["ready"]:
+        return CheckResult("warn", f"OCR 모델이 아직 없습니다 — 처음 필요할 때 받습니다({st['engines'][st['engine']]['download_mb']}MB).")
+    scan = next(MOCK_DIR.rglob("*스캔*.pdf"), None)
+    if scan is None:
+        return CheckResult("skip", "모의 스캔 PDF 가 없습니다.")
+    t0 = time.time()
+    ex = extract.extract(scan.read_bytes(), scan.name, ocr=ocr.read_lines)
+    text = " ".join(s.text for s in ex.result.segments)
+    missing = [w for w in ("대관", "2026", "17:00", "시설관리과-2215") if w not in text]
+    msg = f"{st['engine']}({st['device']}) · {time.time() - t0:.1f}초 · {len(ex.result.segments)}문단"
+    return CheckResult("fail" if missing else "ok", msg + (f" · 못 읽음: {', '.join(missing)}" if missing else ""))
+
+
 CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "db": ("DB · pgvector", check_db),
     "demo": ("데모 프로젝트", check_demo),
@@ -560,6 +581,7 @@ CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "review": ("초안 검토(규칙 대조)", check_review),
     "mock_pii": ("모의데이터 합성 대역", check_mock_pii),
     "original": ("원본 보호(해시 일치)", check_original),
+    "ocr": ("스캔 PDF·그림 OCR", check_ocr),
 }
 
 

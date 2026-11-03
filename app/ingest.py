@@ -15,10 +15,10 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Callable
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
-from . import extract
+from . import extract, ocr
 from .convert import Conversion, ConvertError, hwp_to_hwpx
 from .embed import EmbeddingError, get_embedder
 from .handover.classify import classify_into
@@ -52,6 +52,8 @@ def excluded_reason(rel_path: str, settings: Settings) -> str:
     ext = extract.file_ext(name)
     if ext not in extract.SUPPORTED or ext not in settings.ingest.extensions:
         return f"지원하지 않는 형식(.{ext})" if ext else "확장자 없음"
+    if ext in extract.IMAGE_EXTS and not ocr.enabled():
+        return "그림 파일(OCR 꺼짐)"
     return ""
 
 
@@ -266,7 +268,8 @@ def _extract_document(db: Session, doc: Document, settings: Settings) -> list[Se
             conv_warn = conv.warnings
         else:
             conv_warn = [f"HWPX 로 바꾸지 못해 HWP 를 바로 읽었습니다: {err}"]
-    ex = extract.extract(data, name, settings.ingest.max_chars_per_file)
+    ex = extract.extract(data, name, settings.ingest.max_chars_per_file,
+                         ocr=ocr.reader() if doc.ext in extract.OCR_FORMATS else None)
     if conv_meta and ex.error:  # 변환본을 읽지 못하면 원본 HWP 로 한 번 더
         conv_warn = [f"HWPX 변환본을 읽지 못해 HWP 를 바로 읽었습니다: {ex.error}"]
         conv_meta, row.converted = {}, None
@@ -279,7 +282,7 @@ def _extract_document(db: Session, doc: Document, settings: Settings) -> list[Se
     doc.meta = meta | conv_meta | {"format": "hwp" if conv_meta else ex.format} | kept
     doc.processed_at = dt.datetime.now(dt.timezone.utc)
     if ex.error:
-        doc.status, doc.error = "failed", ex.error
+        doc.status, doc.error = ("skipped" if ex.needs_ocr else "failed"), ex.error
         return []
     segs = [Segment(document_id=doc.id, ord=k, kind=s.kind, text=s.text, loc=s.loc, label=s.label)
             for k, s in enumerate(ex.result.segments)]
@@ -306,7 +309,9 @@ def process_project(db: Session, project_id: int, progress: Progress | None = No
     settings = get_settings()
     progress = progress or (lambda p, m: None)
     stmt = select(Document).where(Document.project_id == project_id)
-    stmt = stmt.where(Document.status != "skipped") if reprocess_all else stmt.where(Document.status == "pending")
+    # 다시 처리: 원본을 저장해 둔 문서는 모두(OCR 이 꺼져 '제외'였던 스캔 PDF 도 — OCR 을 켠 뒤 다시 읽게)
+    stored = Document.id.in_(select(DocumentFile.document_id))
+    stmt = stmt.where(or_(Document.status != "skipped", stored)) if reprocess_all else stmt.where(Document.status == "pending")
     docs = list(db.scalars(stmt.order_by(Document.rel_path)))
     failed = 0
     for i, doc in enumerate(docs):
