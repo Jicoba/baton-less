@@ -9,6 +9,7 @@ import io
 import zipfile
 
 from ..export import Block, to_hwpx
+from . import hwpx_doc
 from .dates import RECURRENCE_LABEL, next_occurrence
 from .draft import FLAG_LABELS
 from .store import STATUS_LABELS, readiness
@@ -44,45 +45,6 @@ def _flags(it: dict) -> str:
     return _flag_names(it.get("flags", []))
 
 
-def blocks(title: str, info: dict, content: dict, version: str) -> list[Block]:
-    out = [Block("table", rows=[["항목", "내용"]] + [[label, info.get(k, "") or "-"] for k, label in INFO_ROWS]
-                 + [["판", version]], header=True)]
-    for n, sec in enumerate(content.get("sections", []), 1):
-        out.append(Block("heading", f"{n}. {sec['title']}"))
-        items = sec.get("items", [])
-        if sec["key"] == "contacts" and items and all(it.get("data", {}).get("name") for it in items):
-            rows = [["소속", "직", "성명", "전화", "이메일", "담당 업무", "출처"]]
-            for it in items:
-                d = it.get("data") or {}
-                rows.append([d.get("org", ""), d.get("title", ""), d.get("name", ""), ", ".join(d.get("phones", [])),
-                             ", ".join(d.get("emails", [])), (d.get("roles") or [""])[0][:80], _source_names(it)])
-            out.append(Block("table", rows=rows, header=True))
-            continue
-        if sec["key"] == "schedule" and items:
-            rows = [["시기", "할 일", "출처"]]
-            for it in items:
-                d = it.get("data") or {}
-                rows.append([d.get("display", "") or "-", f"{it['text']} {_flags(it)}".strip(), _source_names(it)])
-            out.append(Block("table", rows=rows, header=True))
-            continue
-        for it in items:
-            out.append(Block("paragraph", f"○ {it['text']} {_flags(it)}".rstrip()))
-            if src := _source(it):
-                out.append(Block("paragraph", f"   ({src})"))
-        if sec.get("note"):
-            out.append(Block("paragraph", f"※ 검토 의견: {sec['note']}"))
-    if left := readiness(content)["blocking"]:  # 승인 때 사유를 적고 남긴 항목
-        out.append(Block("heading", "확인이 끝나지 않은 사항"))
-        out += [Block("paragraph", f"○ [{b['section_title']}] {b['text']} {_flag_names(b['flags'])}") for b in left]
-    out.append(Block("paragraph", ""))
-    out.append(Block("paragraph", "위와 같이 사무를 인계·인수합니다."))
-    out.append(Block("table", rows=sign_rows(info), header=True))
-    out.append(Block("paragraph", ""))
-    out.append(Block("paragraph", "※ 이 문서는 전임자 업무 자료로 만든 초안을 전임자가 검토·수정한 것입니다. "
-                                  "[검증 필요]·[충돌]·[불확실] 표시는 원문과 대조해 확인할 곳입니다."))
-    return out
-
-
 def version_label(h, published: bool) -> str:
     if published and h.published_version:
         return f"v{h.published_version} (게시)"
@@ -90,9 +52,10 @@ def version_label(h, published: bool) -> str:
 
 
 def to_hwpx_bytes(h, content: dict, published: bool) -> bytes:
-    version = version_label(h, published)
-    sub = f"{(h.info or {}).get('task', '')} · {version} · {dt.date.today().isoformat()} 내보냄"
-    return to_hwpx(blocks(h.title, h.info or {}, content, version), h.title, sub)
+    """인수인계서 한글 파일 — 공문서 서식(표지 상자 · 요약 · 장 띠 · □ 항목 · ※ 출처 · 서명란, hwpx_doc.py)."""
+    info = h.info or {}
+    return hwpx_doc.build(h.title, info, content, version_label(h, published), flag_labels=FLAG_LABELS,
+                          info_rows=INFO_ROWS, blocking=readiness(content)["blocking"], sign=sign_rows(info))
 
 
 def to_markdown(h, content: dict, published: bool) -> str:

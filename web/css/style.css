@@ -806,3 +806,19 @@ blockquote.quote mark { background: #fff1a8; border-radius: 3px; padding: 0 1px;
   .card { break-inside: avoid; box-shadow: none; border: 1px solid #ddd; }
   .ho-layout, .cal-layout { grid-template-columns: 1fr; }
 }
+
+/* 관리자 · 기능 지도: 단계 카드(번호 · 아이콘 · 도는 곳 · AI 여부) → 고른 단계의 하는 일 · 기술 카드 */
+.flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 10px; }
+.flow-base { grid-template-columns: minmax(132px, 260px); margin-top: 10px; }
+.flow-step { display: grid; gap: 4px; justify-items: start; text-align: left; padding: 14px; border-radius: var(--r-md);
+  background: var(--canvas); border: 1px solid var(--divider); color: var(--ink); font: inherit; cursor: pointer; min-width: 0; }
+.flow-step:hover { border-color: var(--primary); }
+.flow-step.on { border-color: var(--primary); background: var(--primary-50); }
+.flow-step b { font-size: 15px; }
+.flow-head { display: flex; align-items: center; gap: 6px; color: var(--primary); }
+.flow-no { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 12px; font-weight: 600; }
+.flow-does { margin: 4px 0 0 18px; padding: 0; display: grid; gap: 4px; font-size: 15px; }
+.tech-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.tech { background: var(--parchment); border-radius: var(--r-md); padding: 12px 14px; display: grid; gap: 4px; min-width: 0; word-break: break-word; }
+@media (max-width: 734px) { .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } .flow-base { grid-template-columns: 1fr; } }
+

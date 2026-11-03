@@ -9,7 +9,7 @@ export const STATUS = { done: ["ok", "구현 완료"], doing: ["warn", "구현 �
 const CHECK = { ok: ["ok", "통과"], warn: ["warn", "확인 필요"], fail: ["fail", "실패"], skip: ["muted", "건너뜀"] };
 const OPEN_KEY = "baton.admin.open";
 const ALL_TABS = [
-  ["roadmap", "구현 단계"], ["cases", "사례 적용"], ["stack", "기술 스택"], ["refs", "참고 자료"], ["checks", "자가 점검"],
+  ["map", "기능 지도"], ["roadmap", "구현 단계"], ["cases", "사례 적용"], ["stack", "기술 스택"], ["refs", "참고 자료"], ["checks", "자가 점검"],
   ["models", "임베딩 모델"], ["llm", "LLM 모델"], ["system", "시스템"],
 ];
 const DEV_TABS = new Set(["roadmap", "cases", "stack", "refs"]);  // 개발 관리용 — SHOW_DEV_ADMIN=true 일 때만
@@ -19,13 +19,13 @@ export async function render(main, { query, refreshNav }) {
   try { dev = !!(await api.get("/session")).dev_admin; } catch { /* 기본은 숨김 */ }
   // 개발 PC: 구현 단계 탭 안에 자가 점검이 있다 · 그 밖: 개발 관리 탭을 숨기고 자가 점검만 따로
   const TABS = ALL_TABS.filter(([k]) => (dev ? k !== "checks" : !DEV_TABS.has(k)));
-  let tab = TABS.some(([k]) => k === query.get("tab")) ? query.get("tab") : (dev ? "roadmap" : "system");
+  let tab = TABS.some(([k]) => k === query.get("tab")) ? query.get("tab") : (dev ? "roadmap" : "map");
   let cleanup = null;
   mount(main, html`
     <div class="page-head">
       <div>
         <h1>관리자</h1>
-        <p class="sub">${dev ? "구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, " : "시스템 상태와 자가 점검, "}이 PC 에 맞는 임베딩 모델과 LLM(외부 LLM API·LLM 서버)을 관리합니다.</p>
+        <p class="sub">기능 지도(단계마다 하는 일·도는 곳·쓰는 기술), ${dev ? "구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, " : "시스템 상태와 자가 점검, "}이 PC 에 맞는 임베딩 모델과 LLM(외부 LLM API·LLM 서버)을 관리합니다.</p>
       </div>
     </div>
     <nav class="tabbar" id="admin-tabs" role="tablist">
@@ -36,6 +36,7 @@ export async function render(main, { query, refreshNav }) {
   const views = {
     roadmap: (box) => renderRoadmap(box),
     checks: (box) => renderRoadmap(box, { checksOnly: true }),
+    map: (box) => renderCatalog(box, "map", { goTab: show }),
     cases: (box) => renderCatalog(box, "cases", { goTab: show }),
     stack: (box) => renderCatalog(box, "stack", { goTab: show }),
     refs: (box) => renderCatalog(box, "refs", { goTab: show }),

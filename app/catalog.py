@@ -27,12 +27,54 @@ REF_CATEGORIES = ["참고 사례", "인수인계 사례", "오픈소스·도구"
 STACK_CATEGORIES = ["실행 환경", "웹·API", "DB·검색", "문서 추출·생성", "임베딩", "개인정보", "화면", "배포", "LLM", "개발·품질"]
 
 
+# ───────────────────────── 기능 지도 ─────────────────────────
+# 관리자 [기능 지도]: 자료가 흘러가는 단계마다 하는 일 · 도는 곳 · 쓰는 기술(STACK 의 stages) · 관련 화면(프로젝트 경로).
+FLOW = [
+    {"key": "ingest", "title": "자료 투입", "icon": "upload", "runs": "이 PC", "ai": "",
+     "does": ["폴더째·ZIP·USB 에서 올리기 — 지원하는 형식만 보내고 나머지는 목록에만", "원본은 읽기 전용(SHA-256 으로 바뀌지 않았음을 확인)",
+              "프로젝트 총량·디스크 여유 한도"], "screens": [["", "자료"]]},
+    {"key": "extract", "title": "추출·변환", "icon": "doc", "runs": "이 PC CPU", "ai": "문서 요약 · AI 분류는 누를 때만",
+     "does": ["HWP → HWPX 변환 후 문단·표·칸 단위로 추출", "PDF·엑셀·워드·ODT·PPTX·메일(첨부 포함)", "스캔 PDF·그림은 OCR(PP-OCRv5)",
+              "공식문서·개인메모·메일 성격 분류(규칙)"], "screens": [["", "자료"]]},
+    {"key": "pii", "title": "개인정보", "icon": "shield", "runs": "이 PC", "ai": "",
+     "does": ["14종 탐지(주민번호·전화·계좌·이름 …)", "사람이 검토 · 항상 가릴 값/예외", "가림·가명·삭제 비식별본(엑셀·PDF·한글 형식 유지)",
+              "외부 AI 로는 가명처리한 글만"], "screens": [["/pii", "개인정보"]]},
+    {"key": "index", "title": "검색 준비", "icon": "search", "runs": "이 PC CPU", "ai": "",
+     "does": ["제목 경로를 살린 검색 단위(청크)", "의미 벡터(임베딩, ONNX) + 2글자 전문 검색", "키워드·벡터 순위 합치기(RRF) · 검색 연산자"],
+     "screens": [["/search", "검색"]]},
+    {"key": "draft", "title": "초안·출처", "icon": "spark", "runs": "규칙: 이 PC · AI: 고른 곳", "ai": "초안 다듬기(선택)",
+     "does": ["'사무 인계·인수서' 표준 서식대로 규칙 초안", "AI 가 문장을 다듬되 모든 항목에 출처(파일·위치)", "출처 대조로 근거 없는 문장은 [검증 필요]",
+              "누락·충돌·불확실 표시"], "screens": [["/handover", "인수인계서"]]},
+    {"key": "review", "title": "검토·승인", "icon": "check", "runs": "이 PC", "ai": "초안 AI 검토(선택)",
+     "does": ["전임자가 고치고 판으로 저장 · 판 비교", "승인 전 점검(남은 확인 표시)", "전임자 질문함"],
+     "screens": [["/handover", "인수인계서"], ["/questions", "질문함"]]},
+    {"key": "use", "title": "후임자 활용", "icon": "chat", "runs": "이 PC · AI: 고른 곳", "ai": "질의응답 · 업무매뉴얼(선택)",
+     "does": ["근거와 함께 답하는 질의응답", "업무 달력(ICS) · 연락망(엑셀)", "한글(HWPX) 인수인계서 · 완료 보고 · 이관 꾸러미"],
+     "screens": [["/home", "후임자 홈"], ["/calendar", "업무 달력"], ["/qa", "질의응답"], ["/manual", "업무매뉴얼"]]},
+    {"key": "base", "title": "공통 기반", "icon": "server", "runs": "이 PC · 서버", "ai": "AI 연결 계층(교체는 설정만)",
+     "does": ["명령 한 줄 실행 · 내장 DB(PostgreSQL+pgvector)", "AI 연결: 외부 API 3종 · LLM 서버 · 이 PC 바로 실행", "배포·품질 검사"],
+     "screens": []},
+]
+# 기술 → 쓰이는 단계(여러 개 가능). 적지 않은 기술은 '공통 기반'.
+STACK_STAGES = {
+    "fastapi": ("ingest", "base"), "postgres": ("ingest", "index", "base"), "pgserver": ("ingest", "base"),
+    "olefile": ("extract",), "defusedxml": ("extract",), "charset": ("extract",), "python-docx": ("extract",), "ppocr": ("extract",),
+    "pdfplumber": ("extract", "pii"), "pypdfium2": ("extract", "pii"), "pillow": ("extract", "pii"), "openpyxl": ("extract", "pii", "use"),
+    "python-hwpx": ("extract", "pii", "use"), "onnxruntime": ("extract", "index"), "numpy": ("extract", "index"),
+    "pii-rules": ("pii",), "pseudonym": ("pii", "draft"),
+    "tokenizers": ("index",), "embed-models": ("index",), "pgvector": ("index",), "bigram": ("index",), "rrf": ("index",),
+    "search-ops": ("index",), "handover": ("draft", "review", "use"), "difflib": ("review",), "markdown": ("use",),
+    "llm-layer": ("draft", "use", "base"), "anthropic": ("draft",), "openai-api": ("draft",), "gemini": ("draft",),
+    "capabilities": ("draft",), "baton-llm-server": ("draft",), "local-llm": ("draft",), "ollama": ("draft",), "onnxruntime-gpu": ("draft",),
+}
+
+
 # ───────────────────────── 기본 목록 ─────────────────────────
 
 def _stack(key, category, title, role, *, package="", license="", where="", why="", status="using", url="", refs=()):
     return {"id": f"stack.{key}", "kind": "stack", "category": category, "title": title, "status": status,
             "data": {"role": role, "package": package, "license": license, "where": where, "why": why, "url": url,
-                     "refs": [f"ref.{r}" for r in refs]}}
+                     "refs": [f"ref.{r}" for r in refs], "stages": list(STACK_STAGES.get(key, ("base",)))}}
 
 
 def _ref(key, category, title, summary, *, url="", links=(), org="", license="", takeaway="", no=""):
@@ -390,7 +432,7 @@ def list_all(db: Session) -> dict:
         "refs": [i for i in items if i["kind"] == "ref"],
         "features": features,
         "feature_status": FEATURE_STATUS, "stack_status": STACK_STATUS,
-        "ref_categories": REF_CATEGORIES, "stack_categories": STACK_CATEGORIES,
+        "ref_categories": REF_CATEGORIES, "stack_categories": STACK_CATEGORIES, "flow": FLOW,
         "summary": {"counts": counts, "total": len(active),
                     "percent": round(100 * counts["done"] / len(active)) if active else 0},
     }

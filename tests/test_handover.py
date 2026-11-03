@@ -348,3 +348,25 @@ def test_successor_downloads(client, project):
     pkg = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{project}/handover/package").content))
     names = pkg.namelist()
     assert {"업무_달력.ics", "연락망.xlsx", "인수인계_결과_보고.hwpx"} <= set(names) and any(n.endswith(".hwpx") and "인계" in n for n in names)
+
+
+def test_handover_hwpx_official_layout():
+    """[S11-7] 인수인계서 한글 서식: 제목 상자 · 요약 · 목차 · 장 띠(Ⅰ.) · □ 항목 · ※ 출처 · 확인 표시 · 서명란(DB 없이 데모 AI 초안으로)."""
+    import gzip
+    import json
+
+    from app.extract import extract
+    from app.handover import hwpx_doc
+    from app.handover.draft import FLAG_LABELS
+    from app.handover.export import INFO_ROWS, sign_rows
+    from app.handover.store import readiness
+    from app.settings import ROOT_DIR
+
+    content = json.loads(gzip.decompress((ROOT_DIR / "demo" / "handover_ai.json.gz").read_bytes()))["content"]
+    info = {"org": "가온시", "task": "교육 운영", "predecessor": "김도윤", "successor": "이하늘", "date": "2026. 11. 13."}
+    data = hwpx_doc.build("사무 인계·인수서", info, content, "v1", flag_labels=FLAG_LABELS, info_rows=INFO_ROWS,
+                          blocking=readiness(content)["blocking"], sign=sign_rows(info))
+    text = "\n".join(s.text for s in extract(data, "인수인계서.hwpx").result.segments)
+    for want in ("사무 인계·인수서", "원문과 대조할 곳", "목 차", "Ⅰ. ", "□ ", "※ 출처: ", "[충돌]", "위와 같이 사무를 인계·인수합니다.", "인수자"):
+        assert want in text, want
+    assert text.count("□ ") >= 50

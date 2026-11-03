@@ -527,13 +527,17 @@ stages:
         refs: [ref.kordoc]
       - id: S11-7
         title: 인수인계서 HWPX 서식 — 표지 · 결재란 · 공문서 항목 기호 · 글꼴 · 출처 · 확인 필요 표시
-        status: todo
-        note: 묶음 C · 점검 8
+        status: done
+        done: 2026-11-03
+        check: handover_store
+        note: 묶음 C · 점검 8. app/handover/hwpx_doc.py — 제목 상자 · 요약 상자 · 인계 정보 표 · 목차 · 장 띠(Ⅰ.) · □ 항목 · ※ 출처 · 빨간 확인 표시 · 서명란 · 머리말·쪽 번호. 한컴오피스로 PDF 저장해 확인, kordoc validate 통과
         refs: [ref.kordoc, ref.gov-doc-rule]
       - id: S11-8
         title: 기술 구성 화면을 기능 지도(처리 흐름 · 기능별 기술 · 도는 곳)로
-        status: todo
-        note: 묶음 C · 점검 9
+        status: done
+        done: 2026-11-03
+        check: catalog
+        note: 묶음 C · 점검 9. 관리자 [기능 지도] — 누구나 보는 첫 탭(개발 PC 는 구현 단계가 먼저). 단계·기술 연결은 app/catalog.py FLOW · STACK_STAGES
       - id: S11-9
         title: 프로젝트 꾸러미(.baton) 내보내기·가져오기 — 전임자 PC → 후임자 PC
         status: todo

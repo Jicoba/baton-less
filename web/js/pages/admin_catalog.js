@@ -1,6 +1,7 @@
-// 관리자: 참고 사례 기능 적용 현황 · 기술 스택 · 참고 자료 (DB catalog_items — 기본 목록은 app/catalog.py)
+// 관리자: 기능 지도 · 참고 사례 기능 적용 현황 · 기술 스택 · 참고 자료 (DB catalog_items — 기본 목록은 app/catalog.py)
+//   기능 지도: 자료가 흘러가는 단계(catalog.FLOW)를 누르면 하는 일 · 도는 곳 · 쓰는 기술(기술의 data.stages) · 관련 화면.
 import { api } from "../api.js";
-import { $, $$, html, modal, mount, toast } from "../ui.js";
+import { $, $$, html, icon, modal, mount, toast } from "../ui.js";
 
 const ORDER = ["done", "doing", "ready", "todo", "skip"];
 const BADGE = { done: "ok", doing: "warn", ready: "ready", todo: "muted", skip: "skip", using: "ok", planned: "info", dev: "muted" };
@@ -14,6 +15,11 @@ const ext = (url, label) => (/^https?:\/\//i.test(url || "")
 export async function renderCatalog(box, view, { goTab }) {
   let cat = await api.get("/admin/catalog");
   let filter = "";
+  let stage = "extract";  // 기능 지도에서 연 단계
+  let demoId = null;      // 관련 화면 링크(데모 프로젝트)
+  if (view === "map") {
+    try { demoId = (await api.get("/projects")).find((p) => p.is_demo)?.id ?? null; } catch { /* 링크 없이 */ }
+  }
   let mode = "case";
   try { mode = localStorage.getItem(MODE_KEY) || "case"; } catch { /* 기본값 */ }
 
@@ -110,6 +116,37 @@ export async function renderCatalog(box, view, { goTab }) {
   }
 
   // ── 기술 스택 ──
+  // ── 기능 지도 ──
+  function mapView() {
+    const techOf = (k) => cat.stack.filter((s) => (s.data.stages || ["base"]).includes(k));
+    const cur = cat.flow.find((f) => f.key === stage) || cat.flow[0];
+    const steps = cat.flow.filter((f) => f.key !== "base");
+    const base = cat.flow.find((f) => f.key === "base");
+    const step = (f, no) => html`<button type="button" class="flow-step ${f.key === cur.key ? "on" : ""}" data-stage="${f.key}" aria-pressed="${f.key === cur.key}">
+        <span class="flow-head">${no ? html`<span class="flow-no">${no}</span>` : ""}${icon(f.icon)}</span>
+        <b>${f.title}</b><span class="tiny muted">${f.runs}</span>
+        <span class="flag tiny ${f.ai ? "ready" : "muted"}">${f.ai ? "AI 선택" : "AI 쓰지 않음"}</span>
+        <span class="tiny faint">기술 ${techOf(f.key).length}개</span></button>`;
+    const tech = techOf(cur.key);
+    return html`
+      <p class="muted small" style="margin-bottom:14px">자료가 흘러가는 순서대로 단계마다 하는 일 · 도는 곳 · 쓰는 기술입니다. 단계를 누르면 아래에 자세히 나옵니다.
+        AI 는 '선택'으로 표시한 곳에서 사용자가 누를 때만 쓰고, 나머지는 이 PC 에서 규칙과 계산으로 처리합니다.</p>
+      <div class="flow">${steps.map((f, i) => step(f, i + 1))}</div>
+      ${base ? html`<div class="flow flow-base">${step(base, 0)}</div>` : ""}
+      <div class="card" style="margin-top:18px">
+        <div class="card-head"><h2>${cur.title}</h2><span class="badge outline">${cur.runs}</span>
+          <span class="badge ${cur.ai ? "info" : "muted"}">${cur.ai ? `AI: ${cur.ai}` : "AI 쓰지 않음"}</span>
+          <span class="spacer"></span>${demoId != null ? cur.screens.map(([path, label]) => html`<a class="btn sm" href="#/p/${demoId}${path}">${label} 화면 →</a>`) : ""}</div>
+        <ul class="flow-does">${cur.does.map((d) => html`<li>${d}</li>`)}</ul>
+        <h3 style="margin:18px 0 10px">쓰는 기술 ${tech.length}개</h3>
+        <div class="tech-grid">${tech.map((s) => html`<div class="tech">
+          <div class="row" style="gap:6px"><b>${s.title}</b><span class="spacer"></span>${s.version ? html`<span class="mono tiny faint">${s.version}</span>` : ""}</div>
+          <div class="small">${s.data.role}</div>
+          ${s.data.license || s.data.where ? html`<div class="tiny faint">${[s.data.license, s.data.where].filter(Boolean).join(" · ")}</div>` : ""}
+        </div>`)}</div>
+      </div>`;
+  }
+
   function stackView() {
     const cats = [...cat.stack_categories, ...new Set(cat.stack.map((s) => s.category).filter((c) => !cat.stack_categories.includes(c)))];
     const refs = refById();
@@ -255,7 +292,8 @@ export async function renderCatalog(box, view, { goTab }) {
   }
 
   function draw() {
-    mount(box, view === "cases" ? casesView() : view === "stack" ? stackView() : refsView());
+    mount(box, view === "map" ? mapView() : view === "cases" ? casesView() : view === "stack" ? stackView() : refsView());
+    $$("[data-stage]", box).forEach((b) => (b.onclick = () => { stage = b.dataset.stage; draw(); }));
     $$("[data-status]", box).forEach((b) => (b.onclick = () => { filter = b.dataset.status; draw(); }));
     $$("#case-mode button", box).forEach((b) => (b.onclick = () => {
       mode = b.dataset.mode;
