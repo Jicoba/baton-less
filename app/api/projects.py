@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import shutil
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -10,11 +12,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import extract, ocr, preview, workspace
+from .. import extract, ocr, package, preview, workspace
 from ..db import get_db
 from ..diff import compare, segment_blocks, similar_names
 from ..export import markdown_file, project_markdown_zip
-from ..ingest import Registered, converted_hwpx, expand_zip, process_project, register_file, register_skipped
+from ..ingest import Registered, converted_hwpx, embed_project, expand_zip, process_project, register_file, register_skipped
 from ..jobs import JobBusy, active_job, job_out, start_job
 from ..models import Chunk, Document, DocumentFile, Handover, HandoverQuestion, Job, PIIFinding, Project, Segment
 from ..pii import TYPE_LABELS
@@ -75,6 +77,52 @@ def create_project(body: ProjectIn, db: Session = Depends(get_db)):
     db.add(p)
     db.commit()
     return _project_out(db, p)
+
+
+@router.post("/projects/import-package")
+def import_package(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    """다른 PC 에서 내보낸 프로젝트 꾸러미(.baton.zip)를 새 프로젝트로 가져온다. 검색 모델이 다르면 벡터를 다시 계산한다."""
+    limit = get_settings().app.max_projects
+    if limit and (db.scalar(select(func.count(Project.id)).where(Project.is_demo.is_(False))) or 0) >= limit:
+        raise HTTPException(400, f"이 서버에서는 프로젝트를 {limit}개까지 만들 수 있습니다(처리 한도). 쓰지 않는 프로젝트를 지우세요.")
+    try:
+        p, summary = package.import_package(db, file.file, owner=workspace.current())
+    except package.PackageError as e:
+        db.rollback()
+        raise HTTPException(400, str(e))
+    job = None
+    if summary["needs_embedding"]:
+        def run(s: Session, prog):
+            done, note = embed_project(s, p.id, prog)
+            return {"embedded": done, "message": f"벡터 {done}개 계산" + (f" · {note}" if note else "")}
+        try:
+            job = start_job(db, p.id, "ingest", run, "검색 벡터 계산 대기 중")
+        except JobBusy:
+            job = None
+    return {"project": _project_out(db, p), "summary": summary, "job": job_out(job) if job else None}
+
+
+@router.get("/projects/{pid}/package")
+def export_package(pid: int, db: Session = Depends(get_db)):
+    """프로젝트 꾸러미(.baton.zip) — 원본 · 추출 결과 · 벡터 · 인수인계서(판 기록) · 질의응답 · 질문함을 한 파일로(다른 PC 로 옮기기)."""
+    import tempfile
+
+    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
+
+    p = get_project_or_404(db, pid)
+    if active_job(db, pid):
+        raise HTTPException(409, "처리 중인 작업이 끝난 뒤 내보내세요.")
+    tmp = tempfile.NamedTemporaryFile(prefix="baton_pkg_", suffix=".zip", delete=False)
+    try:
+        with tmp:
+            package.export_package(db, p, tmp)
+    except Exception:
+        Path(tmp.name).unlink(missing_ok=True)
+        raise
+    name = re.sub(r'[\\/:*?"<>|]+', "_", p.name).strip() or "프로젝트"
+    return FileResponse(tmp.name, media_type="application/zip", filename=f"{name}{package.SUFFIX}",
+                        background=BackgroundTask(lambda: Path(tmp.name).unlink(missing_ok=True)))
 
 
 @router.get("/projects/{pid}")

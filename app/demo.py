@@ -187,23 +187,28 @@ def _restore_document(db: Session, doc: Document, snap: dict, use_vectors: bool)
         ))
 
 
+def snapshot_document(db: Session, doc: Document, model_id: str) -> dict:
+    """문서 하나의 추출 결과·검색 단위·벡터(지금 검색 모델의 것만)를 옮길 수 있는 꼴로(데모 스냅샷 · 프로젝트 꾸러미)."""
+    segs = db.scalars(select(Segment).where(Segment.document_id == doc.id).order_by(Segment.ord)).all()
+    chunks = db.scalars(select(Chunk).where(Chunk.document_id == doc.id).order_by(Chunk.ord)).all()
+    return {
+        "rel_path": doc.rel_path, "sha256": doc.sha256, "status": doc.status, "error": doc.error,
+        "title": doc.title, "meta": doc.meta, "warnings": doc.warnings,
+        "segments": [[s.kind, s.text, s.loc, s.label] for s in segs],
+        "chunks": [{"ord": c.ord, "seg_start": c.seg_start, "seg_end": c.seg_end, "text": c.text, "label": c.label,
+                    "heading": c.heading, "model": c.embed_model,
+                    "vec": _vec_to_b64(c.embedding) if c.embedding is not None and c.embed_model == model_id else ""}
+                   for c in chunks],
+    }
+
+
 def export_snapshot(db: Session, project_id: int, path: Path = SNAPSHOT) -> dict:
     """프로젝트의 추출 결과·청크·벡터를 스냅샷 파일로 저장한다(scripts/build_demo_snapshot.py 가 사용)."""
     model_id = get_embedder().model_id
     out = {"version": 1, "created": dt.datetime.now(dt.timezone.utc).isoformat(), "embed_model": model_id, "documents": []}
     for doc in db.scalars(select(Document).where(Document.project_id == project_id, Document.status.in_(("done", "failed")))
                           .order_by(Document.rel_path)):
-        segs = db.scalars(select(Segment).where(Segment.document_id == doc.id).order_by(Segment.ord)).all()
-        chunks = db.scalars(select(Chunk).where(Chunk.document_id == doc.id).order_by(Chunk.ord)).all()
-        out["documents"].append({
-            "rel_path": doc.rel_path, "sha256": doc.sha256, "status": doc.status, "error": doc.error,
-            "title": doc.title, "meta": doc.meta, "warnings": doc.warnings,
-            "segments": [[s.kind, s.text, s.loc, s.label] for s in segs],
-            "chunks": [{"ord": c.ord, "seg_start": c.seg_start, "seg_end": c.seg_end, "text": c.text, "label": c.label,
-                        "heading": c.heading, "model": c.embed_model,
-                        "vec": _vec_to_b64(c.embedding) if c.embedding is not None and c.embed_model == model_id else ""}
-                       for c in chunks],
-        })
+        out["documents"].append(snapshot_document(db, doc, model_id))
     path.write_bytes(gzip.compress(json.dumps(out, ensure_ascii=False).encode("utf-8"), mtime=0))
     return {"documents": len(out["documents"]), "bytes": path.stat().st_size, "embed_model": model_id}
 

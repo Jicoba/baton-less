@@ -540,8 +540,10 @@ stages:
         note: 묶음 C · 점검 9. 관리자 [기능 지도] — 누구나 보는 첫 탭(개발 PC 는 구현 단계가 먼저). 단계·기술 연결은 app/catalog.py FLOW · STACK_STAGES
       - id: S11-9
         title: 프로젝트 꾸러미(.baton) 내보내기·가져오기 — 전임자 PC → 후임자 PC
-        status: todo
-        note: 묶음 D · 점검 7 (시간이 모자라면 제출 뒤)
+        status: done
+        done: 2026-11-03
+        check: package
+        note: 묶음 D · 점검 7. app/package.py — [자료 → 다른 PC 로 옮기기] · [프로젝트 → 다른 PC 에서 가져오기]. 출처는 파일 경로·청크 순번으로 담아 되돌림, 검색 모델이 다르면 벡터 다시 계산
 
   - id: S8
     title: 배포·제출

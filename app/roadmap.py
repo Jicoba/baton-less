@@ -548,6 +548,29 @@ def check_ocr(db: Session) -> CheckResult:
     return CheckResult("fail" if missing else "ok", msg + (f" · 못 읽음: {', '.join(missing)}" if missing else ""))
 
 
+def check_package(db: Session) -> CheckResult:
+    """데모 프로젝트를 꾸러미로 내보내 원본 수·출처가 파일 경로로 바뀌었는지 본다(가져오기는 시험 test_package.py)."""
+    import json
+
+    from . import package
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    buf = io.BytesIO()
+    t0 = time.time()
+    manifest = package.export_package(db, p, buf)
+    with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as zf:
+        body = json.loads(zf.read("project.json"))
+    h = body.get("handover") or {}
+    cites = [c for s in (h.get("content") or {}).get("sections", []) for it in s["items"] for c in it["citations"]]
+    bad = [c for c in cites if c.get("document_id") is not None or "_doc" not in c]
+    c = manifest["counts"]
+    msg = (f"{len(buf.getvalue()) / 1e6:.1f}MB · 원본 {c['originals']} · 검색 단위 {c['chunks']} · 출처 {len(cites)}개 · "
+           f"{time.time() - t0:.1f}초")
+    return CheckResult("fail" if bad else "ok", msg + (f" · 번호로 남은 출처 {len(bad)}" if bad else ""))
+
+
 CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "db": ("DB · pgvector", check_db),
     "demo": ("데모 프로젝트", check_demo),
@@ -582,6 +605,7 @@ CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "mock_pii": ("모의데이터 합성 대역", check_mock_pii),
     "original": ("원본 보호(해시 일치)", check_original),
     "ocr": ("스캔 PDF·그림 OCR", check_ocr),
+    "package": ("프로젝트 꾸러미 내보내기", check_package),
 }
 
 

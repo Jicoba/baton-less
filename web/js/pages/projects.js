@@ -27,7 +27,10 @@ export async function render(main) {
       </div>
     </section>
     ${demo ? tour(demo) : ""}
-    <h2 class="section-title">프로젝트</h2>
+    <div class="row" style="align-items:baseline"><h2 class="section-title">프로젝트</h2><span class="spacer"></span>
+      <button class="btn sm" id="import-pkg" title="전임자 PC 에서 내보낸 프로젝트 꾸러미(.baton.zip) — 원본·인수인계서(판 기록)·질의응답·질문함을 그대로 가져옵니다">다른 PC 에서 가져오기</button>
+      <input type="file" id="import-file" accept=".zip" hidden></div>
+    <div id="import-job"></div>
     <div class="project-grid">${projects.map(card)}
       <button class="card new-card" id="new-project2"><span class="plus">+</span><b>새 프로젝트</b><span class="small muted">업무 폴더 하나 = 프로젝트 하나</span></button></div>
   `);
@@ -38,6 +41,26 @@ export async function render(main) {
   });
   $("#new-project").onclick = () => createDialog();
   $("#new-project2").onclick = () => createDialog();
+  // 프로젝트 꾸러미(.baton.zip) 가져오기 → 새 프로젝트. 검색 모델이 다르면 자료 화면에서 벡터 계산이 이어진다
+  $("#import-pkg").onclick = () => $("#import-file").click();
+  $("#import-file").onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    const form = new FormData();
+    form.append("file", file, file.name);
+    const box = $("#import-job");
+    try {
+      mount(box, html`<div class="notice small" style="margin-bottom:16px">'${file.name}' 가져오는 중…</div>`);
+      const r = await api.upload("/projects/import-package", form, (p) => mount(box, html`<div class="notice small" style="margin-bottom:16px">'${file.name}' 올리는 중 ${Math.round(p * 100)}%</div>`));
+      const s = r.summary;
+      toast(`'${r.project.name}' — 문서 ${s.documents}개 · 개인정보 ${s.pii}건${s.needs_embedding ? " · 검색 벡터는 이 PC 모델로 다시 계산합니다" : ""}`);
+      location.hash = r.project.handover ? `#/p/${r.project.id}/handover` : `#/p/${r.project.id}`;
+    } catch (err) {
+      mount(box, "");
+      toast(err.message, true);
+    }
+  };
   capabilities().then((caps) => { const box = $("#ai-cap"); if (box) mount(box, capTile(aiTile(caps))); }).catch(() => {});
 }
 
