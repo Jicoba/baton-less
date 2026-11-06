@@ -2,6 +2,7 @@
 
 AI 경로는 app.llm.generate 를 가짜로 바꿔 근거 번호 → 출처, 숫자 대조('검증 필요')를 확인한다(외부 API 를 부르지 않는다).
 """
+import datetime as dt
 import io
 import zipfile
 
@@ -12,6 +13,7 @@ from app.handover.dates import find_dates
 from app.handover.draft import parse_lines
 from app.handover.facts import issue_signal
 from app.handover.verify import unsupported_facts
+from app.handover.export import calendar_ics
 from tests.conftest import wait_job
 
 
@@ -304,7 +306,8 @@ def test_question_box_auto_answer_apply_and_qa(client, project):
 def test_successor_home_and_acknowledge(client):
     """게시 → 후임자 홈(30일 안 마감·현안·관계자) → 섹션마다 확인 → 인수 확인. 서명란(인계자·인수자·입회자)이 문서에 들어간다."""
     pid = client.post("/api/projects", json={"name": "인수 확인 시험"}).json()["id"]
-    memo = "# 업무 메모\n- [ ] 대강당 대관 회신 확인(11월 5일까지)\n- 꼭 챙길 것: 매월 말일 실적 입력\n- 시설관리과 박지훈 주무관 031-8000-2314\n"
+    due = dt.date.today() + dt.timedelta(days=3)
+    memo = f"# 업무 메모\n- [ ] 대강당 대관 회신 확인({due.month}월 {due.day}일까지)\n- 꼭 챙길 것: 매월 말일 실적 입력\n- 시설관리과 박지훈 주무관 031-8000-2314\n"
     r = client.post(f"/api/projects/{pid}/files", files=[("files", ("m.md", memo.encode("utf-8"))), ("paths", (None, "메모/업무_메모.md"))])
     assert r.status_code == 200
     assert wait_job(client, client.post(f"/api/projects/{pid}/process").json()["job"]["id"])["status"] == "done"
@@ -317,7 +320,7 @@ def test_successor_home_and_acknowledge(client):
     assert st(action="publish", author="김도윤").status_code == 200
     home = client.get(f"/api/projects/{pid}/successor").json()
     assert home["published"] and home["start"] == "2026-11-01"
-    assert any(x["date"] == "2026-11-05" and x["display"] for x in home["soon"])  # 인계일부터 30일 안
+    assert any(x["date"] == due.isoformat() and x["display"] for x in home["soon"])  # 오늘부터 30일 안
     keys = [s["key"] for s in home["acks"]["sections"]]
     assert keys and not home["acks"]["done"]
     assert st(action="acknowledge", author="이하늘").status_code == 409  # 확인하지 않은 섹션이 남음
@@ -331,15 +334,16 @@ def test_successor_home_and_acknowledge(client):
 
 
 def test_successor_downloads(client, project):
-    """후임자용 내려받기: 업무 달력(ICS, 75바이트 줄 접기) · 연락망(엑셀) · 완료 보고(기안문) · 이관 꾸러미(ZIP)."""
+    """후임자용 내려받기: 업무 달력(ICS, 75바이트 줄 접기) · 연락망(엑셀) · 완료 보고(기안문) · 결과물 묶음(ZIP)."""
     import openpyxl
 
     if not client.get(f"/api/projects/{project}/handover").json().get("exists"):
         _generate(client, project)
     ics = client.get(f"/api/projects/{project}/calendar.ics")
-    assert ics.status_code == 200 and ics.text.startswith("BEGIN:VCALENDAR\r\n") and ics.text.count("BEGIN:VEVENT") >= 5
+    assert ics.status_code == 200 and ics.text.startswith("BEGIN:VCALENDAR\r\n")
     assert all(len(line.encode("utf-8")) <= 75 for line in ics.text.split("\r\n"))
-    assert "BEGIN:VALARM" in ics.text  # 마감 알림
+    content = client.get(f"/api/projects/{project}/handover").json()["content"]
+    assert "BEGIN:VALARM" in calendar_ics(content, {}, "달력", today=dt.date(dt.date.today().year, 1, 1))  # 마감 알림
     wb = openpyxl.load_workbook(io.BytesIO(client.get(f"/api/projects/{project}/handover/contacts.xlsx").content))
     rows = list(wb.active.iter_rows(values_only=True))
     assert rows[0][:3] == ("소속", "직", "성명") and any("박지훈" in str(r) for r in rows[1:])
@@ -370,3 +374,88 @@ def test_handover_hwpx_official_layout():
     for want in ("사무 인계·인수서", "원문과 대조할 곳", "목 차", "Ⅰ. ", "□ ", "※ 출처: ", "[충돌]", "위와 같이 사무를 인계·인수합니다.", "인수자"):
         assert want in text, want
     assert text.count("□ ") >= 50
+
+
+def test_saving_after_publish_keeps_acknowledgement_possible(client):
+    """게시 뒤 정보만 고쳐도 상태가 그대로이고, 내용을 고쳐도 후임자는 게시한 판으로 인수 확인을 끝낼 수 있다."""
+    pid = client.post("/api/projects", json={"name": "게시 뒤 저장"}).json()["id"]
+    memo = "# 업무 메모\n- 꼭 챙길 것: 매월 말일 실적 입력\n- 시설관리과 박지훈 주무관 031-8000-2314\n"
+    client.post(f"/api/projects/{pid}/files", files=[("files", ("m.md", memo.encode("utf-8"))), ("paths", (None, "m.md"))])
+    assert wait_job(client, client.post(f"/api/projects/{pid}/process").json()["job"]["id"])["status"] == "done"
+    h = _generate(client, pid)
+    st = lambda **b: client.post(f"/api/projects/{pid}/handover/status", json=b)  # noqa: E731
+    assert st(action="approve", author="김도윤", override="시험").status_code == 200
+    h = st(action="publish", author="김도윤").json()
+    published = h["published_version"]
+
+    def body(h, **extra):
+        return {"sections": [{"key": s["key"], "review": s.get("review"), "note": s.get("note") or "",
+                              "items": [{"id": it["id"], "text": it["text"], "flags": it["flags"], "review": it["review"], "citations": it["citations"]}
+                                        for it in s["items"]]} for s in h["content"]["sections"]],
+                "info": h["info"], "author": "이하늘", "base_version": h["version_no"], **extra}
+
+    # 인계·인수 정보만 저장 → 게시 상태 그대로
+    h = client.put(f"/api/projects/{pid}/handover", json=body(h, info={**h["info"], "successor": "이하늘"})).json()
+    assert h["status"] == "published" and h["info"]["successor"] == "이하늘"
+    # 내용을 고침 → 검토 중, 후임자 화면은 게시한 판 그대로
+    edited = body(h)
+    edited["sections"][0]["items"][0]["text"] += " (고침)"
+    h = client.put(f"/api/projects/{pid}/handover", json=edited).json()
+    assert h["status"] == "in_review" and h["published_version"] == published
+    home = client.get(f"/api/projects/{pid}/successor").json()
+    assert home["published"] and not any("(고침)" in it["text"] for s in home["sections"] for it in s["items"])
+    # 그래도 후임자는 인수 확인을 끝낼 수 있고, 완료 보고에 남는다
+    for s in home["acks"]["sections"]:
+        client.post(f"/api/projects/{pid}/handover/acks", json={"section_key": s["key"], "by": "이하늘"})
+    assert st(action="acknowledge", author="이하늘").status_code == 200
+    acks = client.get(f"/api/projects/{pid}/handover/acks").json()
+    assert acks["acknowledged"] and acks["acknowledged_by"] == "이하늘"
+    after = client.get(f"/api/projects/{pid}/handover").json()
+    assert after["status"] == "in_review"  # 전임자가 고치던 상태를 덮어쓰지 않는다
+    again = client.put(f"/api/projects/{pid}/handover", json=edited | {"base_version": h["version_no"], "comment": "이어서"})
+    assert again.status_code == 200  # 인수 확인 때문에 전임자의 저장이 막히지 않는다
+    report = client.get(f"/api/projects/{pid}/handover/report", params={"format": "md"}).text
+    assert "| 인수 확인 | 이하늘 ·" in report
+    assert client.delete(f"/api/projects/{pid}").json()["ok"]
+
+
+def test_upcoming_and_overdue_dates():
+    """지난 한 번뿐인 일은 내년으로 넘기지 않고, 반년 넘게 지난 날은 내년 일로 본다."""
+    from app.handover.dates import overdue_date, upcoming
+
+    today = dt.date(2026, 11, 5)
+    assert upcoming(11, 2, "once", None, today) is None
+    assert upcoming(10, 2, "once", None, today) is None
+    assert upcoming(11, 16, "once", None, today) == dt.date(2026, 11, 16)
+    assert upcoming(11, None, "once", None, today) == dt.date(2026, 11, 1)  # 11월 중 — 이번 달이라 남김
+    assert upcoming(1, 15, "once", None, today) == dt.date(2027, 1, 15)  # 곧 올 날은 해를 넘겨 본다
+    assert upcoming(3, 15, "once", None, today) is None  # 먼 날은 올해의 지난 일
+    assert upcoming(12, 20, "once", None, dt.date(2027, 1, 5)) is None  # 1월에 읽는 12월은 지난해
+    assert overdue_date(12, 20, "once", None, dt.date(2027, 1, 5)) == dt.date(2026, 12, 20)
+    assert upcoming(3, 10, "yearly", 2025, today) == dt.date(2027, 3, 10)  # 연도가 적힌 반복 일정도 다음 차례로
+    assert upcoming(3, 1, "yearly", None, today) == dt.date(2027, 3, 1)
+    assert upcoming(10, 2, "once", 2026, today) is None
+    assert overdue_date(11, 2, "once", None, today) == dt.date(2026, 11, 2)
+    assert overdue_date(11, 16, "once", None, today) is None
+    assert overdue_date(11, 2, "yearly", None, today) is None
+    assert overdue_date(1, 5, "once", None, today) is None  # 60일보다 오래됨
+
+
+def test_calendar_file_skips_past_and_finished():
+    today = dt.date(2026, 11, 5)
+    item = lambda t, **d: {"id": t, "text": t, "flags": [], "citations": [], "data": d}  # noqa: E731
+    content = {"sections": [{"key": "schedule", "items": [
+        item("지난 마감", month=11, day=2, deadline=True), item("(완료) 끝난 일", month=12, day=1),
+        item("앞으로 할 일", month=11, day=20), item("이번 달 중 할 일", month=11),
+    ]}]}
+    text = calendar_ics(content, {}, "달력", today=today)
+    assert "지난 마감" not in text and "끝난 일" not in text
+    assert "DTSTART;VALUE=DATE:20261120" in text and "DTSTART;VALUE=DATE:20261101" in text and "2027" not in text
+
+
+def test_short_title_has_no_leftovers():
+    from app.api.handover import short_title
+
+    assert short_title("교재 인쇄는 11월 20일까지 납품 예정, 수량 130부") == "교재 인쇄는 납품 예정, 수량 130부"
+    assert short_title("하반기 교육 운영(11. 1. ~ 11. 30.) · 가온에듀") == "하반기 교육 운영 · 가온에듀"
+    assert not any(ord(c) < 32 for c in short_title("예산안, 11. 20. 까지 제출"))

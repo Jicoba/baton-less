@@ -134,7 +134,7 @@ export async function render(main, { project }) {
           <p class="sub">인수인계서의 '시기별 할 일'을 달력으로 보여 줍니다. 기준: ${cal.basis || "인수인계서 없음"} · 일정을 누르면 원문 문장과 출처가 보입니다.</p></div>
         <div class="actions">
           <a class="btn" href="/api/projects/${pid}/calendar.ics" title="Outlook·구글·네이버 달력으로 가져오기">${icon("calendar")}내 달력에 넣기(ICS)</a>
-          <a class="btn" href="#/p/${pid}/handover">인수인계서에서 고치기</a>
+          <a class="btn" href="#/p/${pid}/handover" title="전임자가 일정을 고치는 곳입니다">전임자: 인수인계서에서 고치기</a>
           <button class="btn" id="cal-print">인쇄</button></div>
       </div>
       ${previewNotice(project)}
@@ -159,7 +159,7 @@ export async function render(main, { project }) {
         ${e.flags.filter((f) => FLAG[f]).map((f) => html`<div class="notice ${FLAG[f][0] === "fail" ? "fail" : "warn"} small">${FLAG[f][2]}</div>`)}
         ${e.conflicts?.length ? html`<div><div class="tiny faint" style="margin-bottom:6px">문서마다 다른 값</div><ul class="small" style="margin:0;padding-left:18px">${e.conflicts.map((c) => html`<li>${c}</li>`)}</ul></div>` : ""}
         <div><div class="tiny faint" style="margin-bottom:8px">출처 ${e.citations.length}건 — 눌러서 원문 보기</div><div class="srcs" id="d-srcs">${sourceChips(e.citations, 20)}</div></div>
-        <a class="btn" href="#/p/${pid}/handover">인수인계서에서 고치기</a>
+        <a class="btn" href="#/p/${pid}/handover" title="전임자가 일정을 고치는 곳입니다">전임자: 인수인계서에서 고치기</a>
       </div>`);
       $$("[data-src]", body).forEach((chip) => (chip.onclick = () => showSource(pid, e.citations[Number(chip.dataset.src)], e.text)));
     });

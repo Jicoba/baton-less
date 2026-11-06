@@ -19,6 +19,9 @@ import shutil
 import sys
 
 
+PORT_TRIES = 10  # 포트를 정하지 않고 켰을 때 쓰고 있으면 다음 번호로 넘어가는 횟수
+
+
 def _setup_logging() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("pgserver").setLevel(logging.WARNING)  # 내장 DB 명령 기록은 문제가 있을 때만
@@ -41,17 +44,29 @@ def serve(args) -> None:
     port = int(args.port or os.environ.get("PORT") or s.app.port)  # PORT: Cloud Run 등 컨테이너 플랫폼
     shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     url = f"http://{shown}:{port}"
-    if _health(port):
-        print(f"\n  이미 실행 중입니다 → {url}  (끄려면: uv run baton stop)\n", flush=True)
-        if args.open:
-            import webbrowser
-            webbrowser.open(url)
-        return
-    if _port_busy(host, port):  # 다른 프로그램이 이 포트를 쓰면 내장 DB 를 켜기 전에 알기 쉽게 알린다
-        print(f"\n  포트 {port} 을(를) 다른 프로그램이 쓰고 있어 켤 수 없습니다.\n"
-              f"  다른 포트로 켜세요:  run.bat --port 8080   (또는 uv run baton --port 8080 → http://127.0.0.1:8080)\n", flush=True)
+    # 더블클릭으로 켰으면 포트를 사용자가 고르지 않았다: 쓰고 있으면 다음 번호로(이미 켜 둔 Baton-less 면 그 주소로)
+    candidates = [port] if args.port or os.environ.get("PORT") else [port + i for i in range(PORT_TRIES)]
+    for p in candidates:
+        if _health(p):
+            url = f"http://{shown}:{p}"
+            print(f"\n  이미 켜져 있습니다 → {url}\n", flush=True)
+            if args.open:
+                import webbrowser
+                webbrowser.open(url)
+            return
+        if not _port_busy(host, p):
+            port, url = p, f"http://{shown}:{p}"
+            break
+    else:
+        print(f"\n  포트 {candidates[0]} 을(를) 다른 프로그램이 쓰고 있어 켤 수 없습니다.\n"
+              f"  이 창을 닫고 그 프로그램을 끄거나, 명령 창에서: run.bat --port 8080\n", flush=True)
         sys.exit(1)
-    print(f"\n  Baton-less 실행 중 → {url}  (끝내려면 이 창에서 Ctrl+C, 다른 창에서 uv run baton stop)\n", flush=True)
+    if args.open:  # 더블클릭: 기술 기록 대신 사람이 읽을 안내만
+        logging.getLogger().setLevel(logging.WARNING)
+    if args.open:
+        print("  켜는 중입니다. 이 창을 닫지 말고 기다려 주세요(처음에는 1분쯤, 다음부터는 몇 초).\n", flush=True)
+    else:
+        print(f"\n  Baton-less 실행 중 → {url}  (끝내려면 이 창에서 Ctrl+C, 다른 창에서 uv run baton stop)\n", flush=True)
     if host in ("0.0.0.0", "::"):
         _print_lan(port, s)
     if args.open:
@@ -60,7 +75,12 @@ def serve(args) -> None:
 
     import secrets
 
-    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="info"))
+    # 윈도 기본 Proactor 는 연결이 곧바로 끊기면(WinError 64) 듣기 소켓을 닫아 버려 창은 켜져 있는데 접속이 안 된다
+    loop = "asyncio:SelectorEventLoop" if sys.platform == "win32" else "auto"
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, loop=loop, log_level="warning" if args.open else "info",
+                                           access_log=not args.open))
+    _stop_db_on_window_close(s)
+    _no_quick_edit()
     app.state.server = server  # /api/shutdown(baton stop)이 정상 종료를 요청할 때 쓴다
     app.state.stop_token = secrets.token_urlsafe(24)
     token_file = _token_file(port)
@@ -71,8 +91,45 @@ def serve(args) -> None:
         app.state.stop_token = ""  # 열쇠를 남기지 못하면 baton stop 은 쓰지 못한다(Ctrl+C 는 그대로)
     try:
         server.run()
+    except KeyboardInterrupt:
+        pass  # Ctrl+C: 위에서 이미 정상 종료했다(기술 기록을 보이지 않는다)
     finally:
         token_file.unlink(missing_ok=True)
+    print("\n  Baton-less 를 껐습니다. 올린 자료는 그대로 남아 있습니다.\n", flush=True)
+
+
+def _stop_db_on_window_close(s) -> None:
+    """검은 창 X·로그오프·PC 종료 때 내장 DB 를 정상 종료한다(윈도는 이 함수가 돌아올 때까지 최대 5초 기다린다)."""
+    if sys.platform != "win32" or s.database.url:
+        return
+    import ctypes
+    import subprocess
+
+    @ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+    def on_close(kind):
+        if kind in (2, 5, 6):  # CTRL_CLOSE · LOGOFF · SHUTDOWN
+            try:
+                from pgserver import _commands
+                _commands.pg_ctl(["-w", "stop", "-m", "fast"], pgdata=s.data_path / "pg",
+                                 creationflags=subprocess.CREATE_NO_WINDOW, timeout=4)
+            except Exception:  # noqa: BLE001 — 못 멈춰도 다음 실행 때 이어 쓴다
+                pass
+        return 0
+
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(on_close, True)
+    _stop_db_on_window_close.keep = on_close  # 콜백이 사라지지 않게
+
+
+def _no_quick_edit() -> None:
+    """윈도 검은 창을 마우스로 누르면 '선택' 상태가 되어 앱이 멈춘다(글자를 찍지 못해 기다림) — 빠른 편집을 끈다."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    handle, mode = kernel32.GetStdHandle(-10), ctypes.c_uint()
+    if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+        kernel32.SetConsoleMode(handle, (mode.value & ~0x0040) | 0x0080)  # ENABLE_QUICK_EDIT 끔, ENABLE_EXTENDED_FLAGS 켬
 
 
 def _port_busy(host: str, port: int) -> bool:
@@ -100,12 +157,20 @@ def _port(args) -> int:
     return int(args.port or os.environ.get("PORT") or get_settings().app.port)
 
 
+def _running_port(args) -> int:
+    """켜져 있는 포트를 찾는다. 포트를 정하지 않았으면 serve 처럼 다음 번호까지 본다(다른 프로그램이 8000 을 쓰는 PC)."""
+    port = _port(args)
+    if args.port or os.environ.get("PORT"):
+        return port
+    return next((p for p in range(port, port + PORT_TRIES) if _listener(p) and _health(p)), port)
+
+
 def _health(port: int) -> dict | None:
     """이 PC 의 그 포트에서 Baton-less 가 응답하면 /api/health 내용, 아니면 None."""
     import httpx
 
     try:
-        r = httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=2)
+        r = httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=2, trust_env=False)  # 기관 프록시를 거치지 않게
         return r.json() if r.status_code == 200 and r.json().get("ok") else None
     except (httpx.HTTPError, ValueError):
         return None
@@ -175,7 +240,7 @@ def _stop_db(pg) -> None:
 
 
 def status(args) -> None:
-    port = _port(args)
+    port = _running_port(args)
     h = _health(port)
     if h:
         since = f" · {_since(h['started'])} 부터" if h.get("started") else ""
@@ -198,13 +263,13 @@ def stop(args) -> None:
 
     import httpx
 
-    port = _port(args)
+    port = _running_port(args)
     h = _health(port)
     proc = None if h else _listener(port)
     if h:
         try:
             token = _token_file(port).read_text(encoding="utf-8").strip() if _token_file(port).exists() else ""
-            r = httpx.post(f"http://127.0.0.1:{port}/api/shutdown", headers={"X-Baton-Stop": token}, timeout=5)
+            r = httpx.post(f"http://127.0.0.1:{port}/api/shutdown", headers={"X-Baton-Stop": token}, timeout=5, trust_env=False)
             if r.status_code != 200:
                 print(f"  끄지 못했습니다: {r.json().get('detail', r.status_code)}")
                 raise SystemExit(1)
@@ -287,7 +352,10 @@ def _open_when_ready(url: str) -> None:
     def wait():
         for _ in range(240):
             try:
-                if httpx.get(f"{url}/api/health", timeout=2).status_code == 200:
+                if httpx.get(f"{url}/api/health", timeout=2, trust_env=False).status_code == 200:
+                    print(f"\n  준비됐습니다 → {url}\n"
+                          "  브라우저가 안 열리면 위 주소를 Chrome·Edge 주소창에 넣으세요.\n"
+                          "  이 창은 쓰는 동안 켜 두고, 다 쓰면 그냥 닫으세요(X). 자료는 남아 있습니다.\n", flush=True)
                     webbrowser.open(url)
                     return
             except httpx.HTTPError:

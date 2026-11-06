@@ -79,7 +79,7 @@ function renderNav(path) {
   const p = currentProject;
   const cur = (k) => (key === k ? "page" : null);
   const gl = (href, label, k) => html`<a class="${key === k ? "active" : ""}" href="#${href}" aria-current="${cur(k)}">${label}</a>`;
-  mount($("#gnav-links"), html`${gl("/", "프로젝트", "projects")}${gl("/settings", "AI 설정", "settings")}${gl("/admin", "관리자", "admin")}`);
+  mount($("#gnav-links"), html`${gl("/", "프로젝트", "projects")}${gl("/settings", "AI 설정", "settings")}${gl("/admin", "관리자", "admin")}<a href="/guide" target="_blank" rel="noopener">사용 안내</a>`);
   const here = p && GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
   // 브라우저 탭·방문 기록에서 화면을 구분할 수 있게: '화면 · 프로젝트 · Baton-less'
   const page = here ? here[1] : { projects: "프로젝트", settings: "AI 설정", admin: "관리자" }[key];
@@ -132,7 +132,7 @@ async function renderStatus() {
     const ai = s.llm || {};
     const aiOn = ai.active && ai.active !== "none";
     const aiCls = caps.all ? "ok" : caps.any ? "warn" : aiOn ? "fail" : "";
-    const aiText = caps.all ? `AI · ${ai.name || ai.label}` : caps.any ? `AI 일부 제한 · ${ai.name || ai.label}` : aiOn ? "AI 연결 안 됨" : "AI 없음 · 규칙 기능만";
+    const aiText = caps.all ? `AI · ${ai.name || ai.label}` : caps.any ? `AI 일부 제한 · ${ai.name || ai.label}` : aiOn ? "AI 연결 안 됨" : "AI 없이 쓰는 중";
     // 검색 모델(임베딩)은 준비되면 숨기고, 받는 중·없음·오류처럼 사람이 알아야 할 때만 보인다
     mount($("#topbar-status"), html`
       ${st.state === "ready" ? "" : html`<a class="pill-dark" href="#/admin?tab=models" title="임베딩 ${s.embedding.active} — ${st.message} · 눌러서 모델 고르기"><span class="dot ${cls}"></span>검색 모델 · ${text}</a>`}
@@ -157,7 +157,7 @@ function renderAiStrip(caps, aiOn) {
   const names = caps.blocked.map((x) => x.replace(/\(AI.*?\)| AI.*$/g, "")).join("·");
   mount(box, html`<div class="ai-strip"><div class="ai-strip-in">
     <span class="ai-strip-text" title="제한된 AI 기능: ${names}">${icon("lock")} <b>${aiOn ? "선택한 AI 를 지금 쓸 수 없습니다" : "AI 연결 안 됨"}</b>
-      <span class="muted"> — AI 기능 ${caps.blocked.length}개는 잠기고, 규칙 기능(초안·검색·달력·개인정보)은 그대로 씁니다</span></span>
+      <span class="muted"> — AI 기능 ${caps.blocked.length}개는 잠기고, 초안·검색·달력·개인정보는 그대로 씁니다</span></span>
     <a href="#/settings">AI 연결하기 →</a>
     <button class="ai-strip-close" id="ai-strip-close" aria-label="안내 닫기" title="닫기(이 탭에서)">✕</button></div></div>`);
   $("#ai-strip-close").onclick = () => {

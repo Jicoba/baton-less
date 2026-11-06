@@ -81,7 +81,7 @@ def create_project(body: ProjectIn, db: Session = Depends(get_db)):
 
 @router.post("/projects/import-package")
 def import_package(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    """다른 PC 에서 내보낸 프로젝트 꾸러미(.baton.zip)를 새 프로젝트로 가져온다. 검색 모델이 다르면 벡터를 다시 계산한다."""
+    """다른 PC 에서 내보낸 옮기기 파일(.baton.zip)를 새 프로젝트로 가져온다. 검색 모델이 다르면 벡터를 다시 계산한다."""
     limit = get_settings().app.max_projects
     if limit and (db.scalar(select(func.count(Project.id)).where(Project.is_demo.is_(False))) or 0) >= limit:
         raise HTTPException(400, f"이 서버에서는 프로젝트를 {limit}개까지 만들 수 있습니다(처리 한도). 쓰지 않는 프로젝트를 지우세요.")
@@ -94,9 +94,9 @@ def import_package(file: UploadFile = File(...), db: Session = Depends(get_db)):
     if summary["needs_embedding"]:
         def run(s: Session, prog):
             done, note = embed_project(s, p.id, prog)
-            return {"embedded": done, "message": f"벡터 {done}개 계산" + (f" · {note}" if note else "")}
+            return {"embedded": done, "message": f"검색 준비 {done}건" + (f" · {note}" if note else "")}
         try:
-            job = start_job(db, p.id, "ingest", run, "검색 벡터 계산 대기 중")
+            job = start_job(db, p.id, "ingest", run, "검색 준비 대기 중")
         except JobBusy:
             job = None
     return {"project": _project_out(db, p), "summary": summary, "job": job_out(job) if job else None}
@@ -104,7 +104,7 @@ def import_package(file: UploadFile = File(...), db: Session = Depends(get_db)):
 
 @router.get("/projects/{pid}/package")
 def export_package(pid: int, db: Session = Depends(get_db)):
-    """프로젝트 꾸러미(.baton.zip) — 원본 · 추출 결과 · 벡터 · 인수인계서(판 기록) · 질의응답 · 질문함을 한 파일로(다른 PC 로 옮기기)."""
+    """옮기기 파일(.baton.zip) — 원본 · 추출 결과 · 벡터 · 인수인계서(판 기록) · 질의응답 · 질문함을 한 파일로(다른 PC 로 옮기기)."""
     import tempfile
 
     from fastapi.responses import FileResponse
@@ -213,6 +213,8 @@ async def upload_files(pid: int, files: list[UploadFile] = File(...), paths: lis
         rel = (paths[i] if i < len(paths) and paths[i] else uf.filename) or f"file{i}"
         data = await uf.read()
         total += len(data)
+        if rel.lower().endswith(".zip") and package.is_package(data):
+            raise HTTPException(400, "이 파일은 전임자가 보낸 옮기기 파일입니다. [프로젝트] 화면의 [전임자에게 받은 파일 열기]로 여세요.")
         if total > settings.app.max_upload_mb * 1024 * 1024:
             raise HTTPException(413, f"한 번에 올릴 수 있는 용량({settings.app.max_upload_mb}MB)을 넘었습니다.")
         if settings.app.max_project_mb and stored + total > settings.app.max_project_mb * MB:

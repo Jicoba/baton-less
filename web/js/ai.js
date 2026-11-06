@@ -47,12 +47,12 @@ export function aiSelect(id, opts, value = "", task = "") {
   const current = active && usable(active);
   if (value === "" && !current) value = "none";
   const groups = GROUPS.map(([k, kinds]) => [k, opts.options.filter((o) => kinds.includes(o.kind))]).filter(([, l]) => l.length);
-  const note = (o) => (!usable(o) ? ` — 쓸 수 없음: ${o.reason || o.message}` : o.state === "missing" ? " — 처음 쓸 때 내려받음" : "");
+  const note = (o) => (!usable(o) ? " — 아직 쓸 수 없음(AI 설정에서 연결)" : o.state === "missing" ? " — 처음 쓸 때 내려받음" : "");
   // 같은 모델·같은 곳(예: LLM 서버와 Ollama 직접 연결이 같은 모델)이면 프로필 이름을 붙여 구분한다
   const named = (o) => (opts.options.filter((x) => aiName(x) === aiName(o)).length > 1 ? `${aiName(o)} (${o.label})` : aiName(o));
   return html`<select class="select input" id="${id}" aria-label="쓸 AI">
     <option value="" ${value === "" ? "selected" : ""} ${current ? "" : "disabled"}>${task && key !== opts.active ? "이 기능 설정" : "AI 설정 따름"}: ${active ? named(active) + (current ? "" : " (쓸 수 없음)") : "AI 없음"}</option>
-    <option value="none" ${value === "none" ? "selected" : ""}>AI 없이(규칙 기반 — 모델·키 없이)</option>
+    <option value="none" ${value === "none" ? "selected" : ""}>AI 없이(자료에서 자동 정리)</option>
     ${groups.map(([k, list]) => html`<optgroup label="${KIND_LABEL[k]}">${list.map((o) => html`
       <option value="${o.key}" ${value === o.key ? "selected" : ""} ${usable(o) ? "" : "disabled"}>${named(o)}${note(o)}</option>`)}</optgroup>`)}
   </select>`;

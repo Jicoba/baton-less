@@ -549,7 +549,7 @@ def check_ocr(db: Session) -> CheckResult:
 
 
 def check_package(db: Session) -> CheckResult:
-    """데모 프로젝트를 꾸러미로 내보내 원본 수·출처가 파일 경로로 바뀌었는지 본다(가져오기는 시험 test_package.py)."""
+    """데모 프로젝트를 옮기기 파일로 내보내 원본 수·출처가 파일 경로로 바뀌었는지 본다(가져오기는 시험 test_package.py)."""
     import json
 
     from . import package
@@ -605,7 +605,7 @@ CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "mock_pii": ("모의데이터 합성 대역", check_mock_pii),
     "original": ("원본 보호(해시 일치)", check_original),
     "ocr": ("스캔 PDF·그림 OCR", check_ocr),
-    "package": ("프로젝트 꾸러미 내보내기", check_package),
+    "package": ("옮기기 파일 내보내기", check_package),
 }
 
 

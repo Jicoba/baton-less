@@ -52,10 +52,41 @@ def _patch_pgserver_output() -> None:
         pid_file = Path(pgdata) / "postmaster.pid"
         if not pid_file.exists():
             return None
-        return cls(pid_file.read_bytes().decode(locale.getencoding(), errors="replace").splitlines())
+        try:
+            info = cls(pid_file.read_bytes().decode(locale.getencoding(), errors="replace").splitlines())
+        except (AssertionError, ValueError):  # 켜는 도중 강제로 꺼져 줄 수가 모자란 파일
+            return None
+        try:  # 재부팅 뒤 같은 번호를 다른 프로그램이 쓰면 '켜져 있다'고 착각해 연결만 기다린다
+            if info.process is not None and "postgres" not in info.process.name().lower():
+                info.process = None
+        except Exception:  # noqa: BLE001 — 프로세스가 그새 사라짐
+            info.process = None
+        return info
 
     _commands.tempfile = types.SimpleNamespace(TemporaryFile=temporary_file)
     utils.PostmasterInfo.read_from_pgdata = classmethod(read_from_pgdata)
+
+
+def _patch_pg_ctl() -> None:
+    """윈도: postgres 를 앱 창(콘솔)에서 떼어 놓고 복구할 시간을 준다.
+    - 같은 콘솔이면 창 X 때 CTRL_CLOSE 로 함께 죽고, 콘솔만 사라지면 새 연결마다 0xC0000142 로 죽는다.
+    - pgserver 의 pg_ctl 제한(10초)은 비정상 종료 뒤 복구보다 짧다(복구가 data/pg/log 공유 위반으로 30초 재시도)."""
+    import subprocess
+    import sys
+
+    if sys.platform != "win32":
+        return
+    from pgserver import postgres_server
+
+    original = postgres_server.pg_ctl
+
+    def pg_ctl(args, **kwargs):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        if "timeout" in kwargs:
+            kwargs["timeout"] = 120
+        return original(args, **kwargs)
+
+    postgres_server.pg_ctl = pg_ctl
 
 
 def _use_ascii_pg_install() -> None:
@@ -101,6 +132,7 @@ def _start_embedded() -> str:
     try:
         import pgserver
         _patch_pgserver_output()
+        _patch_pg_ctl()
         _use_ascii_pg_install()
     except ImportError as e:
         raise DatabaseUnavailable(
@@ -138,7 +170,8 @@ def database_url() -> str:
 def get_engine() -> Engine:
     global _engine, _SessionLocal
     if _engine is None:
-        _engine = create_engine(database_url(), pool_pre_ping=True, pool_size=10, max_overflow=10)
+        _engine = create_engine(database_url(), pool_pre_ping=True, pool_size=10, max_overflow=10,
+                                connect_args={"connect_timeout": 10})  # psycopg 기본 130초면 시작 재시도 30번이 1시간을 넘는다
         _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
     return _engine
 

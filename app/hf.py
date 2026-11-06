@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Callable
 
@@ -18,6 +19,17 @@ Progress = Callable[[float, str], None]
 
 class DownloadError(Exception):
     pass
+
+
+def _verify():
+    """윈도는 Windows 인증서 저장소로 검증한다(기관의 TLS 검사 프록시 인증서가 거기 있다). 그 밖은 httpx 기본."""
+    if sys.platform != "win32":
+        return True
+    import ssl
+
+    import truststore
+
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
 def file_url(repo: str, revision: str, name: str) -> str:
@@ -41,7 +53,7 @@ def download(repo: str, revision: str, files: dict[str, Path], progress: Progres
         url = file_url(repo, revision, name)
         tmp = path.with_suffix(path.suffix + ".part")
         try:
-            with httpx.stream("GET", url, follow_redirects=True, timeout=httpx.Timeout(30, read=120)) as resp:
+            with httpx.stream("GET", url, follow_redirects=True, timeout=httpx.Timeout(30, read=120), verify=_verify()) as resp:
                 if resp.status_code >= 400:
                     raise DownloadError(f"{what} 파일을 내려받지 못했습니다({resp.status_code}): {url}")
                 total = int(resp.headers.get("content-length") or 0)

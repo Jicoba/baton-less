@@ -1,9 +1,11 @@
-"""[S11-9] 프로젝트 꾸러미: 전임자 PC 에서 내보내 후임자 PC(다른 DB 번호)로 가져와도 원본·검색·인수인계서 출처가 그대로."""
+"""[S11-9] 옮기기 파일: 전임자 PC 에서 내보내 후임자 PC(다른 DB 번호)로 가져와도 원본·검색·인수인계서 출처가 그대로."""
 import io
 import json
 import zipfile
 
 from tests.conftest import wait_job
+
+from app import package
 
 
 def test_package_roundtrip_keeps_sources(client, project):
@@ -52,9 +54,34 @@ def test_package_roundtrip_keeps_sources(client, project):
 
 def test_package_rejects_other_files(client):
     bad = client.post("/api/projects/import-package", files={"file": ("x.zip", b"not a zip", "application/zip")})
-    assert bad.status_code == 400 and "꾸러미" in bad.json()["detail"]
+    assert bad.status_code == 400 and "열 수 없습니다" in bad.json()["detail"]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("manifest.json", json.dumps({"format": "other"}))
     other = client.post("/api/projects/import-package", files={"file": ("y.zip", buf.getvalue(), "application/zip")})
     assert other.status_code == 400
+
+
+def test_upload_rejects_package(client):
+    """옮기기 파일을 자료 화면에 넣으면 올리지 않고 열 곳을 알려 준다."""
+    pid = client.post("/api/projects", json={"name": "잘못된 문"}).json()["id"]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("manifest.json", json.dumps({"format": package.FORMAT}))
+    r = client.post(f"/api/projects/{pid}/files", files=[("files", ("x.baton.zip", buf.getvalue(), "application/zip")), ("paths", (None, "x.baton.zip"))])
+    assert r.status_code == 400 and "받은 파일 열기" in r.json()["detail"]
+    assert client.get(f"/api/projects/{pid}").json()["stats"]["documents"] == 0
+    client.delete(f"/api/projects/{pid}")
+
+
+def test_is_package_ignores_unreadable_zip():
+    """암호·손상·큰 manifest 는 옮기기 파일이 아니라 보통 ZIP 으로 본다(500 이 나지 않게)."""
+    assert not package.is_package(b"not a zip")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json", "x" * (package.MB + 1))
+    assert not package.is_package(buf.getvalue())
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("manifest.json", "[]")  # JSON 이지만 객체가 아님
+    assert not package.is_package(buf.getvalue())

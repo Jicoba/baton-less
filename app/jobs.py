@@ -116,10 +116,10 @@ def embed_missing() -> None:
 
         def run(s: Session, prog):
             done, note = embed_project(s, None, prog)
-            return {"embedded": done, "message": f"벡터 {done}개 계산" + (f" · {note}" if note else "")}
+            return {"embedded": done, "message": f"검색 준비 {done}건" + (f" · {note}" if note else "")}
 
         try:
-            start_job(db, None, "embed", run, "빠진 벡터 계산 대기 중")
+            start_job(db, None, "embed", run, "검색 준비 대기 중")
         except JobBusy:
             pass
     finally:

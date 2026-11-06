@@ -159,8 +159,8 @@ export function stackBar(parts, { legend = true } = {}) {
 }
 
 /** 단계 표시: steps = [[키, 이름]], current: 지금 단계 키(없으면 -1) */
-export function stepper(steps, current, { compact = false } = {}) {
-  const cur = steps.findIndex(([k]) => k === current);
+export function stepper(steps, current, { compact = false, complete = false } = {}) {
+  const cur = complete ? steps.length : steps.findIndex(([k]) => k === current);
   return html`<ol class="stepper ${compact ? "compact" : ""}">${steps.map(([, label], i) => html`
     <li class="${i < cur ? "done" : i === cur ? "now" : ""}"><span class="node">${i < cur ? "✓" : i + 1}</span><span class="cap">${label}</span></li>`)}</ol>`;
 }

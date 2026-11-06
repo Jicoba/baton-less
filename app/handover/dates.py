@@ -227,3 +227,48 @@ def next_occurrence(month: int, day: int | None, start: dt.date, year: int | Non
             return None
         when = when.replace(year=when.year + 1)
     return when
+
+
+def is_finished(text: str) -> bool:
+    """이미 끝난 일로 적힌 항목('(완료) …')."""
+    return text.lstrip().startswith("(완료)")
+
+
+NEAR_DAYS = 92  # 연도 없는 날짜가 이만큼 안쪽이면 해를 넘겨 본다
+
+
+def _yearless(month: int, day: int | None, today: dt.date) -> dt.date:
+    """연도 없는 날짜를 오늘에 맞춘다. 12월에 읽는 '1월 15일'은 내년, 1월에 읽는 '12월 20일'은 지난해로 보고,
+    그보다 먼 날은 올해로 본다(11월에 읽는 '3월 15일'은 올해의 지난 일)."""
+    when = dt.date(today.year, month, day or 1)
+    if when < today and (when.replace(year=when.year + 1) - today).days <= NEAR_DAYS:
+        return when.replace(year=when.year + 1)
+    if when > today and (today - when.replace(year=when.year - 1)).days <= NEAR_DAYS:
+        return when.replace(year=when.year - 1)
+    return when
+
+
+def upcoming(month: int, day: int | None, recurrence: str, year: int | None, today: dt.date) -> dt.date | None:
+    """달력 파일·후임자 홈에 넣을 날짜: 오늘부터 처음 오는 날. 한 번뿐인 일이 지났으면 None(내년으로 넘기지 않는다).
+    반복하는 일은 다음 차례로 넘긴다. 일이 없는 일(11월 중)은 그달 안에는 남긴다."""
+    try:
+        this_month = not day and (year or today.year, month) == (today.year, today.month)
+        if this_month:
+            return dt.date(today.year, month, 1)
+        if (recurrence or "once") != "once":
+            return next_occurrence(month, day, today)
+        when = dt.date(year, month, day or 1) if year else _yearless(month, day, today)
+    except ValueError:
+        return None
+    return when if when >= today else None
+
+
+def overdue_date(month: int, day: int | None, recurrence: str, year: int | None, today: dt.date, within: int = 60) -> dt.date | None:
+    """기한이 지난 한 번뿐인 일의 날짜(최근 within 일 안). 그 밖은 None."""
+    if not day or (recurrence or "once") != "once":
+        return None
+    try:
+        when = dt.date(year, month, day) if year else _yearless(month, day, today)
+    except ValueError:
+        return None
+    return when if 0 < (today - when).days <= within else None

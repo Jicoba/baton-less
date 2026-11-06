@@ -159,6 +159,12 @@ app.include_router(api_router)
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
 
+@app.get("/guide", include_in_schema=False)
+def guide():
+    """사용 안내: 저장소 맨 위 파일(압축을 풀고 더블클릭해도 볼 수 있게 한 파일로 둔다)."""
+    return FileResponse(WEB_DIR.parent / "사용안내.html", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})

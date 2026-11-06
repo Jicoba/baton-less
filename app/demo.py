@@ -188,7 +188,7 @@ def _restore_document(db: Session, doc: Document, snap: dict, use_vectors: bool)
 
 
 def snapshot_document(db: Session, doc: Document, model_id: str) -> dict:
-    """문서 하나의 추출 결과·검색 단위·벡터(지금 검색 모델의 것만)를 옮길 수 있는 꼴로(데모 스냅샷 · 프로젝트 꾸러미)."""
+    """문서 하나의 추출 결과·검색 단위·벡터(지금 검색 모델의 것만)를 옮길 수 있는 꼴로(데모 스냅샷 · 옮기기 파일)."""
     segs = db.scalars(select(Segment).where(Segment.document_id == doc.id).order_by(Segment.ord)).all()
     chunks = db.scalars(select(Chunk).where(Chunk.document_id == doc.id).order_by(Chunk.ord)).all()
     return {

@@ -44,7 +44,7 @@ export async function render(main, { project }) {
     }
     if (feature === "review") {
       return html`<div class="field"><label for="lab-rsec">검토할 섹션</label><select class="select input" id="lab-rsec">${secOpts(form.reviewSection, true)}</select>
-        ${info.has_handover ? "" : html`<div class="notice warn small">먼저 [인수인계서 초안·검토]에서 초안을 만드세요.</div>`}</div>`;
+        ${info.has_handover ? "" : html`<div class="notice warn small">먼저 [인수인계서]에서 초안을 만드세요.</div>`}</div>`;
     }
     if (feature === "qa") {
       return html`<div class="field"><label for="lab-q">질문</label>

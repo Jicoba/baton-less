@@ -19,10 +19,10 @@ export async function render(main, { project, refreshNav }) {
       <div class="page-head">
         <div>
           <h1>개인정보 탐지 · 비식별화</h1>
-          <p class="sub">규칙과 검증번호(주민번호·카드·사업자번호)로 14종을 찾습니다. 오탐은 빼고 놓친 값은 지정한 뒤, 정한 방식으로 비식별본을 내려받으세요.</p>
+          <p class="sub">이 PC 에서 14종을 찾았습니다. 잘못 찾은 값은 빼고 놓친 값은 지정하세요. 초안에는 주민번호·계좌·카드 번호를 남기지 않고, 외부 AI 로는 가린 글만 보냅니다. 자료를 다른 사람에게 줄 때는 가린 사본을 내려받으세요.</p>
         </div>
         <div class="actions">
-          <a class="btn primary" href="/api/projects/${pid}/pii/export">전체 비식별본 ZIP 내려받기</a>
+          <a class="btn" href="/api/projects/${pid}/pii/export" title="다른 사람에게 자료를 줄 때만 필요합니다. 인수인계서를 만드는 데는 필요 없습니다">가린 사본 전체 내려받기(ZIP)</a>
         </div>
       </div>
       <div class="stats">
@@ -83,7 +83,7 @@ export async function render(main, { project, refreshNav }) {
       </div>
 
       <div class="card">
-        <div class="card-head"><h2>4. 문서별 비식별본</h2><span class="muted small">엑셀·CSV 는 같은 형식으로, 그 밖의 문서는 텍스트로 만듭니다. 파일 이름의 이름·번호도 바꿉니다.</span></div>
+        <div class="card-head"><h2>4. 문서별 비식별본</h2><span class="muted small">엑셀·CSV 는 같은 형식, PDF 는 검게 칠한 PDF, 한글·워드·ODT·PPTX 는 한글(HWPX), 그 밖은 텍스트로 만듭니다. 파일 이름의 이름·번호도 바꿉니다.</span></div>
         <div class="table-wrap"><table class="tbl">
           <thead><tr><th>문서</th><th>형식</th><th class="num">개인정보</th><th></th></tr></thead>
           <tbody>${data.documents.map((d) => {
@@ -98,7 +98,9 @@ export async function render(main, { project, refreshNav }) {
               </td></tr>`;
           })}</tbody>
         </table></div>
-      </div>`);
+      </div>
+      <div class="next-step" style="margin-top:20px"><div><b>다 살펴봤으면</b><span class="muted"> — 다음은 인수인계서 초안입니다.</span></div>
+        <a class="btn primary" href="#/p/${pid}/handover">인수인계서로 →</a></div>`);
     drawValues();
     bind();
   }

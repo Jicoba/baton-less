@@ -78,13 +78,14 @@
   S9 기능 시험실(`#/p/{id}/lab`)·기능별 AI(`llm.tasks`)·초안 AI 검토(`handover/review.py`)·원문 미리보기(`app/preview/`)·같은 망 공유(`run.bat lan`). 설계 `docs/04`.
   S10 고도화(`docs/05`): Gemini · 내 PC LLM 서버(`llm-server/`) · AI 기능 제한(`llm/capabilities.py`) · 문서 요약·AI 분류(`handover/summarize.py`) ·
   HWP→HWPX(`app/convert/`) · 화면 재설계(디자인 시스템 · 상단 내비 · 월 격자 달력 · 섹션 목차 · 출처 서랍).
-  S11 사용자 점검 반영(`docs/06`, 묶음 A~D 모두 완료 11/3): A 규칙·큰 폴더 · B PC 진단·OCR · C 한글 서식·기능 지도 · D 프로젝트 꾸러미.
-  프로젝트 꾸러미(`app/package.py`, .baton.zip): 새 테이블·JSON 에 DB 번호를 담으면 내보내기(`_portable`)·가져오기(`_local`)도 함께 고친다.
+  S11 사용자 점검 반영(`docs/06`, 묶음 A~D 모두 완료 11/3): A 규칙·큰 폴더 · B PC 진단·OCR · C 한글 서식·기능 지도 · D 옮기기 파일.
+  옮기기 파일(`app/package.py`, .baton.zip): 새 테이블·JSON 에 DB 번호를 담으면 내보내기(`_portable`)·가져오기(`_local`)도 함께 고친다.
   인수인계서 한글 서식은 `app/handover/hwpx_doc.py`(바꾸면 한컴오피스로 PDF 저장해 쪽 그림을 본다 — 표는 글자처럼 취급 끔, 칸은 왼쪽 정렬).
   관리자 [기능 지도]의 단계·기술 연결은 `app/catalog.py` 의 `FLOW` · `STACK_STAGES`(새 기술을 더하면 단계도 적는다).
   OCR(`app/ocr/`): PP-OCRv5 공식 ONNX, OpenCV 없이 numpy 후처리. 추출기는 `extract(..., ocr=읽기 함수)` 로만 받고(`OCR_FORMATS`), OCR 꺼짐은 `NeedsOcr` → '제외'.
   시험은 OCR 꺼짐(`TEST_OCR_ENGINE`), 실제 인식은 `TEST_MODELS_DIR=data/models`.
-  세션을 시작하면 `docs/06` 과 `roadmap.yaml` S11 부터 읽는다. 다음: 묶음 B~D, S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상(11/7~9).
+  S12 처음 쓰는 비개발자 점검(`docs/07`, 11/6 완료): 넘기는 방법 안내(`web/js/handoff.js`) · 비개발자 안내 `사용안내.html`(더블클릭 · `/guide`, 화면 이름을 바꾸면 함께 고친다) · `stop.bat` ·
+  창 닫기·정전 뒤 복구(`app/db.py` `_patch_pg_ctl`, `app/__main__.py`). 다음: S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상(11/7~9).
 - **최우선 기준: 외부 서버·GPU 없이 이 PC CPU 로 정확도·품질·속도.** 바꾸면 `scripts/bench_handover.py`(정답셋 `app/handover/evaluate.py`)로
   규칙·Gemma·EXAONE(CPU)을 재서 확인한다. 결과는 `data/bench/`(저장소 제외). 정답셋은 모의데이터에서 뽑았으므로 모의데이터를 바꾸면 함께 고친다.
 - 기능별 모델은 `llm.task_key('draft'|'review'|'qa'|'manual')`(화면 > `config.yaml` `llm.tasks` > active). 시험실은 `llm.capture()` 로 호출을 모은다.
@@ -116,7 +117,7 @@
 - LLM: `app/llm/` — `claude.py`(공식 anthropic SDK, 스트리밍·`output_config`·`fallbacks="default"`), `openai_compat.py`(ChatGPT·Gemini·내 PC 서버·Ollama·vLLM, httpx),
   `local.py`(공통기반 모델을 ONNX Runtime 으로 이 PC 에서 직접 실행, onnx-community 디코더 + KV 캐시, `data/models/llm/<이름>/`).
   GPU 는 `uv run --with "onnxruntime-gpu[cuda,cudnn]==1.31.0" baton` — 프로젝트 의존성은 CPU 판 그대로 둔다.
-  실행 파일은 `run.bat` 하나(옛 `run-gpu.bat`·`run-lan.bat` 을 합침): NVIDIA GPU(`nvidia-smi -L`)가 있으면 위 GPU 판으로(준비 실패 시 CPU),
+  실행 파일은 `run.bat` 하나(옛 `run-gpu.bat`·`run-lan.bat` 을 합침, 끄기는 `stop.bat` — `--force` 는 쓰지 않는다: 8000 번을 쓰는 다른 프로그램을 끌 수 있음): NVIDIA GPU(`nvidia-smi -L`)가 있으면 위 GPU 판으로(준비 실패 시 CPU),
   `run.bat lan` 은 `--host 0.0.0.0`, `run.bat cpu` 는 GPU 판을 쓰지 않음. `run.sh` 도 같은 옵션.
   화면의 연결 방식은 둘(2026-10-29): ① 외부 LLM API(kind api, 가명처리) ② LLM 서버 — 도는 곳 셋: 이 PC 바로 실행(kind local, ONNX)
   · 이 PC 의 LLM 서버(`llm-server/run.bat` 과 `run.bat` 을 따로 켬, 원문 그대로) · 다른 PC 의 LLM 서버(서버 PC 에서 `llm-server/run.bat lan` — 키를 만들고 주소를 보여 줌).
@@ -137,7 +138,7 @@ uv run python scripts/bench_embeddings.py     # 임베딩 모델 메모리·속�
 DATA_DIR=<임시폴더> MODELS_DIR=data/models LLM_DEVICE=cpu uv run python scripts/bench_handover.py --manual  # 초안·질의응답 정확도·속도(정답셋, CPU)
 uv run baton download-llm gemma3-1b           # 이 PC 에서 돌릴 공통기반 모델 받기(exaone3.5-2.4b 도)
 uv run baton ask "질문" --profile claude      # LLM 연결 시험(DB 없이 바로)
-uv run baton status / stop [--force]        # 켜져 있는지 · 정상 종료(/api/shutdown + data/stop-<포트>.token 열쇠). 작업 중 띄운 앱도 TaskStop 대신 이걸로 끈다
+uv run baton status / stop [--force]        # 켜져 있는지 · 정상 종료(포트를 안 정하면 8000~8009 에서 찾음)(/api/shutdown + data/stop-<포트>.token 열쇠). 작업 중 띄운 앱도 TaskStop 대신 이걸로 끈다
 TEST_MODELS_DIR=data/models uv run pytest tests/test_llm.py   # 받아 둔 이 PC 모델로 실제 생성까지 시험
 docker compose up -d --build                  # 컨테이너 실행
 cd llm-server && uv run baton-llm             # 내 PC LLM 서버(:8100, Ollama 필요 — 모델은 OLLAMA_MODELS=D:\ollama\models). 다른 PC 에 열기: baton-llm lan. 시험: uv run pytest

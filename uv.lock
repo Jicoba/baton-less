@@ -88,6 +88,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "sqlalchemy" },
     { name = "tokenizers" },
+    { name = "truststore" },
     { name = "uvicorn" },
     { name = "xlrd" },
 ]
@@ -123,6 +124,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "sqlalchemy", specifier = ">=2.0.36" },
     { name = "tokenizers", specifier = ">=0.20" },
+    { name = "truststore", specifier = ">=0.10" },
     { name = "uvicorn", specifier = ">=0.32" },
     { name = "xlrd", specifier = ">=2.0" },
 ]

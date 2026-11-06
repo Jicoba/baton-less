@@ -39,7 +39,7 @@ export async function renderLLM(box) {
           ${st.overridden ? html`<button class="btn sm" id="use-default" title="config.yaml · .env(LLM_ACTIVE) 의 값으로">기본값(${st.config_default})으로</button>` : ""}
         </div>
         <ul class="small muted" style="margin:10px 0 0;padding-left:18px">
-          <li>모든 AI 기능이 이 모델을 씁니다. 설정 파일로 바꾸려면 <code>.env</code> 의 <code>LLM_ACTIVE</code>(또는 <code>config.yaml</code> 의 <code>llm.active</code>)를 고칩니다.</li>
+          <li>기능별 AI 를 정하지 않은 기능은 모두 이 모델을 씁니다. 설정 파일로 바꾸려면 <code>.env</code> 의 <code>LLM_ACTIVE</code>(또는 <code>config.yaml</code> 의 <code>llm.active</code>)를 고칩니다.</li>
           <li>실패하면 대신 쓸 모델(폴백): ${fb.length ? fb.join(" → ") : "없음"} <span class="faint">(config.yaml 의 llm.fallback)</span></li>
           <li>외부 API 로는 개인정보를 <b>[인물1]</b> 같은 가명으로 바꿔 보내고, 답에서 ${st.restore_types.join("·")} 만 원래 값으로 되돌립니다.</li>
           ${st.calls_per_hour ? html`<li>외부 API 시간당 호출 상한 ${st.calls_per_hour}회</li>` : ""}

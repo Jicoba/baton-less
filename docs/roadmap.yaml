@@ -411,7 +411,7 @@ stages:
         status: done
         done: 2026-10-27
       - id: S7-12
-        title: 후임자용 내려받기 — 업무 달력(ICS) · 연락망(엑셀) · 이관 꾸러미(ZIP)
+        title: 후임자용 내려받기 — 업무 달력(ICS) · 연락망(엑셀) · 결과물 묶음(ZIP)
         status: done
         done: 2026-10-27
       - id: S7-13
@@ -539,11 +539,40 @@ stages:
         check: catalog
         note: 묶음 C · 점검 9. 관리자 [기능 지도] — 누구나 보는 첫 탭(개발 PC 는 구현 단계가 먼저). 단계·기술 연결은 app/catalog.py FLOW · STACK_STAGES
       - id: S11-9
-        title: 프로젝트 꾸러미(.baton) 내보내기·가져오기 — 전임자 PC → 후임자 PC
+        title: 옮기기 파일(.baton.zip) 내보내기·가져오기 — 전임자 PC → 후임자 PC
         status: done
         done: 2026-11-03
         check: package
-        note: 묶음 D · 점검 7. app/package.py — [자료 → 다른 PC 로 옮기기] · [프로젝트 → 다른 PC 에서 가져오기]. 출처는 파일 경로·청크 순번으로 담아 되돌림, 검색 모델이 다르면 벡터 다시 계산
+        note: 묶음 D · 점검 7. app/package.py — [자료 → 다른 PC 로 옮기기] · [전임자에게 받은 파일 열기]. 출처는 파일 경로·청크 순번으로 담아 되돌림, 검색 모델이 다르면 벡터 다시 계산
+
+  - id: S12
+    title: 처음 쓰는 비개발자 점검 반영
+    items:
+      - id: S12-1
+        title: 켜고 끄기 — 압축 안 풂·실패 안내 · 인증서 재시도 · stop.bat · 창 닫기·강제 종료 뒤 복구 · 포트 자동
+        status: done
+        done: 2026-11-06
+        note: docs/07. run.bat · stop.bat · app/__main__.py · app/db.py(pg_ctl 제한 120초, 콘솔에서 뗌) · app/hf.py(윈도 인증서 저장소)
+      - id: S12-2
+        title: 후임자에게 넘기기 — 넘기는 방법 안내 · 옮기기 파일 경고 · 받은 파일 열기 · 잘못된 파일 안내
+        status: done
+        done: 2026-11-06
+        note: web/js/handoff.js · projects.js · documents.js · app/package.py(is_package)
+      - id: S12-3
+        title: 게시 뒤 저장해도 인수 확인 가능 · 게시한 판 읽기 · 완료 보고에 인수 확인
+        status: done
+        done: 2026-11-06
+        note: app/handover/store.py(_human_view, acknowledgement) · successor.js(readSection)
+      - id: S12-4
+        title: 날짜 — 기한 지난 일 · 오늘 기준 30일 · 달력 파일에서 지난 일 제외 · 달력 칸 제목 깨짐
+        status: done
+        done: 2026-11-06
+        note: app/handover/dates.py(upcoming, overdue_date) · export.py · api/handover.py(short_title)
+      - id: S12-5
+        title: 비개발자 안내(사용안내.html) · README 순서 · 구동안내서 틀린 내용·분량 · 이름 통일
+        status: done
+        done: 2026-11-06
+        note: 안내서 버튼 이름은 tests/test_guide.py 가 화면과 대조. 이름 통일은 결과물 묶음(ZIP) · 옮기기 파일(.baton.zip) · 게시한 판
 
   - id: S8
     title: 배포·제출

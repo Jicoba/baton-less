@@ -4,10 +4,10 @@ import { api, waitJob } from "../api.js";
 import { aiLock, capabilities, showSource } from "../ai.js";
 import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, icon, modal, mount, progressBar, raw, splitPath, toast } from "../ui.js";
 
-const DEID_LABEL = { pdf: "비식별 PDF", hwp: "비식별 한글(HWPX)", hwpx: "비식별 한글(HWPX)", docx: "비식별 한글(HWPX)",
+const DEID_LABEL = { pdf: "비식별 PDF", hwp: "비식별 한글(HWPX)", hwpx: "비식별 한글(HWPX)", docx: "비식별 한글(HWPX)", odt: "비식별 한글(HWPX)", pptx: "비식별 한글(HWPX)",
   xlsx: "비식별 엑셀", xlsm: "비식별 엑셀", csv: "비식별 CSV" };
 const DEID_HINT = { pdf: "개인정보 자리를 검게 칠하고 글자 층을 없앤 그림 PDF", hwp: "문단·표를 살린 한글 문서", hwpx: "문단·표를 살린 한글 문서",
-  docx: "문단·표를 살린 한글 문서", xlsx: "서식을 유지한 엑셀", xlsm: "서식을 유지한 엑셀", csv: "같은 형식의 CSV" };
+  docx: "문단·표를 살린 한글 문서", odt: "문단·표를 살린 한글 문서", pptx: "문단·표를 살린 한글 문서", xlsx: "서식을 유지한 엑셀", xlsm: "서식을 유지한 엑셀", csv: "같은 형식의 CSV" };
 
 const TYPES = [["PERSON", "이름"], ["MOBILE", "휴대전화"], ["PHONE", "전화번호"], ["EMAIL", "이메일"], ["RRN", "주민등록번호"],
   ["FRN", "외국인등록번호"], ["ACCOUNT", "계좌번호"], ["CARD", "카드번호"], ["PASSPORT", "여권번호"], ["DRIVER", "운전면허번호"],

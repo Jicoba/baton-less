@@ -14,7 +14,7 @@ from ..llm import capabilities
 from ..db import get_db
 from ..handover import draft, qa, questions, store, summarize
 from ..handover.classify import KIND_LABELS, ensure_kinds
-from ..handover.dates import next_occurrence
+from ..handover.dates import is_finished, overdue_date, upcoming
 from ..handover.export import (calendar_ics, contacts_xlsx, package_zip, report_hwpx, report_markdown, to_hwpx_bytes,
                                to_markdown, version_label)
 from ..jobs import JobBusy, job_out, start_job
@@ -156,7 +156,9 @@ class StatusIn(BaseModel):
 @router.get("/projects/{pid}/handover/readiness")
 def readiness(pid: int, db: Session = Depends(get_db)):
     """승인 전 점검: 확인하지 않은 검증 필요·충돌·누락(막음)과 참고할 것."""
-    return store.readiness(store.mark_stale(db, pid, _handover_or_404(db, pid).content))
+    open_q = db.scalar(select(func.count(HandoverQuestion.id)).where(HandoverQuestion.project_id == pid,
+                                                                     HandoverQuestion.status == "open")) or 0
+    return store.readiness(store.mark_stale(db, pid, _handover_or_404(db, pid).content)) | {"questions_open": open_q}
 
 
 @router.post("/projects/{pid}/handover/status")
@@ -274,17 +276,18 @@ def report_file(pid: int, format: str = "hwpx", db: Session = Depends(get_db)):
     """인수인계 완료 보고(기안문) 초안: format=hwpx(한글) | md."""
     h, content, published, name, open_q = _for_successor(db, pid)
     version = version_label(h, published)
+    ack = store.acknowledgement(db, h)
     if format == "md":
-        return download(report_markdown(h, content, version, open_q).encode("utf-8"), f"인수인계_결과_보고_{name}.md",
+        return download(report_markdown(h, content, version, open_q, ack).encode("utf-8"), f"인수인계_결과_보고_{name}.md",
                         "text/markdown; charset=utf-8")
-    return download(report_hwpx(h, content, version, open_q), f"인수인계_결과_보고_{name}.hwpx", "application/hwp+zip")
+    return download(report_hwpx(h, content, version, open_q, ack), f"인수인계_결과_보고_{name}.hwpx", "application/hwp+zip")
 
 
 @router.get("/projects/{pid}/handover/package")
 def package_file(pid: int, db: Session = Depends(get_db)):
-    """이관 꾸러미 ZIP: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글)."""
+    """결과물 묶음 ZIP: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글)."""
     h, content, published, name, open_q = _for_successor(db, pid)
-    return download(package_zip(h, content, published, name, open_q), f"{name}_인수인계_꾸러미.zip", "application/zip")
+    return download(package_zip(h, content, published, name, open_q, store.acknowledgement(db, h)), f"{name}_인수인계_결과물.zip", "application/zip")
 
 
 _DATE_BITS = re.compile(r"(?:20\d{2}\s*[.\-/년]\s*)?\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*[.일]?\s*(?:\([월화수목금토일]\))?"
@@ -293,9 +296,10 @@ _DATE_BITS = re.compile(r"(?:20\d{2}\s*[.\-/년]\s*)?\d{1,2}\s*[.\-/월]\s*\d{1,
 
 def short_title(text: str, limit: int = 30) -> str:
     """달력 칸에 쓸 짧은 제목: 날짜 표현을 빼고 앞부분을 낱말 경계에서 자른다(전체 글은 항목을 누르면 보인다)."""
-    t = re.sub(r"\(\s*\)", "", _DATE_BITS.sub(" ", text))
+    t = re.sub(r"\(\s*[~\-–]?\s*\)", "", _DATE_BITS.sub(" ", text))
     t = re.sub(r"\s+", " ", t).strip(" ·,:;-—()[]")
-    t = re.sub(r"(^|[·,]\s*)(?:까지|부터|에|경|중)\s+", r"", t)  # 날짜를 뺀 자리에 남은 조사
+    t = re.sub(r"(^|[·,]\s*)(?:까지|부터|에|경|중)\s+", r"\1", t)  # 날짜를 뺀 자리에 남은 조사
+    t = re.sub(r"\s(?:까지|부터)(?=\s)", "", t)
     if len(t) <= limit:
         return t or text[:limit]
     cut = t.rfind(" ", 0, limit)
@@ -333,40 +337,51 @@ def calendar(pid: int, db: Session = Depends(get_db)):
 
 @router.get("/projects/{pid}/successor")
 def successor_home(pid: int, db: Session = Depends(get_db)):
-    """후임자 홈: 인계일부터 30일 안 마감(D-day) · 이번 달·다음 달 할 일 · 현안 · 먼저 인사할 관계자 · 질문함 · 인수 확인."""
+    """후임자 홈: 오늘부터 30일 안 할 일(D-day) · 기한 지난 일 · 이번 달·다음 달 할 일 · 현안 · 먼저 인사할 관계자 · 질문함 · 인수 확인 · 읽을 내용."""
     get_project_or_404(db, pid)
     h = store.get(db, pid)
     content, basis = store.published_content(db, h)
     info = (h.info if h else {}) or {}
     today = dt.date.today()
     try:
-        start = dt.date.fromisoformat(info.get("date") or "")
+        handed = dt.date.fromisoformat(info.get("date") or "")
     except ValueError:
-        start = today
+        handed = None
     secs = {s["key"]: s for s in (content or {}).get("sections", [])}
 
     def live(key: str) -> list[dict]:
         return [it for it in secs.get(key, {}).get("items", []) if "missing" not in (it.get("flags") or [])]
 
     def brief(it: dict, **extra) -> dict:
-        return {"id": it["id"], "text": it["text"], "flags": it.get("flags", []), "citations": it.get("citations", [])} | extra
+        flags = [f for f in it.get("flags", []) if it.get("review") != "confirmed" or f in ("missing", "memo_only")]  # 전임자가 확인한 곳은 다시 경고하지 않는다
+        return {"id": it["id"], "text": it["text"], "flags": flags, "citations": it.get("citations", [])} | extra
 
-    soon, months = [], {today.month: [], today.month % 12 + 1: []}
+    soon, overdue, months = [], [], {today.month: [], today.month % 12 + 1: []}
     for it in live("schedule"):
         d = it.get("data") or {}
+        rec = d.get("recurrence") or "once"
+        if is_finished(it["text"]):
+            continue
         for m in [m for m in (d.get("months") or [d.get("month")]) if m]:
             if int(m) in months:
                 months[int(m)].append(brief(it, display=d.get("display", "")))
-            when = next_occurrence(int(m), d.get("day"), start, d.get("year")) if d.get("day") else None
-            if when and (when - start).days <= 30:
+            if not d.get("day"):
+                continue
+            when = upcoming(int(m), d["day"], rec, d.get("year"), today)
+            if when and (when - today).days <= 30:
                 soon.append(brief(it, display=d.get("display", ""), date=when.isoformat(), d_day=(when - today).days,
                                   deadline=bool(d.get("deadline"))))
+            past = overdue_date(int(m), d["day"], rec, d.get("year"), today)
+            if past and d.get("deadline"):
+                overdue.append(brief(it, display=d.get("display", ""), date=past.isoformat(), days=(today - past).days))
     soon.sort(key=lambda x: x["date"])
+    overdue.sort(key=lambda x: x["date"])
     contacts = [brief(it, data={k: (it.get("data") or {}).get(k) for k in ("name", "title", "org", "phones", "emails")})
                 for it in live("contacts")][:8]
     qs = questions.listing(db, db.get(Project, pid))["counts"]
-    return {"basis": basis, "published": bool(h and h.published_version), "info": info, "start": start.isoformat(),
-            "today": today.isoformat(), "soon": soon[:15],
+    return {"basis": basis, "published": bool(h and h.published_version), "info": info, "start": (handed or today).isoformat(),
+            "has_date": bool(handed), "today": today.isoformat(), "soon": soon[:15], "overdue": overdue[:10],
+            "sections": [{"key": s["key"], "title": s["title"], "items": [brief(it) for it in s.get("items", [])]} for s in secs.values()],
             "months": [{"month": m, "items": v[:10]} for m, v in months.items()],
             "issues": [brief(it) for it in live("issues")][:8], "contacts": contacts, "questions": qs,
             "acks": store.ack_status(db, h) if h else None, "status": h.status if h else ""}

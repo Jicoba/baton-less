@@ -11,6 +11,8 @@ import datetime as dt
 import re
 from collections.abc import Sequence
 
+from .draft import item_flag_text
+
 ROMAN = "Ⅰ Ⅱ Ⅲ Ⅳ Ⅴ Ⅵ Ⅶ Ⅷ Ⅸ Ⅹ Ⅺ Ⅻ ⅩⅢ ⅩⅣ ⅩⅤ ⅩⅥ".split()
 NAVY, BAND, HEAD, BOX = "#1F3864", "#DCE6F2", "#E7ECF4", "#F2F2F2"
 GRAY, RED, LINE = "#666666", "#C00000", "#7F7F7F"
@@ -133,7 +135,8 @@ def build(title: str, info: dict, content: dict, version: str, *, flag_labels: d
     secs = content.get("sections", [])
     items = [it for s in secs for it in s.get("items", [])]
     cited = sum(1 for it in items if it.get("citations"))
-    flagged = sum(1 for it in items if set(it.get("flags", [])) & {"unverified", "conflict", "uncertain", "missing"})
+    flagged = sum(1 for it in items if set(it.get("flags", [])) & {"unverified", "conflict", "uncertain", "missing"}
+                  and (it.get("review") != "confirmed" or "missing" in it.get("flags", [])))  # 확인한 곳은 세지 않는다
     files = {c.get("rel_path") for it in items for c in it.get("citations") or [] if c.get("rel_path")}
     task, d = info.get("task") or "", dt.date.today()
     today = f"{d.year}. {d.month}. {d.day}."  # 공문서 날짜 표기(앞자리 0 없음)
@@ -174,7 +177,7 @@ def build(title: str, info: dict, content: dict, version: str, *, flag_labels: d
                              ", ".join(d.get("emails", [])), (d.get("roles") or [""])[0][:60]])
             t = w.table(rows, [3.2, 1.8, 2.6, 3.4, 4.6, 4.4])
             for ri, it in enumerate(its, 1):
-                if fl := _flags(it.get("flags", []), flag_labels):  # 이름 칸은 짧게 — 표시는 담당 업무 칸 끝에
+                if fl := item_flag_text(it, flag_labels):  # 이름 칸은 짧게 — 표시는 담당 업무 칸 끝에
                     w.cell(t, ri, 5, rows[ri][5], "td", [(" " + fl, "flag")])
             names = sorted({(c.get("rel_path") or "").rsplit("/", 1)[-1] for it in its for c in it.get("citations") or []} - {""})
             if names:
@@ -186,13 +189,13 @@ def build(title: str, info: dict, content: dict, version: str, *, flag_labels: d
             t = w.table(rows, [3.2, 9, 3.8])
             for ri, it in enumerate(its, 1):
                 w.cell(t, ri, 2, rows[ri][2], "td_src")
-                if fl := _flags(it.get("flags", []), flag_labels):
+                if fl := item_flag_text(it, flag_labels):
                     w.cell(t, ri, 1, it["text"], "td", [(" " + fl, "flag")])
         else:
             for it in its:
                 p = w.para("", "item", left=2, hanging=4.5, before=4, line=160,
                            align="LEFT" if PATHISH.search(it["text"]) else None)
-                w.runs(p, [("□ " + it["text"], "item"), (" " + _flags(it.get("flags", []), flag_labels), "flag")])
+                w.runs(p, [("□ " + it["text"], "item"), (" " + item_flag_text(it, flag_labels), "flag")])
                 if src := _src(it):
                     w.para(src, "src", left=6.5, line=130, align="LEFT")
         if sec.get("note"):

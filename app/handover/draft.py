@@ -241,6 +241,15 @@ _ANCHOR_STOP = {
     "검토", "작성", "준비", "실시", "진행", "처리", "기한", "마감", "주시기", "바랍니다", "드리겠습니다", "합니다",
     "문서번호", "문서", "시행일자", "시행", "수신", "붙임", "양식", "제목", "기안자", "기안",
 }
+
+
+def item_flag_text(it: dict, labels: dict[str, str] | None = None) -> str:
+    """문서에 적을 표시 글. 전임자가 확인한 검증 필요·충돌·불확실은 [전임자 확인]으로 적는다."""
+    labels = labels or FLAG_LABELS
+    flags, checked = it.get("flags") or [], {"unverified", "conflict", "uncertain"}
+    done = it.get("review") == "confirmed" and bool(checked & set(flags))
+    text = " ".join(f"[{labels[f]}]" for f in flags if f in labels and not (done and f in checked))
+    return f"{text} [전임자 확인]".strip() if done else text
 _PARTICLE = re.compile(r"(에서|으로|까지|부터|을|를|은|는|이|가|의|에|로|와|과|도|만)$")
 
 

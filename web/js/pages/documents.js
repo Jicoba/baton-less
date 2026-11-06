@@ -1,6 +1,7 @@
 // ① 자료 투입·문서: 폴더째 올리기(선택·끌어놓기·ZIP) → 처리 진행률 → 문서 목록
 import { api, waitJob } from "../api.js";
 import { aiLock, capabilities } from "../ai.js";
+import { packageDialog } from "../handoff.js";
 import { $, $$, fmtBadge, fmtBytes, fmtNum, html, icon, modal, mount, progressBar, splitPath, stackBar, statusBadge, toast } from "../ui.js";
 
 const MB = 1024 * 1024;
@@ -41,11 +42,11 @@ export async function render(main, { project, refreshNav }) {
     <div class="page-head">
       <div>
         <h1>자료</h1>
-        <p class="sub">업무 폴더를 통째로 올리면 하위 파일(HWP·HWPX·PDF·엑셀·워드·ODT·PPTX·텍스트·메일)을 추출하고, 개인정보를 찾고, 검색용 벡터를 만듭니다. HWP 는 HWPX 로 바꿔 처리합니다.</p>
+        <p class="sub">업무 폴더를 통째로 올리면 하위 파일(한글·PDF·엑셀·워드·ODT·PPTX·텍스트·메일·그림)의 내용을 읽고, 개인정보를 찾고, 검색을 준비합니다.</p>
       </div>
       <div class="actions">
-        <a class="btn" href="/api/projects/${pid}/package" title="원본·추출 결과·검색 벡터·인수인계서(판 기록)·질의응답·질문함을 한 파일(.baton.zip)로 — 후임자 PC 의 [프로젝트 → 다른 PC 에서 가져오기]로 엽니다">다른 PC 로 옮기기</a>
-        <a class="btn" href="/api/projects/${pid}/markdown?deid=true" title="표·제목을 살린 마크다운(개인정보 가림) — 다른 AI 도구에 넣거나 후임자가 읽기 좋게">마크다운 ZIP(비식별)</a>
+        <button class="btn" id="move-pkg" title="원본·인수인계서(판 기록)·질의응답·질문함을 한 파일(.baton.zip)로 — 후임자 PC 의 [전임자에게 받은 파일 열기]로 엽니다">다른 PC 로 옮기기</button>
+        <a class="btn" href="/api/projects/${pid}/markdown?deid=true" title="표·제목을 살린 글 파일(.md, 개인정보 가림) — 다른 AI 도구에 넣거나 읽기 좋게">개인정보 가린 글 묶음(ZIP)</a>
         <button class="btn" id="reprocess" title="모든 문서를 처음부터 다시 추출합니다">전체 다시 처리</button>
         <button class="btn danger" id="delete-project">프로젝트 삭제</button>
       </div>
@@ -57,7 +58,7 @@ export async function render(main, { project, refreshNav }) {
         ${icon("upload", "drop-ico")}
         <div class="big">업무 폴더를 여기에 끌어다 놓으세요</div>
         <div class="muted small">하위 폴더까지 모두 읽습니다 · ZIP 도 됩니다 · USB·외장 디스크도 됩니다(드라이브 전체보다 업무 폴더를 고르세요) · 원본 파일은 바뀌지 않습니다(읽기 전용)</div>
-        <div class="tiny faint" style="margin-top:2px">지원하는 형식만 보내고 나머지는 목록에만 남깁니다 · 추출·개인정보 찾기·검색 벡터 계산은 이 PC 에서 AI 없이 합니다(AI 는 초안·질의응답에서 누를 때만)</div>
+        <div class="tiny faint" style="margin-top:2px">지원하는 형식만 보내고 나머지는 목록에만 남깁니다 · 내용 읽기·개인정보 찾기·검색 준비는 이 PC 에서 AI 없이 합니다(AI 는 초안·질의응답에서 누를 때만)</div>
         <div class="tiny faint" id="limits" style="margin-top:4px"></div>
         <div class="row">
           <button class="btn primary" id="pick-folder">폴더 선택</button>
@@ -105,7 +106,7 @@ export async function render(main, { project, refreshNav }) {
     // 막을 일: 프로젝트 총량 · 파일 수 · 디스크 여유
     const stops = [];
     if (rules.max_project_mb && rules.stored_mb + size / MB > rules.max_project_mb) {
-      stops.push(`이 프로젝트에 더 저장할 수 있는 양은 ${fmtNum(Math.max(0, Math.floor(rules.max_project_mb - rules.stored_mb)))}MB 입니다(한도 ${fmtNum(rules.max_project_mb)}MB). 하위 폴더만 고르거나 .env 의 MAX_PROJECT_MB 를 늘리세요.`);
+      stops.push(`이 프로젝트에 더 저장할 수 있는 양은 ${fmtNum(Math.max(0, Math.floor(rules.max_project_mb - rules.stored_mb)))}MB 입니다(한도 ${fmtNum(rules.max_project_mb)}MB). 하위 폴더만 고르거나 설치한 분에게 한도를 늘려 달라고 하세요.`);
     }
     if (rules.max_files && rules.files + picked.length > rules.max_files) {
       stops.push(`이 서버는 프로젝트 하나에 파일 ${fmtNum(rules.max_files)}개까지 처리합니다(지금 ${fmtNum(rules.files)}개).`);
@@ -136,6 +137,9 @@ export async function render(main, { project, refreshNav }) {
   };
 
   const setPicked = async (list) => {
+    if (list.some(({ path }) => path.toLowerCase().endsWith(".baton.zip"))) {
+      return toast("이 파일은 전임자가 보낸 옮기기 파일입니다. [프로젝트] 화면의 [전임자에게 받은 파일 열기]로 여세요.", true);
+    }
     try {
       rules = await api.get(`/projects/${pid}/upload-rules`);
     } catch (err) { return toast(err.message, true); }
@@ -149,9 +153,14 @@ export async function render(main, { project, refreshNav }) {
     if (!picked.length && !skipped.length) toast("올릴 파일이 없습니다.", true);
     else if (!picked.length) toast("처리할 수 있는 형식의 파일이 없습니다(제외 목록만 남길 수 있음).", true);
     showPicked();
+    if (picked.length) {  // 요약과 [올리고 처리 시작]이 화면 아래에 나타나므로 그리로 데려간다
+      $("#pick-summary").scrollIntoView({ block: "center", behavior: "smooth" });
+      toast(`파일 ${fmtNum(picked.length)}개를 골랐습니다. [올리고 처리 시작]을 눌러 주세요.`);
+    }
   };
 
   // 폴더·파일 선택
+  $("#move-pkg").onclick = () => packageDialog(pid, project.stats?.pii);
   $("#pick-folder").onclick = () => $("#folder-input").click();
   $("#pick-files").onclick = () => $("#file-input").click();
   $("#folder-input").onchange = (e) => setPicked([...e.target.files].map((f) => ({ file: f, path: f.webkitRelativePath || f.name })));
@@ -270,6 +279,7 @@ export async function render(main, { project, refreshNav }) {
     else toast(final.message || "처리 완료");
     await loadDocs();
     refreshNav();
+    $("#next-step")?.firstElementChild?.scrollIntoView({ block: "center", behavior: "smooth" });  // 끝났으면 다음 할 일로
   }
 
   async function loadDocs() {
@@ -279,8 +289,8 @@ export async function render(main, { project, refreshNav }) {
     // 처음 쓰는 사람에게 다음 할 일: 자료 처리가 끝났고 초안이 없으면 인수인계서로 이끈다
     const next = $("#next-step");
     if (next) mount(next, p.stats.done && !p.handover && !p.job ? html`<div class="next-step">
-      <div><b>자료 준비가 끝났습니다</b><span class="muted"> — 문서 ${fmtNum(p.stats.done)}개를 읽었습니다. 다음은 인수인계서 초안입니다(AI 없이 몇 초).</span></div>
-      <a class="btn primary" href="#/p/${pid}/handover">인수인계서 초안 만들기 →</a></div>` : "");
+      <div><b>자료 준비가 끝났습니다</b><span class="muted"> — 문서 ${fmtNum(p.stats.done)}개를 읽었습니다.${p.stats.pii ? ` 개인정보 ${fmtNum(p.stats.pii)}건을 찾았으니 잘못 찾은 것이 있는지 살펴본 뒤 초안을 만드세요.` : ""} 초안은 AI 없이 몇 초면 됩니다.</span></div>
+      <div class="row" style="gap:8px">${p.stats.pii ? html`<a class="btn" href="#/p/${pid}/pii">개인정보 살펴보기</a>` : ""}<a class="btn primary" href="#/p/${pid}/handover">인수인계서 초안 만들기 →</a></div></div>` : "");
     renderTable();
     const btn = $("#classify-ai");
     if (btn && caps && !caps.features.classify.available) {
@@ -329,11 +339,11 @@ export async function render(main, { project, refreshNav }) {
       <div class="stats">
         <div class="stat"><div class="label">문서</div><div class="value">${fmtNum(s.documents)}</div>
           <div class="detail">처리 ${s.done} · 제외 ${s.skipped} · 실패 ${s.failed}${s.pending ? ` · 대기 ${s.pending}` : ""}</div></div>
-        <div class="stat"><div class="label">검색 단위</div><div class="value">${fmtNum(s.chunks)}</div>
-          <div class="detail">벡터 ${s.chunks ? Math.round(100 * s.vectors / s.chunks) : 0}% 계산됨</div></div>
+        <div class="stat"><div class="label">찾아볼 수 있는 내용</div><div class="value">${fmtNum(s.chunks)}</div>
+          <div class="detail">검색 준비 ${s.chunks ? Math.round(100 * s.vectors / s.chunks) : 0}%</div></div>
         <div class="stat"><div class="label">개인정보</div><div class="value">${fmtNum(s.pii)}<small>건</small></div><div class="detail"><a href="#/p/${pid}/pii">검토하기 →</a></div></div>
-        <div class="stat"><div class="label">HWP → HWPX</div><div class="value">${hwp}<small>개</small></div>
-          <div class="detail">${!hwp ? "HWP 문서 없음" : converted >= hwp ? "모두 HWPX 변환본으로 처리" : `변환본 ${converted}개 · 나머지는 열 때 변환`}</div></div>
+        <div class="stat"><div class="label">한글 파일 변환</div><div class="value">${hwp}<small>개</small></div>
+          <div class="detail">${!hwp ? "HWP 문서 없음" : converted >= hwp ? "모두 변환해 읽음" : `변환본 ${converted}개 · 나머지는 열 때 변환`}</div></div>
       </div>
       ${done.length ? html`<div class="grid-2" style="margin-bottom:20px">
         <div class="card"><div class="card-head"><h3>형식</h3><span class="right count">${done.length}개</span></div>
@@ -355,7 +365,7 @@ export async function render(main, { project, refreshNav }) {
     if (!docs.length) return mount($("#doc-table"), html`<div class="empty">아직 올린 자료가 없습니다. 위에서 업무 폴더를 올리세요.</div>`);
     mount($("#doc-table"), html`
       <div class="table-wrap"><table class="tbl">
-        <thead><tr><th>파일</th><th>형식</th><th title="공식문서·개인메모 등 — 눌러서 바꿀 수 있습니다">성격</th><th>상태</th><th class="num">추출 단위</th><th class="num">개인정보</th><th class="num">크기</th></tr></thead>
+        <thead><tr><th>파일</th><th>형식</th><th title="공식문서·개인메모 등 — 눌러서 바꿀 수 있습니다">성격</th><th>상태</th><th class="num">읽은 내용</th><th class="num">개인정보</th><th class="num">크기</th></tr></thead>
         <tbody>${rows.map((d) => {
           const [dir, name] = splitPath(d.rel_path);
           const clickable = d.status === "done";
@@ -475,7 +485,7 @@ export async function render(main, { project, refreshNav }) {
     if (l.max_project_mb) parts.push(`프로젝트당 ${fmtNum(l.max_project_mb)}MB`);
     if (l.max_files) parts.push(`프로젝트당 ${l.max_files}개`);
     const el = $("#limits");
-    if (el) el.textContent = `이 ${l.max_files ? "서버" : "PC"}의 처리 한도: ${parts.join(" · ")} (한도는 실행하는 PC·서버 사양에 맞게 config.yaml·.env 에서 바꿉니다)`;
+    if (el) el.textContent = `이 ${l.max_files ? "서버" : "PC"}의 처리 한도: ${parts.join(" · ")} (설치한 분이 바꿀 수 있습니다)`;
   }).catch(() => {});
   return () => { stopped = true; };
 }

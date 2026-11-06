@@ -163,10 +163,22 @@ def check_base(db: Session, h: Handover, base_version: int | None, allow_generat
     """
     if base_version is None or base_version == h.version_no:
         return False
-    newer = _actions_after(db, h, base_version)
+    newer = [a for a in _actions_after(db, h, base_version) if a != "acknowledge"]  # 인수 확인은 내용을 바꾸지 않는다
+    if not newer:
+        return False
     if allow_generate and newer and all(a == "generate" for a in newer):
         return True
     raise StaleEdit(f"다른 곳에서 먼저 저장했습니다(지금 v{h.version_no}, 화면은 v{base_version}). 다시 불러온 뒤 고쳐 주세요.")
+
+
+def _human_view(content: dict) -> list:
+    """사람이 화면에서 바꿀 수 있는 값만 모은다. 출처는 저장할 때 모양이 정리되므로(_clean_citation) 문서·위치만 비교한다."""
+    return [(s["key"], s.get("review"), s.get("note") or "",
+             [(it.get("id"), it.get("text"), sorted(it.get("flags") or []), it.get("review"),
+               [(c.get("document_id"), c.get("label") or "") for c in it.get("citations") or []],
+               (it.get("data") or {}).get("month") or None, (it.get("data") or {}).get("day") or None)
+              for it in s.get("items", [])])
+            for s in content.get("sections", [])]
 
 
 def apply_edit(db: Session, h: Handover, payload: dict, author: str, comment: str = "",
@@ -176,6 +188,7 @@ def apply_edit(db: Session, h: Handover, payload: dict, author: str, comment: st
     화면이 읽은 판 뒤에 AI 초안만 새로 생겼으면(규칙 초안을 검토하는 사이 AI 다듬기가 끝난 경우), 화면에서 고치거나 확인한
     항목을 AI 결과에 합쳐 저장한다(keep_human). 그사이 사람이 저장했으면 StaleEdit.
     """
+    before = _human_view(h.content)
     if check_base(db, h, base_version, allow_generate=True):
         base = revision(db, h, base_version)
         client = {s["key"]: s for s in edited_content(db, h, base.content if base else h.content, payload)["sections"]}
@@ -187,7 +200,8 @@ def apply_edit(db: Session, h: Handover, payload: dict, author: str, comment: st
         h.info = clean_info(payload["info"])
     if payload.get("title"):
         h.title = str(payload["title"]).strip()[:300]
-    if h.status in ("draft", "approved", "published", "acknowledged"):
+    # 인계·인수 정보만 적은 저장(게시 뒤 후임자 이름·인계일)은 상태를 되돌리지 않는다
+    if h.status in ("draft", "approved", "published", "acknowledged") and _human_view(h.content) != before:
         h.status = "in_review"
     _revision(db, h, "save", author, comment)
     db.commit()
@@ -254,6 +268,7 @@ def edited_content(db: Session, h: Handover, base: dict, payload: dict) -> dict:
     return {"sections": sections}
 
 
+KST = dt.timezone(dt.timedelta(hours=9))  # 공문에 적는 날짜는 서버 시간대(웹 체험판은 UTC)와 상관없이 한국 시각으로
 BLOCKING_FLAGS = ("unverified", "conflict", "missing")  # 승인 전에 확인(또는 고치기)해야 하는 표시
 OVERRIDE_PREFIX = "확인하지 않은 항목"
 
@@ -293,14 +308,15 @@ def set_status(db: Session, h: Handover, action: str, author: str, comment: str 
         if h.status != "approved":
             raise ValueError("전임자가 승인한 뒤에 게시할 수 있습니다.")
         h.status, h.published_at = "published", _now()
-    elif action == "acknowledge":  # 후임자: 게시판의 모든 섹션을 확인한 뒤
-        if h.status != "published" or not h.published_version:
+    elif action == "acknowledge":  # 후임자: 게시한 판의 모든 섹션을 확인한 뒤(그 뒤 전임자가 고치는 중이어도 게시한 판 기준)
+        if not h.published_version:
             raise ValueError("후임자에게 게시한 뒤에 인수 확인을 할 수 있습니다.")
         if not (author or "").strip():
             raise ValueError("인수하는 후임자 이름을 적어 주세요.")
         if left := [s["title"] for s in ack_status(db, h)["sections"] if not s["acked_by"]]:
             raise NotReady(f"확인하지 않은 섹션이 {len(left)}개 있습니다: {', '.join(left[:4])}")
-        h.status = "acknowledged"
+        if h.status == "published":  # 전임자가 새 판을 고치거나 승인해 둔 중이면 그 상태를 지킨다(확인 사실은 판 기록으로 남음)
+            h.status = "acknowledged"
     elif action == "reopen":
         h.status = "in_review"
     else:
@@ -312,6 +328,16 @@ def set_status(db: Session, h: Handover, action: str, author: str, comment: str 
     return h
 
 
+def acknowledgement(db: Session, h: Handover) -> dict:
+    """지금 게시한 판을 후임자가 인수 확인했으면 {by, at}, 아니면 {}. 다시 게시하면 새 판 기준으로 처음부터 한다."""
+    if not h.published_version:
+        return {}
+    rev = db.scalar(select(HandoverRevision).where(HandoverRevision.handover_id == h.id, HandoverRevision.action == "acknowledge",
+                                                   HandoverRevision.version_no > h.published_version)
+                    .order_by(HandoverRevision.version_no.desc()).limit(1))
+    return {"by": rev.author, "at": rev.created_at.astimezone(KST).date().isoformat()} if rev else {}
+
+
 def ack_status(db: Session, h: Handover) -> dict:
     """게시판의 섹션별 인수 확인 상태."""
     content, _ = published_content(db, h)
@@ -320,8 +346,9 @@ def ack_status(db: Session, h: Handover) -> dict:
     secs = [{"key": s["key"], "title": s["title"], "items": len(s.get("items", [])),
              "acked_by": acks[s["key"]].by if s["key"] in acks else "", "acked_at": acks[s["key"]].at if s["key"] in acks else None}
             for s in (content or {}).get("sections", [])] if h.published_version else []
+    ack = acknowledgement(db, h)
     return {"version_no": h.published_version, "sections": secs, "done": bool(secs) and all(s["acked_by"] for s in secs),
-            "acknowledged": h.status == "acknowledged"}
+            "acknowledged": bool(ack), "acknowledged_by": ack.get("by", ""), "acknowledged_at": ack.get("at", "")}
 
 
 def ack_section(db: Session, h: Handover, section_key: str, by: str, undo: bool = False) -> dict:
@@ -362,7 +389,7 @@ def published_content(db: Session, h: Handover | None) -> tuple[dict | None, str
     if h is None:
         return None, ""
     if h.published_version and (rev := revision(db, h, h.published_version)):
-        return rev.content, f"게시판 v{h.published_version}"
+        return rev.content, f"게시한 판 v{h.published_version}"
     return h.content, f"{STATUS_LABELS.get(h.status, h.status)} v{h.version_no}"
 
 
@@ -432,7 +459,7 @@ def stats(content: dict) -> dict:
             confirmed += it.get("review") == "confirmed"
             ai += it.get("origin") == "llm"
             for f in it.get("flags", []):
-                if f in flags:
+                if f in flags and (f == "missing" or it.get("review") != "confirmed"):  # 전임자가 확인한 곳은 세지 않는다
                     flags[f] += 1
     secs = content.get("sections", [])
     return {"items": items, "cited": cited, "confirmed": confirmed, "ai_items": ai, "flags": flags,

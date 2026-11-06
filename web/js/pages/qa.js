@@ -16,7 +16,7 @@ export async function render(main, { project }) {
   mount(main, html`
     <div class="page-head">
       <div><h1>질의응답</h1>
-        <p class="sub">후임자가 묻는 말에 전임자 자료와 인수인계서(게시판이 있으면 게시판)를 근거로 답합니다. 자료에 없으면 없다고 답합니다.</p></div>
+        <p class="sub">후임자가 묻는 말에 전임자 자료와 인수인계서(게시했으면 게시한 판)를 근거로 답합니다. 자료에 없으면 없다고 답합니다.</p></div>
     </div>
     ${previewNotice(project)}
     ${caps.features.qa.available ? "" : html`<div style="margin-bottom:16px">${aiLock(caps, "qa")}</div>`}
@@ -72,7 +72,7 @@ export async function render(main, { project }) {
       $$("[data-ask]", el).forEach((b) => (b.onclick = async () => {
         try {
           await api.post(`/qa/${a.id}/ask-predecessor`, { by: "" });
-          toast("전임자 질문함에 넣었습니다. 전임자가 답하면 질의응답 근거로도 쓰입니다.");
+          toast("질문함에 적어 두었습니다. 같은 PC·같은 망이 아니면 전임자에게 자동으로 가지 않으니 [질문함]에서 복사해 보내세요.");
           b.disabled = true;
         } catch (err) { toast(err.message, true); }
       }));

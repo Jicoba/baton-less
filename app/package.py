@@ -1,4 +1,4 @@
-"""프로젝트 꾸러미(.baton.zip): 전임자 PC 에서 내보내 후임자 PC 에서 가져온다(사용자 점검 7, docs/06 묶음 D).
+"""옮기기 파일(.baton.zip): 전임자 PC 에서 내보내 후임자 PC 에서 가져온다(사용자 점검 7, docs/06 묶음 D).
 
 담는 것: 원본(+HWP 의 HWPX 변환본) · 문서별 추출 결과(문단·표 행) · 검색 단위·벡터 · 사람이 정한 개인정보 규칙 ·
 인수인계서(지금 내용 · 판 기록 · 인수 확인) · 질의응답 기록 · 전임자 질문함.
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import io
 import json
 import zipfile
 from typing import IO, Any
@@ -28,6 +29,8 @@ from .settings import get_settings
 
 FORMAT, VERSION = "baton-package", 1
 SUFFIX = ".baton.zip"
+CANNOT_OPEN = ("이 파일은 열 수 없습니다. 전임자가 [다른 PC 로 옮기기]로 만든 .baton.zip 파일인지 확인하고, "
+               "받다가 끊겼을 수 있으니 다시 받아 보세요.")
 MB = 1024 * 1024
 OVERHEAD_MB = 200  # 추출 결과·벡터 JSON 몫(원본 총량 한도 위에 더 받아 줌)
 
@@ -84,7 +87,7 @@ def _local(obj: Any, docs: dict[str, Document], chunks: dict[tuple[int, int], in
 # ───────────────────────── 내보내기 ─────────────────────────
 
 def export_package(db: Session, project: Project, out: IO[bytes]) -> dict:
-    """프로젝트를 꾸러미 ZIP 으로 out 에 쓴다. 원본은 하나씩 읽어 메모리를 아낀다."""
+    """프로젝트를 옮기기 파일 ZIP 으로 out 에 쓴다. 원본은 하나씩 읽어 메모리를 아낀다."""
     model_id = get_embedder().model_id
     docs = list(db.scalars(select(Document).where(Document.project_id == project.id).order_by(Document.rel_path)))
     by_id = {d.id: d for d in docs}
@@ -144,35 +147,46 @@ def export_package(db: Session, project: Project, out: IO[bytes]) -> dict:
 
 # ───────────────────────── 가져오기 ─────────────────────────
 
+def is_package(data: bytes) -> bool:
+    """옮기기 파일인가(자료 화면에 잘못 넣는 것을 막는다)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            if zf.getinfo("manifest.json").file_size > MB:
+                return False
+            return json.loads(zf.read("manifest.json")).get("format") == FORMAT
+    except Exception:  # noqa: BLE001 — 암호·손상 등으로 못 읽으면 옮기기 파일이 아니라 보통 ZIP 으로 처리한다
+        return False
+
+
 def _json(zf: zipfile.ZipFile, name: str) -> Any:
     try:
         return json.loads(zf.read(name))
     except KeyError as e:
-        raise PackageError(f"꾸러미에 {name} 가 없습니다.") from e
+        raise PackageError(CANNOT_OPEN) from e
     except ValueError as e:
-        raise PackageError(f"꾸러미의 {name} 를 읽을 수 없습니다.") from e
+        raise PackageError(CANNOT_OPEN) from e
 
 
 def import_package(db: Session, src: IO[bytes], owner: str = "") -> tuple[Project, dict]:
-    """꾸러미를 새 프로젝트로 가져온다. 반환: (프로젝트, {"needs_embedding": 벡터를 다시 계산해야 하는지, ...})."""
+    """옮기기 파일을 새 프로젝트로 가져온다. 반환: (프로젝트, {"needs_embedding": 벡터를 다시 계산해야 하는지, ...})."""
     try:
         zf = zipfile.ZipFile(src)
     except zipfile.BadZipFile as e:
-        raise PackageError("프로젝트 꾸러미(.baton.zip) 파일이 아닙니다.") from e
+        raise PackageError(CANNOT_OPEN) from e
     with zf:
         limit = get_settings().app.max_project_mb
         total = sum(i.file_size for i in zf.infolist())  # 풀었을 때 크기(압축 폭탄 막기)
         if limit and total > (limit + OVERHEAD_MB) * MB:
-            raise PackageError(f"꾸러미를 풀면 {total / MB:,.0f}MB 로, 이 PC 의 프로젝트 한도({limit:,}MB)를 넘습니다(.env MAX_PROJECT_MB).")
+            raise PackageError(f"이 파일을 풀면 {total / MB:,.0f}MB 로, 이 PC 의 프로젝트 한도({limit:,}MB)를 넘습니다(.env MAX_PROJECT_MB).")
         manifest = _json(zf, "manifest.json")
         if manifest.get("format") != FORMAT:
-            raise PackageError("Baton-less 프로젝트 꾸러미가 아닙니다.")
+            raise PackageError(CANNOT_OPEN)
         if int(manifest.get("version", 0)) > VERSION:
-            raise PackageError("더 새로운 Baton-less 에서 만든 꾸러미입니다. 프로그램을 새 판으로 바꾼 뒤 가져오세요.")
+            raise PackageError("더 새로운 Baton-less 에서 만든 파일입니다. 프로그램을 새로 받은 뒤 다시 열어 주세요.")
         entries, body = _json(zf, "documents.json"), _json(zf, "project.json")
 
         info = body.get("project") or {}
-        p = Project(name=f"{(info.get('name') or '가져온 프로젝트')[:180]} (가져옴)", description=info.get("description") or "",
+        p = Project(name=f"{(info.get('name') or '가져온 프로젝트').removesuffix(' (가져옴)')[:180]} (가져옴)", description=info.get("description") or "",
                     pii_policy=info.get("pii_policy") or {}, owner=owner)
         db.add(p)
         db.flush()
@@ -190,7 +204,7 @@ def import_package(db: Session, src: IO[bytes], owner: str = "") -> tuple[Projec
             if isinstance(snap.get("original"), int):
                 data = zf.read(f"originals/{snap['original']}")
                 if hashlib.sha256(data).hexdigest() != doc.sha256:
-                    raise PackageError(f"꾸러미 안의 원본이 손상되었습니다: {rel}")
+                    raise PackageError(f"옮기기 파일 안의 원본이 손상되었습니다: {rel}")
                 conv = zf.read(f"converted/{snap['original']}") if snap.get("converted") else None
                 db.add(DocumentFile(document_id=doc.id, data=data, converted=conv))
             _restore_document(db, doc, snap, use_vectors)

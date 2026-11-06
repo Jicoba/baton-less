@@ -10,8 +10,8 @@ import zipfile
 
 from ..export import Block, to_hwpx
 from . import hwpx_doc
-from .dates import RECURRENCE_LABEL, next_occurrence
-from .draft import FLAG_LABELS
+from .dates import RECURRENCE_LABEL, is_finished, upcoming
+from .draft import FLAG_LABELS, item_flag_text
 from .store import STATUS_LABELS, readiness
 
 INFO_ROWS = [("org", "기관"), ("dept", "부서"), ("task", "담당 업무"), ("predecessor", "인계자(전임자)"),
@@ -42,7 +42,7 @@ def _flag_names(flags: list[str]) -> str:
 
 
 def _flags(it: dict) -> str:
-    return _flag_names(it.get("flags", []))
+    return item_flag_text(it)
 
 
 def version_label(h, published: bool) -> str:
@@ -80,7 +80,7 @@ def to_markdown(h, content: dict, published: bool) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-# ───────────────────────── 후임자용 내려받기: 달력(ICS) · 연락망(엑셀) · 완료 보고(기안문) · 꾸러미 ─────────────────────────
+# ───────────────────────── 후임자용 내려받기: 달력(ICS) · 연락망(엑셀) · 완료 보고(기안문) · 결과물 묶음 ─────────────────────────
 
 _RRULE = {"yearly": "FREQ=YEARLY", "monthly": "FREQ=MONTHLY", "quarterly": "FREQ=MONTHLY;INTERVAL=3",
           "half": "FREQ=MONTHLY;INTERVAL=6"}
@@ -104,12 +104,9 @@ def _fold(line: str) -> str:
 
 def calendar_ics(content: dict, info: dict, name: str, today: dt.date | None = None) -> str:
     """'시기별 할 일'을 달력 프로그램(Outlook·구글·네이버 달력)에 넣을 iCalendar 로. 해마다 하는 일은 반복 일정으로,
-    마감은 사흘 전 알림을 단다. 날짜(일)가 없는 일은 그달 1일에 '(○월 중)'으로 넣는다."""
+    마감은 사흘 전 알림을 단다. 날짜(일)가 없는 일은 그달 1일에 '(○월 중)'으로 넣는다.
+    지난 일과 '(완료)' 항목은 넣지 않는다(내년 일정으로 잘못 들어가지 않게)."""
     today = today or dt.date.today()
-    try:
-        start = dt.date.fromisoformat(info.get("date") or "")
-    except ValueError:
-        start = today
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Baton-less//업무 달력//KO", "CALSCALE:GREGORIAN",
              f"X-WR-CALNAME:{_ics_text(name)}"]
@@ -118,13 +115,13 @@ def calendar_ics(content: dict, info: dict, name: str, today: dt.date | None = N
             continue
         for it in sec.get("items", []):
             d = it.get("data") or {}
-            if "missing" in (it.get("flags") or []):
+            if "missing" in (it.get("flags") or []) or is_finished(it["text"]):
                 continue
+            rec = d.get("recurrence") or "once"
             for m in [m for m in (d.get("months") or [d.get("month")]) if m]:
-                when = next_occurrence(int(m), d.get("day"), start, d.get("year"))
+                when = upcoming(int(m), d.get("day"), rec, d.get("year"), today)
                 if when is None:
                     continue
-                rec = d.get("recurrence") or "once"
                 summary = it["text"] if d.get("day") else f"({m}월 중) {it['text']}"
                 src = "; ".join(f"{(c.get('rel_path') or c.get('label') or '').rsplit('/', 1)[-1]} {c.get('label', '')}".strip()
                                 for c in (it.get("citations") or [])[:3])
@@ -172,17 +169,20 @@ def contacts_xlsx(content: dict) -> bytes:
     return buf.getvalue()
 
 
-def report_blocks(h, content: dict, version: str, questions_open: int = 0) -> list[Block]:
-    """인수인계 완료 보고(기안문) 본문: 관련 · 인계·인수 내용 · 주요 인계 사항 · 진행 중인 현안 · 미해결 사항 · 붙임."""
+def report_blocks(h, content: dict, version: str, questions_open: int = 0, ack: dict | None = None) -> list[Block]:
+    """인수인계 완료 보고(기안문) 본문: 관련 · 인계·인수 내용 · 주요 인계 사항 · 진행 중인 현안 · 미해결 사항 · 붙임.
+    ack: 후임자의 인수 확인(누가·언제) — 인수자 칸이 비었으면 그 이름을 쓴다."""
     info = h.info or {}
+    ack = ack or {}
     task = info.get("task") or "담당"
     secs = content.get("sections", [])
     out = [Block("paragraph", f"1. 관련: 사무 인계·인수(인계일 {info.get('date') or '-'})"),
            Block("paragraph", f"2. {task} 업무를 아래와 같이 인계·인수하였음을 보고합니다."),
            Block("paragraph", "  가. 인계·인수 내용"),
            Block("table", rows=[["항목", "내용"], ["담당 업무", task], ["인계자", info.get("predecessor") or "-"],
-                                ["인수자", info.get("successor") or "-"], ["입회자", info.get("witness") or "-"],
-                                ["인계일", info.get("date") or "-"], ["인수인계서", version]], header=True),
+                                ["인수자", info.get("successor") or ack.get("by") or "-"], ["입회자", info.get("witness") or "-"],
+                                ["인계일", info.get("date") or "-"], ["인수인계서", version],
+                                ["인수 확인", f"{ack['by']} · {ack['at']}" if ack else "아직 하지 않음"]], header=True),
            Block("paragraph", "  나. 주요 인계 사항"),
            Block("table", rows=[["구분", "항목 수", "확인함", "출처 연결"]] + [
                [s["title"], str(len(s.get("items", []))), str(sum(it.get("review") == "confirmed" for it in s.get("items", []))),
@@ -199,14 +199,14 @@ def report_blocks(h, content: dict, version: str, questions_open: int = 0) -> li
     return out
 
 
-def report_hwpx(h, content: dict, version: str, questions_open: int = 0) -> bytes:
+def report_hwpx(h, content: dict, version: str, questions_open: int = 0, ack: dict | None = None) -> bytes:
     sub = f"{(h.info or {}).get('dept') or ''} · {dt.date.today().isoformat()}".strip(" ·")
-    return to_hwpx(report_blocks(h, content, version, questions_open), "업무 인수인계 결과 보고", sub)
+    return to_hwpx(report_blocks(h, content, version, questions_open, ack), "업무 인수인계 결과 보고", sub)
 
 
-def report_markdown(h, content: dict, version: str, questions_open: int = 0) -> str:
+def report_markdown(h, content: dict, version: str, questions_open: int = 0, ack: dict | None = None) -> str:
     lines = ["# 업무 인수인계 결과 보고", ""]
-    for b in report_blocks(h, content, version, questions_open):
+    for b in report_blocks(h, content, version, questions_open, ack):
         if b.kind == "table":
             lines += ["| " + " | ".join(b.rows[0]) + " |", "|" + " --- |" * len(b.rows[0])]
             lines += ["| " + " | ".join(r) + " |" for r in b.rows[1:]] + [""]
@@ -215,8 +215,8 @@ def report_markdown(h, content: dict, version: str, questions_open: int = 0) -> 
     return "\n".join(lines).rstrip() + "\n"
 
 
-def package_zip(h, content: dict, published: bool, name: str, questions_open: int = 0) -> bytes:
-    """이관 꾸러미: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글) 한 번에."""
+def package_zip(h, content: dict, published: bool, name: str, questions_open: int = 0, ack: dict | None = None) -> bytes:
+    """결과물 묶음: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글) 한 번에."""
     version = version_label(h, published)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -224,6 +224,6 @@ def package_zip(h, content: dict, published: bool, name: str, questions_open: in
         zf.writestr(f"{name}.md", to_markdown(h, content, published))
         zf.writestr("업무_달력.ics", calendar_ics(content, h.info or {}, f"{(h.info or {}).get('task') or name} 업무 달력"))
         zf.writestr("연락망.xlsx", contacts_xlsx(content))
-        zf.writestr("인수인계_결과_보고.hwpx", report_hwpx(h, content, version, questions_open))
+        zf.writestr("인수인계_결과_보고.hwpx", report_hwpx(h, content, version, questions_open, ack))
     return buf.getvalue()
 

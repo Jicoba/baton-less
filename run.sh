@@ -1,6 +1,6 @@
 #!/bin/sh
 # Baton-less 실행(macOS · Linux): uv 가 없으면 설치하고, 실행한 뒤 브라우저를 연다.
-#   sh run.sh          이 PC 에서만. Linux 에 NVIDIA GPU 가 있으면 GPU 판 런타임으로(이 PC 내장 모델이 약 7배 빠름)
+#   sh run.sh          이 PC 에서만. Linux 에 NVIDIA GPU 가 있으면 GPU 판 런타임으로(이 PC 내장 EXAONE 이 약 7배 빠름)
 #   sh run.sh lan      같은 망의 다른 PC 에서도 접속          sh run.sh cpu   GPU 가 있어도 CPU 로
 #   그 밖의 인수는 baton 에 그대로 넘긴다(예: sh run.sh --port 8080)
 set -e

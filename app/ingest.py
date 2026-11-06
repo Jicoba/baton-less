@@ -327,7 +327,7 @@ def process_project(db: Session, project_id: int, progress: Progress | None = No
 
     embedded, embed_note = embed_project(db, project_id, lambda p, m: progress(0.6 + 0.4 * p, m))
     progress(1.0, "완료")
-    msg = f"{len(docs)}개 처리(실패 {failed}) · 개인정보 {pii}건 · 벡터 {embedded}개"
+    msg = f"{len(docs)}개 처리(실패 {failed}) · 개인정보 {pii}건 · 검색 준비 {embedded}건"
     return {"processed": len(docs) - failed, "failed": failed, "pii": pii, "embedded": embedded,
             "message": msg + (f" · {embed_note}" if embed_note else "")}
 
@@ -351,14 +351,14 @@ def embed_project(db: Session, project_id: int | None, progress: Progress | None
         embedder.ensure_ready(lambda p, m: progress(0.3 * p, m))
     except EmbeddingError as e:
         log.warning("임베딩 모델을 준비하지 못했습니다: %s", e)
-        return 0, f"벡터화 건너뜀({e})"
+        return 0, f"검색 준비 건너뜀({e})"
     titles = dict(db.execute(select(Document.id, Document.title)).all())
     done = 0
     batch = max(embedder.batch_size * 2, 16)
     try:
         for i in range(0, len(ids), batch):
             part = list(db.scalars(select(Chunk).where(Chunk.id.in_(ids[i:i + batch]))))
-            progress(0.3 + 0.7 * i / len(ids), f"벡터 계산 중 ({i}/{len(ids)})")
+            progress(0.3 + 0.7 * i / len(ids), f"검색 준비 중 ({i}/{len(ids)})")
             # 외부 서비스로 보낼 때는 개인정보를 가린 글을 보낸다.
             bodies = masked_chunk_texts(db, part) if embedder.profile.external else [c.text for c in part]
             texts = [f"{titles.get(c.document_id, '')} | {c.heading}\n{body}".strip() for c, body in zip(part, bodies)]
@@ -369,7 +369,7 @@ def embed_project(db: Session, project_id: int | None, progress: Progress | None
     except EmbeddingError as e:
         db.rollback()
         log.warning("벡터 계산 중단: %s", e)
-        return done, f"벡터화 중단({e})"
+        return done, f"검색 준비 중단({e})"
     return done, ""
 
 

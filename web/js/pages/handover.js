@@ -2,7 +2,8 @@
 //    → 판 기록(비교·복원) → 내려받기(한글 HWPX · 마크다운). 섹션마다 AI 검토(출처 대조 제안),
 //    같은 망의 다른 PC 에서 새 판을 저장하면 알려 준다(덮어쓰기는 서버가 base_version 으로 막는다)
 import { api, waitJob } from "../api.js";
-import { aiLock, aiOptions, aiSelect, capabilities, picksAI, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
+import { aiOptions, aiSelect, capabilities, picksAI, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
+import { handoffDialog, packageDialog } from "../handoff.js";
 import { $, $$, esc, fmtDate, html, icon, modal, mount, progressBar, raw, ring, stepper, toast } from "../ui.js";
 
 const FLAG = {
@@ -12,7 +13,8 @@ const FLAG = {
   memo_only: ["ready", "개인메모 근거", "공식 문서가 아니라 개인 메모에서만 나온 내용입니다."],
   missing: ["muted", "누락", "자료에서 근거를 찾지 못했습니다. 직접 채우거나 '해당사항 없음'으로 고치세요."],
 };
-const ORIGIN = { llm: ["info", "AI"], rule: ["muted", "규칙"], user: ["ok", "직접 작성"] };
+const ORIGIN = { llm: ["info", "AI"], rule: ["muted", "자동 정리"], user: ["ok", "직접 작성"] };
+const EDIT_AFTER_PUBLISH = "이미 후임자에게 게시한 인수인계서입니다.\n\n계속하면 '검토 중'으로 돌아갑니다. 후임자 화면은 다시 승인·게시할 때까지 지금 게시한 판 그대로입니다.\n\n이어받은 분(후임자)이라면 [취소]를 누르고 후임자 홈을 쓰세요.";
 const STATUS = { draft: ["muted", "초안"], in_review: ["warn", "검토 중"], approved: ["ok", "승인"], published: ["info", "게시"],
   acknowledged: ["ok", "인수 확인"] };
 const INFO = [["org", "기관"], ["dept", "부서"], ["task", "담당 업무"], ["predecessor", "전임자(인계자)"], ["successor", "후임자(인수자)"], ["witness", "입회자(감독자)"], ["date", "인계일"]];
@@ -56,13 +58,14 @@ export async function render(main, { project, refreshNav }) {
         <div class="actions">
           ${h.exists ? html`
             <button class="btn" id="history">판 기록 ${h.revisions.length}</button>
-            <button class="btn" id="downloads" title="인수인계서(한글·마크다운) · 업무 달력 · 연락망 · 완료 보고 · 꾸러미">내려받기</button>` : ""}
+            <button class="btn" id="downloads" title="인수인계서(한글·마크다운) · 업무 달력 · 연락망 · 완료 보고 · 옮기기 파일">내려받기</button>` : ""}
           <button class="btn primary" id="generate">${h.exists ? "다시 만들기" : "초안 만들기"}</button>
         </div>
       </div>
       <div id="job"></div>
       <div id="remote"></div>
       ${h.exists ? statusCard() : emptyCard()}
+      ${h.exists ? handoffCard() : ""}
       ${h.exists ? html`
         <div class="ho-layout">
           <nav class="ho-toc" id="toc" aria-label="섹션 목차">${tocHtml()}</nav>
@@ -74,7 +77,8 @@ export async function render(main, { project, refreshNav }) {
                   html`<button class="${filter === k ? "on" : ""}" data-filter="${k}">${l}</button>`)}
               </div>
               <span class="spacer"></span>
-              <span class="tiny muted">항목을 누르면 고칩니다 · 출처를 누르면 원문이 옆에 열립니다</span>
+              <span class="tiny muted">꼭 볼 곳은 [확인할 곳]입니다. 나머지는 훑어보고, 맞으면 왼쪽 칸에 표시하세요 · 항목을 누르면 고칩니다 · 출처를 누르면 원문이 옆에 열립니다
+                ${project.questions_open ? html` · <a href="#/p/${pid}/questions">전임자 질문 ${project.questions_open}개가 답을 기다립니다 →</a>` : ""}</span>
             </div>
             <div class="stack" style="gap:16px" id="sections">${sections.map(sectionCard)}</div>
           </div>
@@ -92,15 +96,27 @@ export async function render(main, { project, refreshNav }) {
     return html`<div class="card empty" style="padding:40px 20px">
       <div style="font-size:16px;font-weight:700;margin-bottom:6px">아직 인수인계서 초안이 없습니다</div>
       <div class="muted small" style="margin-bottom:14px">올린 자료에서 담당 사무·현안·시기별 할 일·관계자·노하우를 찾아 사무 인계·인수서 서식으로 정리합니다.<br>
-        AI 없이(규칙 기반)도 만들 수 있고, AI(외부 LLM API · LLM 서버)를 쓰면 문장을 다듬습니다.</div>
+        AI 없이도 바로 만들 수 있습니다(자료의 문장·날짜·연락처를 그대로 정리). AI 를 연결하면 문장을 다듬습니다.</div>
       <button class="btn primary" id="generate2">초안 만들기</button></div>`;
   }
 
-  // 확인할 곳: 개인메모 근거 말고 다른 표시가 있거나, 출처 원문이 바뀐 항목
-  const needsLook = (it) => it.flags.some((f) => f !== "memo_only") || (it.citations || []).some((c) => c.stale);
+  // 확인할 곳: 아직 확인하지 않은 표시(개인메모 근거 말고)가 있거나, 출처 원문이 바뀐 항목
+  const needsLook = (it) => it.flags.some((f) => f === "missing" || (f !== "memo_only" && it.review !== "confirmed")) || (it.citations || []).some((c) => c.stale);
 
   function flaggedCount() {
     return sections.reduce((n, s) => n + s.items.filter(needsLook).length, 0);
+  }
+
+  // 게시한 뒤: 후임자에게 넘기는 방법(게시만으로는 알림이 가지 않는다)
+  function handoffCard() {
+    if (!h.published_version) return "";
+    const editing = !["published", "acknowledged"].includes(h.status);
+    const [title, note] = h.status === "acknowledged" ? ["후임자가 인수 확인을 마쳤습니다", "완료 보고는 [내려받기]에 있습니다."]
+      : editing ? ["고친 내용은 아직 후임자에게 보이지 않습니다", `다시 승인·게시할 때까지 후임자 화면은 v${h.published_version} 그대로입니다.`]
+        : ["게시했습니다 — 이제 후임자에게 넘겨 주세요", "게시만으로는 후임자에게 알림이 가지 않습니다."];
+    return html`<div class="next-step" style="margin:12px 0 4px">
+      <div><b>${title}</b><span class="muted"> — ${note} 이어받은 분은 이 화면을 고치지 말고 [후임자 홈]을 쓰세요.</span></div>
+      <div class="row" style="gap:8px"><button class="btn ${h.status === "published" ? "primary" : ""}" id="handoff">후임자에게 넘기는 방법</button><a class="btn" href="#/p/${pid}/home">후임자 홈</a></div></div>`;
   }
 
   function statusCard() {
@@ -110,7 +126,7 @@ export async function render(main, { project, refreshNav }) {
     const pct = (a, b) => (b ? a / b : 0);
     return html`<section class="card" style="margin-bottom:4px">
       <div class="ho-hero">
-        <div>${stepper(STEPS, h.status)}</div>
+        <div>${stepper(STEPS, h.status, { complete: h.status === "acknowledged" })}</div>
         <div class="row" style="justify-content:flex-end">
           <label class="small muted" for="reviewer">검토자</label>
           <input class="input" id="reviewer" value="${reviewer()}" placeholder="이름" style="width:120px;height:36px">
@@ -127,9 +143,9 @@ export async function render(main, { project, refreshNav }) {
           : html`<span class="flag muted">표시 없음</span>`}</div></div>
       </div>
       <div class="row tiny faint" style="margin-top:14px"><span class="badge ${cls}">${label}</span><b class="small" style="color:var(--ink)">v${h.version_no}</b>
-        ${h.published_version ? html`<span class="badge info">후임자 화면: 게시판 v${h.published_version}</span>` : html`<span class="badge outline">아직 게시 전</span>`}
+        ${h.published_version ? html`<span class="badge info">후임자 화면: 게시한 판 v${h.published_version}</span>` : html`<span class="badge outline">아직 게시 전</span>`}
         ${h.approved_by ? html`<span>승인 ${h.approved_by} · ${fmtDate(h.approved_at)}</span>` : ""}
-        <span>· AI 작성 ${st.ai_items}개 · 만든 방법: ${h.generated_with || "-"}</span></div>
+        <span>· AI 작성 ${st.ai_items}개 · 만든 방법: ${(h.generated_with || "-").split(", ").map((x) => (x === "rules" ? "자동 정리" : x.split(":")[0])).join(" + ")}</span></div>
     </section>`;
   }
 
@@ -147,10 +163,10 @@ export async function render(main, { project, refreshNav }) {
   }
 
   function infoCard() {
-    return html`<details class="card" style="padding:12px 16px" ${Object.values(info).some(Boolean) ? "" : "open"}>
+    return html`<details class="card" id="info-card" style="padding:12px 16px" ${info.predecessor && info.successor ? "" : "open"}>
       <summary class="small" style="cursor:pointer;font-weight:700">인계·인수 정보 <span class="muted" style="font-weight:400">${INFO.map(([k]) => info[k]).filter(Boolean).join(" · ")}</span></summary>
       <div class="info-grid" style="margin-top:10px">${INFO.map(([k, l]) => html`
-        <div class="field"><label for="info-${k}">${l}</label><input class="input" id="info-${k}" data-info="${k}" value="${info[k] || ""}" ${k === "date" ? 'type="date"' : ""}></div>`)}
+        <div class="field"><label for="info-${k}">${l}</label><input class="input" id="info-${k}" data-info="${k}" value="${info[k] || ""}" type="${k === "date" ? "date" : "text"}"></div>`)}
       </div></details>`;
   }
 
@@ -166,10 +182,10 @@ export async function render(main, { project, refreshNav }) {
     return html`<section class="card ho-sec ${sec.review === "reviewed" ? "reviewed" : ""}" id="sec-${sec.key}">
       <div class="card-head">
         <span class="sec-no">${si + 1}</span><h2>${sec.title}</h2>
-        ${by ? html`<span class="badge info" title="${sec.generated_by}">AI · ${by}</span>` : html`<span class="badge muted">규칙</span>`}
+        ${by ? html`<span class="badge info" title="${sec.generated_by}">AI · ${by}</span>` : html`<span class="badge muted" title="자료의 문장·표·날짜를 AI 없이 그대로 정리했습니다">자동 정리</span>`}
         <span class="count">${sec.items.length}개</span>
         <div class="right">
-          <button class="btn ghost sm" data-review="${sec.key}" title="항목을 출처 원문과 대조해 맞지 않는 곳·고칠 문장을 제안합니다(저장된 판 기준)">${caps?.features?.review?.available ? "AI 검토" : html`${icon("lock")}검토(규칙 대조)`}</button>
+          <button class="btn ghost sm" data-review="${sec.key}" title="항목을 출처 원문과 대조해 맞지 않는 곳·고칠 문장을 제안합니다(저장된 판 기준)">${caps?.features?.review?.available ? "AI 검토" : "숫자·날짜 대조"}</button>
           <button class="btn ghost sm" data-regen="${sec.key}" title="이 섹션만 다시 만듭니다(다른 섹션은 그대로)">다시 만들기</button>
           <label class="check small"><input type="checkbox" data-sec-review="${si}" ${sec.review === "reviewed" ? "checked" : ""}> 검토 완료</label>
         </div>
@@ -216,6 +232,7 @@ export async function render(main, { project, refreshNav }) {
   }
 
   function bind() {
+    if ($("#handoff")) $("#handoff").onclick = () => handoffDialog(pid, project.stats?.pii);
     // AI 목록을 받는 동안(서버 응답 확인) 누른 버튼에 '준비 중' 을 보인다
     const gen = async (e) => {
       const b = e.currentTarget;
@@ -292,7 +309,7 @@ export async function render(main, { project, refreshNav }) {
     let opts;
     try { opts = await aiOptions(true); } catch (err) { return toast(err.message, true); }
     const sec = sections.find((x) => x.key === key);
-    modal(`AI 검토 — ${sec?.title || ""}`, (body, close) => {
+    modal(`${caps?.features?.review?.available ? "AI 검토" : "숫자·날짜 대조"} — ${sec?.title || ""}`, (body, close) => {
       let alive = true;
       const closeAll = () => { alive = false; close(); };
       mount(body, html`<div class="stack" style="gap:10px">
@@ -402,6 +419,9 @@ export async function render(main, { project, refreshNav }) {
   }
 
   async function save() {
+    const edited = JSON.stringify(sections) !== JSON.stringify(h.content.sections);
+    const published = h.published_version && ["published", "acknowledged"].includes(h.status);
+    if (edited && published && !confirm(EDIT_AFTER_PUBLISH)) return;
     const btn = $("#save");
     btn.disabled = true;
     try {
@@ -413,7 +433,9 @@ export async function render(main, { project, refreshNav }) {
       };
       const saved = await api.put(`/projects/${pid}/handover`, body);
       const merged = (saved.revisions?.[0]?.comment || "").includes("AI 초안과 합쳐");
-      toast(merged ? "AI 가 다듬은 초안에 고친 내용을 합쳐 저장했습니다." : "저장했습니다(새 판이 남았습니다).");
+      toast(merged ? "AI 가 다듬은 초안에 고친 내용을 합쳐 저장했습니다."
+        : !edited ? "인계·인수 정보를 저장했습니다."
+          : h.published_version ? `저장했습니다. 후임자 화면은 다시 승인·게시할 때까지 v${h.published_version} 그대로입니다.` : "저장했습니다(새 판이 남았습니다).");
       await load();
     } catch (err) {
       btn.disabled = false;
@@ -424,6 +446,7 @@ export async function render(main, { project, refreshNav }) {
 
   async function setStatus(action) {
     if (dirty && !confirm("저장하지 않은 수정이 있습니다. 저장하지 않고 진행할까요?")) return;
+    if (action === "reopen" && h.published_version && !confirm(EDIT_AFTER_PUBLISH)) return;
     let name = reviewer();
     if (action === "approve" && !name) {
       name = (prompt("승인하는 전임자 이름을 적어 주세요.") || "").trim();
@@ -462,8 +485,16 @@ export async function render(main, { project, refreshNav }) {
             <div class="field"><label for="ap-reason">그래도 지금 승인하려면 사유를 적으세요(판 기록과 한글 문서에 남습니다)</label>
               <input class="input" id="ap-reason" maxlength="300" placeholder="예: 충돌한 기한은 후임자와 함께 확인 예정"></div>`
           : html`<div class="notice ok small">확인할 곳(검증 필요·충돌·누락)이 모두 정리되었습니다.</div>`}
-          <div class="tiny muted">참고: 확인함 표시 안 한 항목 ${w.unconfirmed}개 · 검토 완료 안 한 섹션 ${w.unreviewed_sections.length}개 · 출처 없는 자동 항목 ${w.uncited}개${w.stale ? ` · 원문이 바뀐 출처가 있는 항목 ${w.stale}개` : ""}</div>
+          <div class="tiny muted">참고: 확인함 표시 안 한 항목 ${w.unconfirmed}개 · 검토 완료 안 한 섹션 ${w.unreviewed_sections.length}개 · 출처 없는 자동 항목 ${w.uncited}개${w.stale ? ` · 원문이 바뀐 출처가 있는 항목 ${w.stale}개` : ""}${ready.questions_open ? ` · 답 기다리는 질문 ${ready.questions_open}개` : ""}</div>
+          ${info.predecessor && info.successor ? "" : html`<div class="notice small">전임자·후임자 이름이 비어 있으면 한글 문서의 서명란도 비어 나옵니다. <button type="button" class="btn ghost sm" id="ap-info">지금 적기</button></div>`}
           <div class="foot"><button type="button" class="btn" id="ap-cancel">취소</button><button type="button" class="btn primary" id="ap-ok">승인</button></div></div>`);
+        if ($("#ap-info", body)) $("#ap-info", body).onclick = () => {
+          close();
+          resolve(null);
+          $("#info-card").open = true;
+          $("#info-card").scrollIntoView({ block: "center" });
+          $("#info-predecessor")?.focus();
+        };
         $("#ap-cancel", body).onclick = () => { close(); resolve(null); };
         $("#ap-ok", body).onclick = () => {
           const reason = ($("#ap-reason", body)?.value || "").trim();
@@ -497,29 +528,30 @@ export async function render(main, { project, refreshNav }) {
   // ───────── 초안 만들기 ─────────
   async function generateDialog(only = null) {
     if (dirty && !confirm("저장하지 않은 수정이 있습니다. 버리고 다시 만들까요?")) return;
+    if (h.published_version && ["published", "acknowledged"].includes(h.status) && !confirm(EDIT_AFTER_PUBLISH)) return;
     let opts;
     try { opts = await aiOptions(true); } catch (err) { return toast(err.message, true); }
     modal(only ? "섹션 다시 만들기" : (h.exists ? "초안 다시 만들기" : "인수인계서 초안 만들기"), (body, close) => {
       mount(body, html`<form id="gen-form" class="stack" style="gap:12px">
-        ${aiLock(caps, "draft")}
+        ${caps?.features?.draft && !caps.features.draft.available ? html`<div class="notice small"><b>AI 없이 바로 만들 수 있습니다.</b> 자료의 문장·날짜·연락처를 그대로 정리합니다. 문장 다듬기만 AI 연결이 필요합니다. <a href="#/settings">AI 설정 →</a></div>` : ""}
         <div class="field"><label for="gen-ai">쓸 AI</label>${aiSelect("gen-ai", opts, "", "draft")}
           <div class="tiny muted" id="gen-ai-note"></div></div>
         ${only ? html`<div class="small">다시 만들 섹션: <b>${h.sections.find((s) => s.key === only[0])?.title}</b> — 다른 섹션(고친 내용 포함)은 그대로 둡니다.</div>` : html`
           <div class="field"><label>섹션</label>
-            <div class="chips">${h.sections.map((s) => html`<label class="chip on" style="cursor:pointer"><input type="checkbox" data-gsec="${s.key}" checked hidden>${s.title}${s.mode === "rules" ? html`<span class="faint">(규칙)</span>` : ""}</label>`)}</div>
-            <div class="tiny muted">연락망·문서 목록·폴더·예산은 정확성을 위해 늘 규칙으로 만듭니다(config.yaml 의 handover.sections).</div></div>
+            <div class="chips">${h.sections.map((s) => html`<label class="chip on" style="cursor:pointer"><input type="checkbox" data-gsec="${s.key}" checked hidden>${s.title}${s.mode === "rules" ? html`<span class="faint">(자료 그대로)</span>` : ""}</label>`)}</div>
+            <div class="tiny muted">연락망·문서 목록·폴더·예산은 정확성을 위해 늘 자료 그대로 정리합니다.</div></div>
           <details><summary class="small">인계·인수 정보</summary>
-            <div class="info-grid" style="margin-top:8px">${INFO.map(([k, l]) => html`<div class="field"><label>${l}</label><input class="input" data-ginfo="${k}" value="${info[k] || ""}" ${k === "date" ? 'type="date"' : ""}></div>`)}</div></details>`}
+            <div class="info-grid" style="margin-top:8px">${INFO.map(([k, l]) => html`<div class="field"><label>${l}</label><input class="input" data-ginfo="${k}" value="${info[k] || ""}" type="${k === "date" ? "date" : "text"}"></div>`)}</div></details>`}
         ${h.exists ? html`<label class="check small"><input type="checkbox" id="gen-keep" checked> 고치거나 확인한 항목은 그대로 두기</label>
-          <div class="notice small">지금 내용은 판 기록에 남아 있어 언제든 복원할 수 있습니다. AI 를 고르면 규칙 초안이 먼저 나오고, AI 가 다듬는 사이에도 검토할 수 있습니다.</div>` : ""}
+          <div class="notice small">지금 내용은 판 기록에 남아 있어 언제든 복원할 수 있습니다. AI 를 고르면 자동 정리한 초안이 먼저 나오고, AI 가 다듬는 사이에도 검토할 수 있습니다.</div>` : ""}
         <div class="foot"><button type="button" class="btn" id="gen-cancel">취소</button><button class="btn primary">만들기</button></div>
       </form>`);
       const note = () => {
         const v = $("#gen-ai", body).value || opts.active;
         const o = opts.options.find((x) => x.key === v);
-        const txt = !picksAI($("#gen-ai", body).value, opts, "draft") || !o || o.kind === "none" ? "규칙 초안: 자료에서 찾은 문장·표·날짜·연락처를 그대로 정리합니다(몇 초 · AI 없이)."
-          : o.kind === "api" ? "외부 API 로는 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 답에서 되돌립니다. 섹션 8개를 함께 보내 1분 안팎 걸립니다(사용료 발생)."
-            : o.kind === "local" ? "이 PC 에서 실행합니다(자료가 밖으로 나가지 않음). CPU 는 섹션마다 1~2분, GPU 는 10~20초 걸립니다. 처음이면 모델을 내려받습니다."
+        const txt = !picksAI($("#gen-ai", body).value, opts, "draft") || !o || o.kind === "none" ? "자료에서 찾은 문장·표·날짜·연락처를 그대로 정리합니다(몇 초 · AI 없이)."
+          : o.kind === "api" ? "외부 API 로는 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 답에서 되돌립니다. 섹션을 함께 보내 1분 안팎 걸립니다(사용료 발생)."
+            : o.kind === "local" ? "이 PC 에서 실행합니다(자료가 밖으로 나가지 않음). CPU 는 섹션마다 약 1분, GPU 는 10~20초 걸립니다. 처음이면 모델을 내려받습니다."
               : o.external ? "다른 PC 의 LLM 서버로 보냅니다. 외부 API 처럼 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 답에서 되돌립니다(섹션마다 몇 초~십여 초)."
                 : "이 PC 의 LLM 서버(GPU)로 보냅니다. 자료가 이 PC 밖으로 나가지 않습니다(섹션마다 몇 초~십여 초).";
         $("#gen-ai-note", body).textContent = txt;
@@ -614,14 +646,16 @@ export async function render(main, { project, refreshNav }) {
       [`${base}/calendar.ics`, "업무 달력 — iCalendar(ICS)", "Outlook·구글·네이버 달력으로 가져오기(해마다 하는 일은 반복, 마감은 사흘 전 알림)"],
       [`${base}/handover/contacts.xlsx`, "연락망 — 엑셀", "소속·직·성명·전화·이메일·담당 업무·출처"],
       [`${base}/handover/report?format=hwpx`, "인수인계 완료 보고 — 기안문 초안(한글)", "인계·인수 내용, 주요 인계 사항, 현안, 미해결 사항, 붙임"],
-      [`${base}/handover/package`, "이관 꾸러미 — ZIP", "위 파일을 한 번에(후임자·기록물 이관용)"],
+      [`${base}/handover/package`, "결과물 묶음 — ZIP", "위 파일을 한 번에. 압축을 풀어 읽는 파일이라 프로그램으로 가져올 수는 없습니다"],
     ];
     modal("내려받기", (body, close) => {
       mount(body, html`<div class="stack" style="gap:8px">
-        <div class="small muted">${h.published_version ? `게시판 v${h.published_version} 기준입니다(인수인계서 한글·마크다운은 지금 판 v${h.version_no}).` : `지금 판 v${h.version_no} 기준입니다(아직 게시 전).`}</div>
+        <div class="small muted">${h.published_version ? `게시한 판 v${h.published_version} 기준입니다(인수인계서 한글·마크다운은 지금 판 v${h.version_no}).` : `지금 판 v${h.version_no} 기준입니다(아직 게시 전).`}</div>
+        <button type="button" class="hit-pick" id="dl-move" style="text-align:left"><div class="small"><b>후임자 PC 로 옮기는 파일 — 옮기기 파일(.baton.zip)</b></div><div class="tiny muted">후임자가 프로그램에서 이어 씁니다. 원본·개인정보가 함께 담깁니다</div></button>
         ${files.map(([href, label, desc]) => html`<a class="hit-pick" href="${href}"><div class="small"><b>${label}</b></div><div class="tiny muted">${desc}</div></a>`)}
         <div class="foot"><button class="btn" id="dl-close">닫기</button></div></div>`);
       $("#dl-close", body).onclick = close;
+      $("#dl-move", body).onclick = () => { close(); packageDialog(pid, project.stats?.pii); };
     });
   }
 

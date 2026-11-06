@@ -17,7 +17,7 @@ export async function render(main, { project }) {
   mount(main, html`
     <div class="page-head">
       <div><h1>후임자 업무매뉴얼</h1>
-        <p class="sub">인수인계서(게시판이 있으면 게시판)로 후임자 상황에 맞춘 첫 주 할 일 · 달마다 할 일 · 꼭 챙길 점을 만듭니다. 항목마다 근거가 붙습니다.</p></div>
+        <p class="sub">인수인계서(게시했으면 게시한 판)로 후임자 상황에 맞춘 첫 주 할 일 · 달마다 할 일 · 꼭 챙길 점을 만듭니다. 항목마다 근거가 붙습니다.</p></div>
       <div class="actions"><button class="btn" id="m-print">인쇄</button></div>
     </div>
     ${previewNotice(project)}

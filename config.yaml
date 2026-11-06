@@ -2,7 +2,7 @@
 # Baton-less 설정 — 모델·검색·개인정보·투입 규칙을 이 파일 한 곳에서 바꿉니다.
 #  · ${변수명:-기본값} 은 .env(또는 환경변수) 값으로 바뀝니다.
 #  · API 키는 이 파일에 적지 말고 .env 에 넣으세요(api_key_env 에 변수 이름만 적습니다).
-#  · LLM 은 llm.active(.env 의 LLM_ACTIVE) 한 줄로 상용 API(Claude·ChatGPT)와 공통기반 모델(Gemma·EXAONE)을 바꿉니다.
+#  · LLM 은 llm.active(.env 의 LLM_ACTIVE) 한 줄로 상용 API(Claude·ChatGPT·Gemini)와 공통기반 모델(Gemma·EXAONE)을 바꿉니다.
 # ─────────────────────────────────────────────────────────────
 
 app:
@@ -277,7 +277,7 @@ llm:
   local_device: ${LLM_DEVICE:-auto}
   # 기능별 모델 — 비우면 active 를 씁니다. CPU 로 느리거나 품질이 모자란 기능만 GPU·상용 API 로 돌릴 때(화면 [AI 설정]에서도 고름).
   #  예) draft: claude   review: claude   qa: exaone3.5-2.4b   manual: claude
-  #  기능 시험실(왼쪽 메뉴)에서 같은 입력으로 모델들을 재어 보고 고르세요.
+  #  기능 시험실(프로젝트 메뉴 › 도구)에서 같은 입력으로 모델들을 재어 보고 고르세요.
   tasks:
     draft: ${LLM_TASK_DRAFT:-}      # 인수인계서 초안
     review: ${LLM_TASK_REVIEW:-}    # 초안 AI 검토(출처 대조)
