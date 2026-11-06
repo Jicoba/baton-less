@@ -153,6 +153,7 @@ export function createCanvas(host, handlers) {
 
   function applyTransform() {
     world.setAttribute("transform", `translate(${T.x.toFixed(2)} ${T.y.toFixed(2)}) scale(${T.k.toFixed(4)})`);
+    handlers.onZoom?.(T.k);
     const next = T.k < 0.36 ? "lod2" : T.k < 0.62 ? "lod1" : "";
     if (next !== lod) {
       if (lod) svg.classList.remove(lod);

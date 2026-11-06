@@ -92,7 +92,8 @@ export function showSource(pid, c, statement = "") {
         ${statement ? html`<div><div class="tiny faint" style="margin-bottom:4px">이 근거로 쓴 문장</div><div class="small">${statement}</div></div>` : ""}
         <div class="stack" style="gap:8px">
           ${c.document_id ? html`<a class="btn primary" id="src-open" data-src-go href="#/p/${pid}/doc/${c.document_id}?seg=${c.seg || 0}&q=${encodeURIComponent(words)}">원문에서 보기</a>
-            <a class="btn" data-src-go href="#/p/${pid}/doc/${c.document_id}?seg=${c.seg || 0}&view=preview">원본 모양으로 보기</a>` : ""}
+            <a class="btn" data-src-go href="#/p/${pid}/doc/${c.document_id}?seg=${c.seg || 0}&view=preview">원본 모양으로 보기</a>
+            <a class="btn" data-src-go href="#/p/${pid}/brain?node=d%3A${c.document_id}">이 문서의 관계 보기</a>` : ""}
           ${pdfPage && c.document_id ? html`<a class="btn" href="/api/documents/${c.document_id}/original?inline=true#page=${pdfPage[1]}" target="_blank" rel="noopener">원본 PDF ${pdfPage[1]}쪽 열기 ↗</a>` : ""}
         </div>
       </div>`);

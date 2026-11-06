@@ -1,0 +1,44 @@
+"""[S14] 화면 규칙: 폐쇄망(외부 주소 없음) · 다크 테마가 깨지지 않게 인라인 색 없음 · 두 테마가 같은 핵심 토큰을 정의한다."""
+import re
+
+from app.settings import ROOT_DIR
+
+WEB = ROOT_DIR / "web"
+CSS = (WEB / "css" / "style.css").read_text(encoding="utf-8")
+CORE_TOKENS = ["--primary", "--link", "--accent", "--accent-ink", "--ink", "--canvas", "--parchment", "--solid", "--hairline", "--line", "--glass",
+               "--ok", "--warn", "--fail", "--hl"]
+
+
+def test_shell_is_offline():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    assert not re.search(r'(src|href)="(https?:)?//', html)
+    assert "@import" not in CSS and "url(http" not in CSS
+    for f in WEB.rglob("*.js"):
+        assert not re.search(r"<script[^>]+src=|cdn\.|fonts\.googleapis", f.read_text(encoding="utf-8")), f.name
+
+
+def test_no_inline_colors_in_screens():
+    """인라인 색은 다크 테마에서 깨진다 — 토큰(var(--...))만 쓴다."""
+    bad = []
+    for f in (WEB / "js").rglob("*.js"):
+        for m in re.finditer(r'style="[^"]*"', f.read_text(encoding="utf-8")):
+            if re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", m.group(0)):
+                bad.append(f"{f.name}: {m.group(0)[:80]}")
+    assert not bad, bad
+
+
+def test_both_themes_define_core_tokens():
+    light = CSS[CSS.index(":root {"):CSS.index(":root[data-theme=\"dark\"]")]
+    dark = CSS[CSS.index(":root[data-theme=\"dark\"]"):CSS.index("* { box-sizing")]
+    for token in CORE_TOKENS:
+        assert f"{token}:" in light, token
+        assert f"{token}:" in dark, token
+
+
+def test_shell_elements_exist_for_app_js():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    app = (WEB / "js" / "app.js").read_text(encoding="utf-8")
+    for el in re.findall(r'\$\("#([\w-]+)"\)', app):
+        if el in {"gate-code", "gate-form", "ai-strip-close"}:  # 그때그때 그리는 요소
+            continue
+        assert f'id="{el}"' in html, el

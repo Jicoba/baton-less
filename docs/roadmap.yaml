@@ -610,6 +610,36 @@ stages:
         done: 2026-11-06
         note: 검증 항목은 docs/09. pytest 130 통과 · 2 건너뜀
 
+  - id: S14
+    title: 디자인 개편 — Modern Knowledge Workspace
+    goal: 인수인계 흐름은 그대로 두고 왼쪽 사이드바 + 캔버스 + 정보 패널, 인디고·틸, 라이트/다크, Bento·문서 카드로 바꾼다. 기록 docs/10
+    items:
+      - id: S14-1
+        title: 토큰·타이포·공통 부품(인디고+틸 · 라이트/다크 · 낮은 그림자)
+        status: done
+        done: 2026-11-06
+      - id: S14-2
+        title: 왼쪽 사이드바 · 위쪽 바(찾기 · 테마) · 오른쪽 인수인계 현황 패널
+        status: done
+        done: 2026-11-06
+      - id: S14-3
+        title: 프로젝트 화면 Bento · 자료 화면 문서 카드
+        status: done
+        done: 2026-11-06
+      - id: S14-4
+        title: 문서 탐색 잇기 — 검색 결과·원문·출처에서 미리보기·관계 보기
+        status: done
+        done: 2026-11-06
+      - id: S14-5
+        title: Brain 새 토큰·다크 · 확대율·필터 표시
+        status: done
+        done: 2026-11-06
+      - id: S14-6
+        title: 전 화면 검증(라이트·다크·390px·콘솔) · 문서·시험 갱신
+        status: done
+        done: 2026-11-06
+        note: 검증 항목은 docs/10
+
   - id: S8
     title: 배포·제출
     goal: 심사위원이 웹 URL 또는 자기 PC 에서 구동안내서대로 실행할 수 있다

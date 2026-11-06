@@ -6,23 +6,46 @@
   <title>Baton-less</title>
   <meta name="description" content="공공기관 업무 인수인계 도우미 — 업무 폴더로 출처가 붙은 인수인계서 초안을 만들고 전임자가 검토·승인, 후임자는 달력·질의응답·매뉴얼로 활용">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
-  <nav class="gnav" aria-label="전역 메뉴">
-    <div class="gnav-in">
-      <button class="menu-btn" id="menu-btn" aria-label="메뉴 열기" aria-expanded="false" aria-controls="gnav-links">☰</button>
-      <a class="brand" href="#/"><img src="/static/favicon.svg" alt="" width="20" height="20">Baton-less</a>
-      <div class="gnav-links" id="gnav-links"></div>
-      <div class="gnav-right" id="topbar-status"></div>
+  <div class="app" id="app">
+    <aside class="side" id="side" aria-label="메뉴">
+      <div class="side-head">
+        <a class="brand" href="#/" title="Baton-less"><img src="/static/favicon.svg" alt="" width="22" height="22"><span class="t">Baton-less</span></a>
+        <button class="side-fold" id="side-fold" aria-label="메뉴 폭 바꾸기" title="메뉴 접기·펼치기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      </div>
+      <nav class="side-nav" id="side-nav" aria-label="화면 메뉴"></nav>
+      <div class="side-foot">
+        <div class="side-group" id="side-util"></div>
+        <div class="side-status" id="topbar-status"></div>
+      </div>
+    </aside>
+    <div class="work">
+      <header class="topbar" id="topbar">
+        <button class="top-btn menu-btn" id="menu-btn" aria-label="메뉴 열기" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <nav class="crumb" id="crumb" aria-label="지금 위치"></nav>
+        <form class="top-search hidden" id="top-search" role="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg>
+          <input id="top-q" type="search" placeholder="이 프로젝트 자료 찾기" aria-label="이 프로젝트 자료 찾기" autocomplete="off">
+        </form>
+        <div class="top-actions">
+          <button class="top-btn" id="rail-btn" aria-label="인수인계 현황 패널 열고 닫기" title="인수인계 현황 패널"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M15 5v14"/></svg></button>
+          <button class="top-btn" id="theme-btn" aria-label="화면 밝기 바꾸기" title="밝게·어둡게"></button>
+        </div>
+      </header>
+      <div id="ai-strip"></div>
+      <div id="notice-banner" class="notice-banner hidden" role="note"></div>
+      <div class="work-body" id="work-body">
+        <main class="main" id="main" tabindex="-1">
+          <div class="loading">불러오는 중…</div>
+        </main>
+        <aside class="rail hidden" id="rail" aria-label="인수인계 현황"></aside>
+      </div>
     </div>
-  </nav>
-  <div class="subnav hidden" id="subnav"></div>
-  <div id="ai-strip"></div>
-  <div id="notice-banner" class="notice-banner hidden" role="note"></div>
-  <main class="main" id="main" tabindex="-1">
-    <div class="loading">불러오는 중…</div>
-  </main>
+    <div class="side-back" id="side-back"></div>
+  </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="/static/js/app.js"></script>
 </body>

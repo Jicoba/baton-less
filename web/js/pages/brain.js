@@ -91,6 +91,7 @@ export function render(main, { params, query }) {
         <button class="bn-tool" id="bn-focus-btn" title="고른 노드와 이어진 것만 봅니다">집중 보기</button>
         <span class="bn-tool-sep"></span>
         <button class="bn-tool ico-only" id="bn-zoom-out" aria-label="축소" title="축소">−</button>
+        <span class="bn-zoom" id="bn-zoom" aria-live="off">100%</span>
         <button class="bn-tool ico-only" id="bn-zoom-in" aria-label="확대" title="확대">+</button>
         <button class="bn-tool" id="bn-fit" title="그래프 전체가 보이게 맞춥니다">화면 맞춤</button>
         <button class="bn-tool" id="bn-reset" title="필터·펼침·옮긴 자리를 처음 상태로 되돌립니다">처음으로</button>
@@ -107,10 +108,11 @@ export function render(main, { params, query }) {
   fitHeight();
   window.addEventListener("resize", fitHeight, { signal: ctrl.signal });
   const chrome = new ResizeObserver(fitHeight);
-  ["#subnav", "#ai-strip", "#notice-banner"].forEach((sel) => { const el = $(sel); if (el) chrome.observe(el); });
+  ["#topbar", "#ai-strip", "#notice-banner"].forEach((sel) => { const el = $(sel); if (el) chrome.observe(el); });
 
   const canvas = createCanvas($("#bn-canvas"), {
     getNode: (id) => S.g?.nodes.get(id),
+    onZoom: (k) => { const z = $("#bn-zoom"); if (z) z.textContent = `${Math.round(k * 100)}%`; },
     onSelect: (id) => select(id),
     onOpen: (id) => setFocus(id),
     onToggle: (id) => toggleNode(id),
@@ -152,6 +154,12 @@ export function render(main, { params, query }) {
     btn.disabled = !S.sel && !S.focus;
     btn.textContent = S.focus ? "집중 끄기" : "집중 보기";
     btn.classList.toggle("on", Boolean(S.focus));
+    const active = prefs.hiddenExts.size + prefs.hiddenKinds.size + prefs.hiddenRels.size + (S.keyword ? 1 : 0)
+      + [...prefs.hiddenTypes].filter((t) => t !== "person" && t !== "keyword").length;
+    const toggle = $("#bn-toggle-left");
+    toggle.dataset.count = active || "";
+    toggle.classList.toggle("has-count", Boolean(active));
+    toggle.title = active ? `탐색·필터 — 켠 필터 ${active}개` : "탐색·필터 열고 닫기";
   }
 
   function renderStat() {

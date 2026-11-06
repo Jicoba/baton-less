@@ -160,7 +160,7 @@ export async function renderCatalog(box, view, { goTab }) {
         <tbody>${cats.map((c) => {
           const items = cat.stack.filter((s) => s.category === c);
           if (!items.length) return "";
-          return html`<tr><td colspan="6" style="background:#f8f9fb;font-weight:700;font-size:13px">${c}</td></tr>
+          return html`<tr><td colspan="6" style="background:var(--pearl);font-weight:700;font-size:13px">${c}</td></tr>
             ${items.map((s) => html`<tr class="clickable" data-edit="${s.id}">
               <td style="min-width:160px"><b>${s.title}</b> ${sourceBadge(s)}
                 ${s.data.why ? html`<div class="why">${s.data.why}</div>` : ""}

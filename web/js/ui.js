@@ -133,6 +133,10 @@ const ICONS = {
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
   spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
   check: '<path d="m5 12 5 5 9-10"/>',
+  folder: '<path d="M4 6h6l2 2.5h8V19H4z"/>',
+  graph: '<circle cx="12" cy="12" r="2.6"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="7" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="18" cy="18" r="2"/><path d="m10 10.4-3.5-3M14.2 10.6l3.2-2.3M10.3 14l-2.2 3.3M14.1 13.9l2.5 2.6"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
 };
 export function icon(name, cls = "ico") {
   return raw(`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`);
@@ -159,9 +163,9 @@ export function stackBar(parts, { legend = true } = {}) {
 }
 
 /** 단계 표시: steps = [[키, 이름]], current: 지금 단계 키(없으면 -1) */
-export function stepper(steps, current, { compact = false, complete = false } = {}) {
+export function stepper(steps, current, { compact = false, complete = false, vertical = false } = {}) {
   const cur = complete ? steps.length : steps.findIndex(([k]) => k === current);
-  return html`<ol class="stepper ${compact ? "compact" : ""}">${steps.map(([, label], i) => html`
+  return html`<ol class="stepper ${compact ? "compact" : ""} ${vertical ? "vert" : ""}">${steps.map(([, label], i) => html`
     <li class="${i < cur ? "done" : i === cur ? "now" : ""}"><span class="node">${i < cur ? "✓" : i + 1}</span><span class="cap">${label}</span></li>`)}</ol>`;
 }
 

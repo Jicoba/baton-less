@@ -2,6 +2,7 @@
 import { api, waitJob } from "../api.js";
 import { aiLock, capabilities } from "../ai.js";
 import { packageDialog } from "../handoff.js";
+import { openPreview } from "../preview.js";
 import { $, $$, fmtBadge, fmtBytes, fmtNum, html, icon, modal, mount, progressBar, splitPath, stackBar, statusBadge, toast } from "../ui.js";
 
 const MB = 1024 * 1024;
@@ -75,6 +76,7 @@ export async function render(main, { project, refreshNav }) {
       <div class="card-head">
         <h2>문서</h2>
         <div class="tabs" id="doc-tabs"></div>
+        <div class="tabs" id="doc-view" role="group" aria-label="보기 방식"></div>
         <div class="right"><button class="btn sm" id="classify-ai" title="규칙 분류가 '미분류'이거나 확신이 낮은 문서만 AI 가 다시 판정합니다(사람이 정한 분류는 그대로)">${icon("spark")}AI 로 분류 보정</button>
           <input class="input" id="doc-filter" placeholder="파일 이름으로 거르기" style="width:220px"></div>
       </div>
@@ -285,6 +287,7 @@ export async function render(main, { project, refreshNav }) {
   async function loadDocs() {
     const [p, list, caps] = await Promise.all([api.get(`/projects/${pid}`), api.get(`/projects/${pid}/documents`), capabilities().catch(() => null)]);
     docs = list;
+    $("#dropzone")?.classList.toggle("compact", docs.length > 0); // 자료가 있으면 올리기 칸을 줄여 문서 카드를 먼저 보인다
     renderStats(p.stats);
     // 처음 쓰는 사람에게 다음 할 일: 자료 처리가 끝났고 초안이 없으면 인수인계서로 이끈다
     const next = $("#next-step");
@@ -363,6 +366,29 @@ export async function render(main, { project, refreshNav }) {
     const q = ($("#doc-filter")?.value || "").trim().toLowerCase();
     const rows = docs.filter((d) => (filter === "all" || d.status === filter) && (!q || d.rel_path.toLowerCase().includes(q)));
     if (!docs.length) return mount($("#doc-table"), html`<div class="empty">아직 올린 자료가 없습니다. 위에서 업무 폴더를 올리세요.</div>`);
+    const viewNow = docView();
+    mount($("#doc-view"), html`<button class="${viewNow === "cards" ? "on" : ""}" data-view="cards">카드</button><button class="${viewNow === "table" ? "on" : ""}" data-view="table">표</button>`);
+    $$("#doc-view button").forEach((b) => (b.onclick = () => {
+      try { localStorage.setItem("baton.docView", b.dataset.view); } catch { /* 이번 화면만 */ }
+      chosenView = b.dataset.view;
+      renderTable();
+    }));
+    if (viewNow === "cards") {
+      mount($("#doc-table"), rows.length ? html`<div class="doc-grid">${rows.map(docCard)}</div>` : html`<div class="empty">맞는 문서가 없습니다.</div>`);
+      $$("#doc-table .doc-card[data-did]").forEach((c) => {
+        c.onclick = (e) => {
+          if (e.target.closest(".kind-select, button, a")) return;
+          location.hash = `#/p/${pid}/doc/${c.dataset.did}`;
+        };
+        c.onkeydown = (e) => { if (e.key === "Enter" && e.target === c) location.hash = `#/p/${pid}/doc/${c.dataset.did}`; };
+      });
+      $$("#doc-table [data-preview]").forEach((b) => (b.onclick = () => {
+        const d = docs.find((x) => x.id === Number(b.dataset.preview));
+        openPreview({ id: d.id, ext: d.ext, name: d.filename, pid });
+      }));
+      bindKindSelects();
+      return;
+    }
     mount($("#doc-table"), html`
       <div class="table-wrap"><table class="tbl">
         <thead><tr><th>파일</th><th>형식</th><th title="공식문서·개인메모 등 — 눌러서 바꿀 수 있습니다">성격</th><th>상태</th><th class="num">읽은 내용</th><th class="num">개인정보</th><th class="num">크기</th></tr></thead>
@@ -386,6 +412,33 @@ export async function render(main, { project, refreshNav }) {
     $$("#doc-table tr[data-did]").forEach((tr) => {
       if (tr.dataset.did) tr.onclick = (e) => { if (!e.target.closest(".kind-select")) location.hash = `#/p/${pid}/doc/${tr.dataset.did}`; };
     });
+    bindKindSelects();
+  }
+
+  // 문서 수가 많으면 표가 기본, 적으면 카드가 기본(고른 것은 기억)
+  let chosenView = null;
+  function docView() {
+    if (chosenView) return chosenView;
+    try { chosenView = localStorage.getItem("baton.docView"); } catch { /* 저장 못 씀 */ }
+    return chosenView || (docs.length <= 60 ? "cards" : "table");
+  }
+
+  function docCard(d) {
+    const [dir, name] = splitPath(d.rel_path);
+    const done = d.status === "done";
+    const warnings = d.warnings.filter((w) => !w.includes("내장 변환기로 구조"));
+    return html`<article class="doc-card" ${done ? html`data-did="${d.id}" tabindex="0"` : ""}>
+      <div class="doc-card-top">${fmtBadge(d.ext)}${d.meta?.converted === "hwpx" ? html`<span class="tiny faint">→ HWPX</span>` : ""}<span class="spacer"></span>${done ? kindCell(d) : statusBadge(d.status)}</div>
+      <div class="filename" title="${name}">${name}</div>
+      <div class="path" title="${dir}">${dir || "최상위"}</div>
+      ${d.error ? html`<div class="small" style="color:var(--fail)">${d.error}</div>` : ""}
+      ${warnings.length ? html`<div class="small" style="color:var(--warn)">${warnings.join(" · ")}</div>` : ""}
+      <div class="doc-card-meta"><span>${fmtBytes(d.size)}</span>${d.segment_count ? html`<span>내용 ${fmtNum(d.segment_count)}</span>` : ""}${d.pii_count ? html`<span class="badge warn">개인정보 ${d.pii_count}</span>` : ""}</div>
+      ${done ? html`<div class="doc-card-actions"><button class="btn sm" data-preview="${d.id}">미리보기</button><a class="btn sm" href="#/p/${pid}/brain?node=d%3A${d.id}">관계 보기</a></div>` : ""}
+    </article>`;
+  }
+
+  function bindKindSelects() {
     $$("#doc-table .kind-select").forEach((sel) => (sel.onchange = async () => {
       try {
         const r = await api.patch(`/documents/${sel.dataset.did}/kind`, { kind: sel.value });

@@ -186,6 +186,7 @@ export async function render(main, { params, query, project, refreshNav }) {
             <button class="${view === "md" ? "on" : ""}" data-v="md">마크다운</button>
             <button class="${view === "summary" ? "on" : ""}" data-v="summary">AI 요약</button>
           </div>
+          <a class="btn" href="#/p/${doc.project_id}/brain?node=d%3A${did}" title="이 문서가 어떤 주제·업무·문서와 이어지는지 봅니다">관계 보기</a>
           <button class="btn" id="compare-btn">다른 판과 비교</button>
           ${doc.ext === "pdf" ? html`<a class="btn" href="/api/documents/${did}/original?inline=true" target="_blank" rel="noopener">원본 PDF 열기 ↗</a>` : ""}
           <a class="btn" href="/api/documents/${did}/original">원본 내려받기</a>

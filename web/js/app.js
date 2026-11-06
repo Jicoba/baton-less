@@ -1,6 +1,7 @@
 // 앱 시작점: 주소(#/...)에 맞는 화면을 그리고, 위쪽 메뉴(전역 · 프로젝트)와 상태 표시를 관리한다.
 import { api } from "./api.js";
 import { capabilities } from "./ai.js";
+import { renderRail } from "./rail.js";
 import { $, html, icon, mount, toast } from "./ui.js";
 import * as adminPage from "./pages/admin.js";
 import * as brainPage from "./pages/brain.js";
@@ -67,60 +68,92 @@ export async function refreshNav() {
   renderNav(parseHash().path);
 }
 
-// 프로젝트 메뉴: 넓은 화면은 한 줄에 모든 화면(묶음 사이는 가는 선), 좁은 화면은 [지금 화면 ▾] 을 누르면 묶음별 목록이 펼쳐진다.
-// 화면 항목: [주소, 이름, 메뉴 키, 숫자(선택)]
+// 왼쪽 사이드바: 묶음별 화면 목록. 항목: [주소, 이름, 메뉴 키, 숫자(선택)]
 const GROUPS = [
   ["준비", [["", "자료", "documents", (p) => p.stats.documents], ["/search", "검색", "search"], ["/pii", "개인정보", "pii", (p) => p.stats.pii]]],
   ["전임자", [["/handover", "인수인계서", "handover"], ["/questions", "질문함", "questions", (p) => p.questions_open || ""]]],
   ["후임자", [["/home", "후임자 홈", "home"], ["/calendar", "업무 달력", "calendar"], ["/qa", "질의응답", "qa"], ["/manual", "업무매뉴얼", "manual"]]],
   ["도구", [["/brain", "Brain", "brain"], ["/lab", "기능 시험실", "lab"]]],
 ];
+const ICON = { projects: "folder", brain: "graph", documents: "doc", search: "search", pii: "shield", handover: "book", questions: "inbox", home: "home",
+  calendar: "calendar", qa: "chat", manual: "guide", lab: "lab", settings: "spark", admin: "cpu" };
+// 자체 오른쪽 영역이나 넓은 작업 면이 필요한 화면에는 정보 패널을 두지 않는다
+const NO_RAIL = new Set(["handover", "calendar", "lab", "brain"]);
+
+function readPref(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function writePref(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* 저장을 못 해도 지금 화면은 바뀐다 */ }
+}
+
+function sideLink(href, label, k, on, extra = "") {
+  return html`<a class="side-link ${on ? "active" : ""}" href="#${href}" aria-current="${on ? "page" : null}" title="${label}">${icon(ICON[k])}<span class="t">${label}</span>${extra}</a>`;
+}
 
 function renderNav(path) {
   const route = ROUTES.find(([re]) => re.test(path));
   const key = route ? route[2] : "";
   const p = currentProject;
-  const cur = (k) => (key === k ? "page" : null);
-  const gl = (href, label, k) => html`<a class="${key === k ? "active" : ""}" href="#${href}" aria-current="${cur(k)}">${label}</a>`;
-  mount($("#gnav-links"), html`${gl("/", "프로젝트", "projects")}${gl("/brain", "Brain", "brain")}${gl("/settings", "AI 설정", "settings")}${gl("/admin", "관리자", "admin")}<a href="/guide" target="_blank" rel="noopener">사용 안내</a>`);
-  const here = p && GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
-  // 브라우저 탭·방문 기록에서 화면을 구분할 수 있게: '화면 · 프로젝트 · Baton-less'
-  const page = here ? here[1] : { projects: "프로젝트", brain: "Brain", settings: "AI 설정", admin: "관리자" }[key];
-  document.title = [page, p?.name, "Baton-less"].filter(Boolean).join(" · ");
-  const sub = $("#subnav");
-  sub.classList.toggle("hidden", !p);
-  if (!p) return mount(sub, "");
-  mount(sub, html`<div class="subnav-in">
-    <a class="subnav-title" href="#/p/${p.id}" title="${p.name}">${p.name}</a>
-    <button class="subnav-toggle" id="subnav-toggle" aria-expanded="false" aria-controls="subnav-menu">
-      ${here ? here[1] : "메뉴"}<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></button>
-    <nav class="subnav-menu" id="subnav-menu" aria-label="프로젝트 메뉴">${GROUPS.map(([label, items]) => html`
-      <div class="subnav-group" role="group" aria-label="${label}"><span class="subnav-group-label" aria-hidden="true">${label}</span>
+  mount($("#side-nav"), html`
+    <div class="side-group">
+      ${sideLink("/", "프로젝트", "projects", key === "projects")}
+      ${sideLink("/brain", "Brain", "brain", key === "brain" && !p)}
+    </div>
+    ${p ? html`<a class="side-project" href="#/p/${p.id}" title="${p.name}"><span class="k">지금 프로젝트</span><span class="t">${p.name}</span></a>
+      ${GROUPS.map(([label, items]) => html`<div class="side-group" role="group" aria-label="${label}"><div class="side-label">${label}</div>
         ${items.map(([href, name, k, count]) => {
           const n = count ? count(p) : "";
           const ping = k === "questions" && n;
           const done = k === "home" && p.handover?.status === "acknowledged";
-          return html`<a class="subnav-link ${key === k ? "active" : ""}" href="#/p/${p.id}${href}" aria-current="${cur(k)}">${name}${
-            ping ? html`<span class="ping" title="답 기다리는 질문 ${n}개"></span>` : n ? html`<span class="n">${n}</span>` : ""}${done ? html`<span class="n">✓</span>` : ""}</a>`;
-        })}</div>`)}</nav></div>`);
-  const toggle = $("#subnav-toggle");
-  toggle.onclick = () => {
-    const open = $("#subnav-menu").classList.toggle("open");
-    toggle.setAttribute("aria-expanded", String(open));
-  };
+          const extra = ping ? html`<span class="ping" title="답 기다리는 질문 ${n}개"></span><span class="n">${n}</span>` : n ? html`<span class="n">${n}</span>` : done ? html`<span class="n">✓</span>` : "";
+          return sideLink(`/p/${p.id}${href}`, name, k, key === k, extra);
+        })}</div>`)}` : ""}`);
+  mount($("#side-util"), html`
+    ${sideLink("/settings", "AI 설정", "settings", key === "settings")}
+    ${sideLink("/admin", "관리자", "admin", key === "admin")}
+    <a class="side-link" href="/guide" target="_blank" rel="noopener" title="사용 안내">${icon("guide")}<span class="t">사용 안내</span></a>`);
+
+  const here = p && GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
+  // 브라우저 탭·방문 기록에서 화면을 구분할 수 있게: '화면 · 프로젝트 · Baton-less'
+  const page = here ? here[1] : { projects: "프로젝트", brain: "Brain", settings: "AI 설정", admin: "관리자" }[key];
+  document.title = [page, p?.name, "Baton-less"].filter(Boolean).join(" · ");
+  mount($("#crumb"), p
+    ? html`<a href="#/p/${p.id}" title="${p.name}">${p.name}</a>${page ? html`<span class="sep">›</span><b>${page}</b>` : ""}`
+    : html`<b>${page || ""}</b>`);
+  $("#top-search").classList.toggle("hidden", !p);
+
+  applySide(key);
+  const wantsRail = Boolean(p) && !NO_RAIL.has(key) && !/\/(doc|compare)\//.test(path);
+  const railOn = wantsRail && readPref("baton.rail") !== "off";
+  $("#rail-btn").classList.toggle("hidden", !wantsRail);
+  $("#rail").classList.toggle("hidden", !railOn);
+  $("#work-body").classList.toggle("has-rail", railOn);
+  if (railOn) renderRail($("#rail"), p);
 }
 
-// 펼친 메뉴(전역 ☰ · 프로젝트 ▾)는 바깥을 누르거나 Esc 로 닫는다
+// Brain 은 자체 왼쪽 패널이 있으므로 사이드바를 아이콘 폭으로 줄인다(사용자가 정한 폭은 기억)
+function applySide(key) {
+  const saved = readPref("baton.side");
+  const mini = saved === "mini" || (key === "brain" && saved !== "full");
+  $("#app").classList.toggle("side-mini", mini);
+}
+
+function applyTheme() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  mount($("#theme-btn"), icon(dark ? "sun" : "moon"));
+  $("#theme-btn").title = dark ? "밝은 화면으로" : "어두운 화면으로";
+}
+
+// 좁은 화면의 사이드바 서랍은 바깥을 누르거나 Esc 로 닫는다
 function closeMenus(e) {
+  const side = $("#side");
+  if (!side.classList.contains("open")) return;
   if (e?.type === "keydown" && e.key !== "Escape") return;
-  for (const [menu, btn] of [["#gnav-links", "#menu-btn"], ["#subnav-menu", "#subnav-toggle"]]) {
-    const m = $(menu);
-    const b = $(btn);
-    if (!m || !m.classList.contains("open")) continue;
-    if (e?.type === "click" && (m.contains(e.target) && !e.target.closest("a") || b?.contains(e.target))) continue;
-    m.classList.remove("open");
-    b?.setAttribute("aria-expanded", "false");
-  }
+  if (e?.type === "click" && ($("#menu-btn").contains(e.target) || (side.contains(e.target) && !e.target.closest("a")))) return;
+  side.classList.remove("open");
+  $("#side-back").classList.remove("open");
+  $("#menu-btn").setAttribute("aria-expanded", "false");
 }
 
 let statusTimer = null;
@@ -229,7 +262,6 @@ async function gate() {
   const banner = $("#notice-banner");
   if (banner) { banner.textContent = s.notice || ""; banner.classList.toggle("hidden", !s.notice); }
   if (!s.required || s.ok) return true;
-  mount($("#subnav"), "");
   mount($("#main"), html`
     <div class="gate card">
       <h2>접근 코드</h2>
@@ -253,8 +285,31 @@ async function gate() {
 
 async function start() {
   $("#menu-btn").onclick = () => {
-    const open = $("#gnav-links").classList.toggle("open");
+    const open = $("#side").classList.toggle("open");
+    $("#side-back").classList.toggle("open", open);
     $("#menu-btn").setAttribute("aria-expanded", String(open));
+  };
+  $("#side-fold").onclick = () => {
+    const mini = !$("#app").classList.contains("side-mini");
+    writePref("baton.side", mini ? "mini" : "full");
+    $("#app").classList.toggle("side-mini", mini);
+  };
+  $("#rail-btn").onclick = () => {
+    writePref("baton.rail", readPref("baton.rail") === "off" ? "on" : "off");
+    renderNav(parseHash().path);
+  };
+  $("#theme-btn").onclick = () => {
+    const dark = document.documentElement.dataset.theme !== "dark";
+    if (dark) document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+    writePref("baton.theme", dark ? "dark" : "light");
+    applyTheme();
+  };
+  applyTheme();
+  $("#top-search").onsubmit = (e) => {
+    e.preventDefault();
+    const q = $("#top-q").value.trim();
+    if (q && currentProject) go(`/p/${currentProject.id}/search?q=${encodeURIComponent(q)}`);
   };
   document.addEventListener("click", closeMenus);
   document.addEventListener("keydown", closeMenus);

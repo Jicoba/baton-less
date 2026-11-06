@@ -65,7 +65,7 @@ export async function render(main) {
             ${cur && cur.kind !== "none" ? html`<div class="small muted" style="margin:-4px 0 8px">${MODES.find(([k]) => k === kindOf(cur.key))?.[2]} · ${cur.place}</div>` : ""}
             <p class="lead muted">${caps.all ? "모든 AI 기능을 쓸 수 있습니다." : caps.any ? `AI 기능 ${feats.length}개 중 ${ok}개를 쓸 수 있습니다. 나머지는 기능별 AI 를 확인하세요.`
               : "AI 기능은 제한됩니다. 아래에서 외부 LLM API 키를 넣거나 LLM 서버를 연결하세요. 규칙 기능은 그대로 씁니다."}</p></div>
-          <div class="row" style="justify-content:flex-end">${st.active !== st.config_default ? html`<span class="badge outline" style="color:#d2d2d7">화면에서 고름 · 설정 파일: ${st.config_default}</span>` : html`<span class="badge outline" style="color:#d2d2d7">설정 파일 기본값(LLM_ACTIVE)</span>`}</div>
+          <div class="row" style="justify-content:flex-end">${st.active !== st.config_default ? html`<span class="badge outline" style="color:var(--on-dark-muted)">화면에서 고름 · 설정 파일: ${st.config_default}</span>` : html`<span class="badge outline" style="color:var(--on-dark-muted)">설정 파일 기본값(LLM_ACTIVE)</span>`}</div>
         </div>
         <div class="cap-grid">${feats.map(([, f]) => html`<div class="cap-tile"><span class="dot ${f.available ? "ok" : "fail"}"></span>
           <div><b>${f.label}</b><span>${f.available ? f.model.name : `제한 — ${f.reason}`}</span></div></div>`)}</div>

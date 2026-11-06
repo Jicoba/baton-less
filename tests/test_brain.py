@@ -29,7 +29,7 @@ def test_brain_is_routed():
     assert '"./pages/brain.js"' in app_js
     assert "brainPage" in app_js and r"\/brain$/" in app_js
     assert '["/brain", "Brain", "brain"]' in app_js  # 프로젝트 메뉴(GROUPS)
-    assert 'gl("/brain", "Brain", "brain")' in app_js  # 전역 메뉴
+    assert 'sideLink("/brain", "Brain", "brain"' in app_js  # 사이드바 맨 위(전체 프로젝트)
 
 
 def test_brain_is_offline_and_read_only():

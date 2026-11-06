@@ -1,6 +1,7 @@
 // 지식 그래프 오른쪽 패널: 고른 노드의 상세. 기존 API·화면으로 잇는다. 본문은 개인정보를 가린 글만, 관계자의 전화·메일은 보이지 않는다.
 import { api } from "../api.js";
-import { $, $$, fmtBadge, fmtBytes, fmtDate, fmtNum, html, modal, mount } from "../ui.js";
+import { openPreview } from "../preview.js";
+import { $, fmtBadge, fmtBytes, fmtDate, fmtNum, html, mount } from "../ui.js";
 import { NODE_TYPES, REL_TYPES } from "./brain_model.js";
 
 const LIST_MAX = 30;
@@ -143,20 +144,6 @@ async function loadDocumentExtras(n, ctx, alive) {
           <a class="s" href="#/p/${n.pid}/compare/${s.id}/${d.id}">비교</a></div>`;
       })}</div>`));
   } catch { /* 비교 후보는 없어도 된다 */ }
-}
-
-function previewModal(n) {
-  const d = n.doc;
-  const pdf = d.ext === "pdf";
-  const src = pdf ? `/api/documents/${d.id}/deidentified?inline=true` : `/api/documents/${d.id}/preview?deid=true`;
-  modal(n.full, (body, close) => {
-    mount(body, html`<p class="small muted" style="margin-bottom:10px">개인정보를 가린 미리보기입니다. 위치 이동·원본 비교는 <a href="#/p/${n.pid}/doc/${d.id}">원문 보기</a> 에서 합니다.</p>
-      ${pdf ? html`<iframe class="preview-frame" src="${src}" title="문서 미리보기"></iframe>`
-        : html`<iframe class="preview-frame" src="${src}" title="문서 미리보기" sandbox referrerpolicy="no-referrer"></iframe>`}
-      <div class="foot"><button class="btn" id="bn-pv-close">닫기</button></div>`);
-    $("#bn-pv-close", body).onclick = close;
-    $$("a", body).forEach((a) => a.addEventListener("click", close));
-  }, { wide: true });
 }
 
 // ── 프로젝트 ──
@@ -310,7 +297,7 @@ export function renderInspector(el, n, ctx) {
     if (act === "close") ctx.close();
     else if (act === "focus") ctx.toggleFocus(n.id);
     else if (act === "toggle") ctx.toggle(n.id);
-    else if (act === "preview") previewModal(n);
+    else if (act === "preview") openPreview({ id: n.doc.id, ext: n.ext, name: n.full, pid: n.pid });
     else if (act === "kw-filter") ctx.keywordFilter(n);
     else if (act === "retry") {
       ctx.forget(`doc:${n.doc.id}`);

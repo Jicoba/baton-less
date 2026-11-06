@@ -1,5 +1,6 @@
 // ② 검색: 하이브리드(의미+키워드) · 의미(벡터) · 키워드, 형식·폴더 필터, 검색 연산자, 개인정보 가리기
 import { api } from "../api.js";
+import { openPreview } from "../preview.js";
 import { $, $$, esc, fmtBadge, html, mount, raw, splitPath, toast, highlightTerms } from "../ui.js";
 
 const MODES = [["hybrid", "하이브리드"], ["vector", "의미(벡터)"], ["keyword", "키워드"]];
@@ -104,11 +105,16 @@ export async function render(main, { project, query }) {
         </div>
         ${h.heading ? html`<div class="small muted" style="margin-top:4px">§ ${h.heading}</div>` : ""}
         <div class="snippet">${raw(snippet)}</div>
+        <div class="result-actions"><button class="btn sm" data-preview="${h.document_id}" data-ext="${h.ext}" data-name="${h.filename}">미리보기</button><a class="btn sm" href="#/p/${pid}/brain?node=d%3A${h.document_id}">관계 보기</a></div>
         <div class="meta"><span>${dir}</span><span>·</span><a href="${href}">원문에서 보기 →</a>
           ${page ? html`<span>·</span><a href="/api/documents/${h.document_id}/original?inline=true#page=${page[1]}" target="_blank" rel="noopener">원본 PDF ${page[1]}쪽 ↗</a>` : ""}</div>
       </div>`;
   }
 
+  $("#results").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-preview]");
+    if (b) openPreview({ id: Number(b.dataset.preview), ext: b.dataset.ext, name: b.dataset.name, pid });
+  });
   $("#search-form").onsubmit = (e) => { e.preventDefault(); run(); };
   $$("#mode-tabs button").forEach((b) => (b.onclick = () => {
     state.mode = b.dataset.mode;
