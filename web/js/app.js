@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { capabilities } from "./ai.js";
 import { $, html, icon, mount, toast } from "./ui.js";
 import * as adminPage from "./pages/admin.js";
+import * as brainPage from "./pages/brain.js";
 import * as calendarPage from "./pages/calendar.js";
 import * as comparePage from "./pages/compare.js";
 import * as documentsPage from "./pages/documents.js";
@@ -33,6 +34,8 @@ const ROUTES = [
   [/^\/p\/(\d+)\/qa$/, qaPage, "qa"],
   [/^\/p\/(\d+)\/manual$/, manualPage, "manual"],
   [/^\/p\/(\d+)\/lab$/, labPage, "lab"],
+  [/^\/p\/(\d+)\/brain$/, brainPage, "brain"],
+  [/^\/brain$/, brainPage, "brain"],
   [/^\/settings$/, settingsPage, "settings"],
   [/^\/admin$/, adminPage, "admin"],
 ];
@@ -70,7 +73,7 @@ const GROUPS = [
   ["준비", [["", "자료", "documents", (p) => p.stats.documents], ["/search", "검색", "search"], ["/pii", "개인정보", "pii", (p) => p.stats.pii]]],
   ["전임자", [["/handover", "인수인계서", "handover"], ["/questions", "질문함", "questions", (p) => p.questions_open || ""]]],
   ["후임자", [["/home", "후임자 홈", "home"], ["/calendar", "업무 달력", "calendar"], ["/qa", "질의응답", "qa"], ["/manual", "업무매뉴얼", "manual"]]],
-  ["도구", [["/lab", "기능 시험실", "lab"]]],
+  ["도구", [["/brain", "Brain", "brain"], ["/lab", "기능 시험실", "lab"]]],
 ];
 
 function renderNav(path) {
@@ -79,10 +82,10 @@ function renderNav(path) {
   const p = currentProject;
   const cur = (k) => (key === k ? "page" : null);
   const gl = (href, label, k) => html`<a class="${key === k ? "active" : ""}" href="#${href}" aria-current="${cur(k)}">${label}</a>`;
-  mount($("#gnav-links"), html`${gl("/", "프로젝트", "projects")}${gl("/settings", "AI 설정", "settings")}${gl("/admin", "관리자", "admin")}<a href="/guide" target="_blank" rel="noopener">사용 안내</a>`);
+  mount($("#gnav-links"), html`${gl("/", "프로젝트", "projects")}${gl("/brain", "Brain", "brain")}${gl("/settings", "AI 설정", "settings")}${gl("/admin", "관리자", "admin")}<a href="/guide" target="_blank" rel="noopener">사용 안내</a>`);
   const here = p && GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
   // 브라우저 탭·방문 기록에서 화면을 구분할 수 있게: '화면 · 프로젝트 · Baton-less'
-  const page = here ? here[1] : { projects: "프로젝트", settings: "AI 설정", admin: "관리자" }[key];
+  const page = here ? here[1] : { projects: "프로젝트", brain: "Brain", settings: "AI 설정", admin: "관리자" }[key];
   document.title = [page, p?.name, "Baton-less"].filter(Boolean).join(" · ");
   const sub = $("#subnav");
   sub.classList.toggle("hidden", !p);

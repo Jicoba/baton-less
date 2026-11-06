@@ -84,6 +84,8 @@
   관리자 [기능 지도]의 단계·기술 연결은 `app/catalog.py` 의 `FLOW` · `STACK_STAGES`(새 기술을 더하면 단계도 적는다).
   OCR(`app/ocr/`): PP-OCRv5 공식 ONNX, OpenCV 없이 numpy 후처리. 추출기는 `extract(..., ocr=읽기 함수)` 로만 받고(`OCR_FORMATS`), OCR 꺼짐은 `NeedsOcr` → '제외'.
   시험은 OCR 꺼짐(`TEST_OCR_ENGINE`), 실제 인식은 `TEST_MODELS_DIR=data/models`.
+  S13 지식 그래프(`docs/09`): `web/js/pages/brain*.js`(모델·배치는 DOM 없음, 시험 `tests/test_brain.py` 가 node 로 돌림), `#/brain` · `#/p/{id}/brain`. 프런트엔드 전용(기존 API 읽기만) —
+  **실제 데이터로 확인되는 관계만** 긋는다(출처·메일 첨부·폴더·같은 파일). API 응답 필드(`citations` · `meta`)를 바꾸면 `test_brain.py` 가 알려 준다.
   S12 처음 쓰는 비개발자 점검(`docs/07`, 11/6 완료): 넘기는 방법 안내(`web/js/handoff.js`) · 비개발자 안내 `사용안내.html`(더블클릭 · `/guide`, 화면 이름을 바꾸면 함께 고친다) · `stop.bat` ·
   창 닫기·정전 뒤 복구(`app/db.py` `_patch_pg_ctl`, `app/__main__.py`). 다음: S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상(11/7~9).
 - **최우선 기준: 외부 서버·GPU 없이 이 PC CPU 로 정확도·품질·속도.** 바꾸면 `scripts/bench_handover.py`(정답셋 `app/handover/evaluate.py`)로
@@ -104,7 +106,7 @@
   문단·표 번호가 같다 — HWP 추출기를 고치면 `tests/test_convert.py` 의 왕복 시험을 함께 본다.
 - 화면 디자인은 `web/css/style.css` 의 토큰(단일 강조색 #0066cc · 잉크 #1d1d1f · 파치먼트 #f5f5f7 · 다크 타일 #272729 · 반경 8/11/18/pill)만 쓴다.
   카드·버튼에 그림자를 넣지 않고, 상태는 점·글자(`.flag`)로 표시한다. 공통 부품은 `web/js/ui.js`(`ring`·`stackBar`·`stepper`·`drawer`·`icon`).
-- 메뉴는 두 줄뿐이다(2026-11-02): 전역(프로젝트 · AI 설정 · 관리자) + 프로젝트 한 줄(준비 │ 전임자 │ 후임자 │ 도구, 좁은 화면은 [지금 화면 ▾]).
+- 메뉴는 두 줄뿐이다(2026-11-02): 전역(프로젝트 · Brain · AI 설정 · 관리자) + 프로젝트 한 줄(준비 │ 전임자 │ 후임자 │ 도구, 좁은 화면은 [지금 화면 ▾]).
   새 화면은 `web/js/app.js` 의 `ROUTES` 와 `GROUPS` 에 함께 적고, 화면 이름을 바꾸면 README '화면'·구동안내서 5장도 고친다.
 
 ## 7. 기술 구성과 명령

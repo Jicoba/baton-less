@@ -574,6 +574,42 @@ stages:
         done: 2026-11-06
         note: 안내서 버튼 이름은 tests/test_guide.py 가 화면과 대조. 이름 통일은 결과물 묶음(ZIP) · 옮기기 파일(.baton.zip) · 게시한 판
 
+  - id: S13
+    title: 지식 그래프(Brain) — 프로젝트·문서·주제·업무 관계 탐색
+    goal: 기존 데이터·API 만으로(백엔드·DB 변경 없음, 외부 요청 없음) 자료의 맥락을 그래프로 탐색한다. 지시서 docs/08, 매핑·이어가기 docs/09
+    items:
+      - id: S13-1
+        title: 그래프 모델 — API 응답 → 노드·관계, 보이는 범위 계산(brain_model.js)
+        status: done
+        done: 2026-11-06
+        note: 실제 데이터로 확인되는 관계만. 이름만 비슷한 문서는 선을 긋지 않고 상세에 비교 후보로만
+      - id: S13-2
+        title: 배치 — 결정적 클러스터 지도·집중 보기, 겹침 제거(brain_layout.js)
+        status: done
+        done: 2026-11-06
+        note: 같은 데이터·같은 필터면 같은 자리. 폴더가 많으면 여러 고리로(3,000문서·240폴더 시험)
+      - id: S13-3
+        title: SVG 캔버스 — 그리기·확대·이동·끌기·선택 강조(brain_canvas.js)
+        status: done
+        done: 2026-11-06
+        note: 외부 라이브러리 없음. 확대 수준별 글자 줄이기, 600노드 넘으면 움직임 생략
+      - id: S13-4
+        title: 화면 — 왼쪽 탐색·필터, 위쪽 검색, 오른쪽 인스펙터, 빈 상태(brain.js · brain_inspector.js · style.css)
+        status: done
+        done: 2026-11-06
+        note: 좁은 화면은 왼쪽 패널·아래 시트. 빈 상태·오류·대량 안내 포함
+      - id: S13-5
+        title: 메뉴·주소 연결(app.js) · 시험(tests/test_brain.py)
+        status: done
+        done: 2026-11-06
+        check: brain
+        note: 전역 메뉴 + 프로젝트 메뉴 도구 묶음. 시험 8개(node 없으면 일부 건너뜀)
+      - id: S13-6
+        title: 브라우저 검증(콘솔 오류 0 · 외부 요청 0 · 390px · 큰 자료) · 문서(README · 구동안내서 · CLAUDE.md)
+        status: done
+        done: 2026-11-06
+        note: 검증 항목은 docs/09. pytest 130 통과 · 2 건너뜀
+
   - id: S8
     title: 배포·제출
     goal: 심사위원이 웹 URL 또는 자기 PC 에서 구동안내서대로 실행할 수 있다

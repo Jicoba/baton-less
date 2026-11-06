@@ -571,6 +571,25 @@ def check_package(db: Session) -> CheckResult:
     return CheckResult("fail" if bad else "ok", msg + (f" · 번호로 남은 출처 {len(bad)}" if bad else ""))
 
 
+def check_brain(db: Session) -> CheckResult:
+    """지식 그래프(Brain)의 선은 인수인계서 출처가 근거다: 출처가 프로젝트 문서를 가리키는지, 화면 파일에 외부 주소가 없는지 본다."""
+    from .handover import store
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    files = sorted((ROOT_DIR / "web" / "js" / "pages").glob("brain*.js"))
+    external = [f.name for f in files if "http://" in (t := f.read_text(encoding="utf-8")) or "https://" in t]
+    docs = set(db.scalars(select(Document.id).where(Document.project_id == p.id)))
+    h = store.get(db, p.id)
+    cites = [c for s in ((h.content if h else None) or {}).get("sections", []) for it in s.get("items", []) for c in it.get("citations") or []]
+    broken = [c for c in cites if c.get("document_id") is not None and c["document_id"] not in docs]
+    linked = {c["document_id"] for c in cites if c.get("document_id") in docs}
+    state = "fail" if external or broken or not files else "ok"
+    return CheckResult(state, f"화면 파일 {len(files)}개 · 문서 {len(docs)}개 중 {len(linked)}개가 출처로 연결"
+                       + (f" · 끊어진 출처 {len(broken)}" if broken else "") + (f" · 외부 주소: {external}" if external else ""))
+
+
 CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "db": ("DB · pgvector", check_db),
     "demo": ("데모 프로젝트", check_demo),
@@ -606,6 +625,7 @@ CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "original": ("원본 보호(해시 일치)", check_original),
     "ocr": ("스캔 PDF·그림 OCR", check_ocr),
     "package": ("옮기기 파일 내보내기", check_package),
+    "brain": ("지식 그래프 근거", check_brain),
 }
 
 
