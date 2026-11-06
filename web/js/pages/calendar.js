@@ -2,7 +2,7 @@
 //    칸에는 짧은 제목만, 누르면 오른쪽 서랍에 원문 문장·표시(충돌·검증 필요)·출처가 보인다.
 import { api } from "../api.js";
 import { previewNotice, showSource, sourceChips } from "../ai.js";
-import { $, $$, drawer, html, icon, mount } from "../ui.js";
+import { $, $$, drawer, html, icon, mount, pageChip } from "../ui.js";
 
 const REC = { yearly: "매년", monthly: "매월", quarterly: "분기마다", half: "반기마다", weekly: "매주" };
 const FLAG = {
@@ -130,7 +130,7 @@ export async function render(main, { project }) {
     const title = view === "year" ? `${year}년` : view === "list" ? "이번 달부터 12개월" : `${year}년 ${month}월`;
     mount(main, html`
       <div class="page-head">
-        <div><h1>업무 달력</h1>
+        <div>${pageChip("calendar")}<h1>업무 달력</h1>
           <p class="sub">인수인계서의 '시기별 할 일'을 달력으로 보여 줍니다. 기준: ${cal.basis || "인수인계서 없음"} · 일정을 누르면 원문 문장과 출처가 보입니다.</p></div>
         <div class="actions">
           <a class="btn" href="/api/projects/${pid}/calendar.ics" title="Outlook·구글·네이버 달력으로 가져오기">${icon("calendar")}내 달력에 넣기(ICS)</a>

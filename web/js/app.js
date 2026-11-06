@@ -2,7 +2,7 @@
 import { api } from "./api.js";
 import { capabilities } from "./ai.js";
 import { renderRail } from "./rail.js";
-import { $, html, icon, mount, toast } from "./ui.js";
+import { $, closeDrawer, html, icon, mount, toast } from "./ui.js";
 import * as adminPage from "./pages/admin.js";
 import * as brainPage from "./pages/brain.js";
 import * as calendarPage from "./pages/calendar.js";
@@ -78,7 +78,7 @@ const GROUPS = [
 const ICON = { projects: "folder", brain: "graph", documents: "doc", search: "search", pii: "shield", handover: "book", questions: "inbox", home: "home",
   calendar: "calendar", qa: "chat", manual: "guide", lab: "lab", settings: "spark", admin: "cpu" };
 // 자체 오른쪽 영역이나 넓은 작업 면이 필요한 화면에는 정보 패널을 두지 않는다
-const NO_RAIL = new Set(["handover", "calendar", "lab", "brain"]);
+const NO_RAIL = new Set(["search", "handover", "calendar", "lab", "brain"]);
 
 function readPref(key) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -213,6 +213,7 @@ async function route() {
   const found = ROUTES.map(([re, mod, key]) => [path.match(re), mod, key]).find(([m]) => m);
   if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
   closeMenus();
+  closeDrawer();
   const main = $("#main");
   if (!found) {
     mount(main, html`<div class="empty">없는 화면입니다. <a href="#/">처음으로</a></div>`);

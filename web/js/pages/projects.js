@@ -1,7 +1,8 @@
 // 프로젝트 목록 · 새 프로젝트
 import { api } from "../api.js";
 import { capabilities } from "../ai.js";
-import { $, fmtDate, fmtNum, html, icon, modal, mount, stepper, toast } from "../ui.js";
+import { nextAction } from "../rail.js";
+import { $, fmtDate, fmtNum, html, icon, modal, mount, toast } from "../ui.js";
 
 const STAGES = [["none", "자료"], ["draft", "초안"], ["approved", "승인"], ["published", "게시"], ["acknowledged", "인수 확인"]];
 
@@ -110,15 +111,21 @@ function stageOf(p) {
 
 function card(p) {
   const s = p.stats;
+  const stage = stageOf(p);
+  const cur = stage === "acknowledged" ? STAGES.length : Math.max(0, STAGES.findIndex(([k]) => k === stage));
+  const nowLabel = stage === "acknowledged" ? "인수 확인까지 마침" : STAGES[cur][1];
   return html`
     <div class="card project-card" data-pid="${p.id}" tabindex="0" role="link" aria-label="${p.name} 열기">
       <div class="row">${p.is_demo ? html`<span class="badge dark">데모</span>` : ""}${p.job ? html`<span class="badge info">처리 중</span>` : ""}
         ${p.questions_open ? html`<span class="badge warn">질문 ${p.questions_open}</span>` : ""}
         <span class="spacer"></span><span class="tiny faint">${fmtDate(p.created_at).slice(0, 10)}</span></div>
       <div class="name">${p.name}</div>
-      ${p.description ? html`<p class="small muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${p.description}</p>` : ""}
+      ${p.description ? html`<p class="small muted clamp-2">${p.description}</p>` : ""}
       <div class="facts"><div>문서<b>${fmtNum(s.documents)}</b></div><div>읽은 문서<b>${fmtNum(s.done)}</b></div><div>개인정보<b>${fmtNum(s.pii)}</b></div></div>
-      ${stepper(STAGES, stageOf(p), { compact: true, complete: stageOf(p) === "acknowledged" })}
+      <div class="project-progress">
+        <div class="seg-progress" role="img" aria-label="진행 단계: ${nowLabel}">${STAGES.map(([, label], i) => html`<span class="${i < cur ? "done" : i === cur ? "now" : ""}" title="${label}"></span>`)}</div>
+        <div class="next-line"><span class="flag ok">${nowLabel}</span><b>${nextAction(p).title}</b></div>
+      </div>
     </div>`;
 }
 

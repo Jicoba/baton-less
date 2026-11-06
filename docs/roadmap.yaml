@@ -640,6 +640,43 @@ stages:
         done: 2026-11-06
         note: 검증 항목은 docs/10
 
+  - id: S15
+    title: 본문 영역 개편 — 참고 사이트 패턴 반영
+    goal: 사이드바·헤더 외 본문의 디자인과 사용 흐름을 컨셉에 맞게 바꾼다. 조사·근거는 docs/10 2차
+    items:
+      - id: S15-1
+        title: 공통 — 화면 유형 칩 · 카드 머리 · 형식별 색 아이콘 · 닫지 않는 서랍
+        status: done
+        done: 2026-11-06
+      - id: S15-2
+        title: 자료 — Bento 요약 · 폴더 구역별 문서 카드
+        status: done
+        done: 2026-11-06
+      - id: S15-3
+        title: 검색 — 목록 + 미리보기 나란히
+        status: done
+        done: 2026-11-06
+      - id: S15-4
+        title: 원문 — 개요 · 연결 · 통계 패널
+        status: done
+        done: 2026-11-06
+      - id: S15-5
+        title: 인수인계서 — 오른쪽 목차 · 머리 줄이기
+        status: done
+        done: 2026-11-06
+      - id: S15-6
+        title: 후임자 홈 Bento · 질의응답 대화형 · 질문함
+        status: done
+        done: 2026-11-06
+      - id: S15-7
+        title: 프로젝트 카드 · Brain 폴더 구역
+        status: done
+        done: 2026-11-06
+      - id: S15-8
+        title: 전 화면 검증 · 문서·시험
+        status: done
+        done: 2026-11-06
+
   - id: S8
     title: 배포·제출
     goal: 심사위원이 웹 URL 또는 자기 PC 에서 구동안내서대로 실행할 수 있다

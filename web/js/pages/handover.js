@@ -4,7 +4,7 @@
 import { api, waitJob } from "../api.js";
 import { aiOptions, aiSelect, capabilities, picksAI, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
 import { handoffDialog, packageDialog } from "../handoff.js";
-import { $, $$, esc, fmtDate, html, icon, modal, mount, progressBar, raw, ring, stepper, toast } from "../ui.js";
+import { $, $$, esc, fmtDate, html, icon, modal, mount, progressBar, raw, ring, stepper, toast, pageChip } from "../ui.js";
 
 const FLAG = {
   unverified: ["fail", "검증 필요", "AI 가 쓴 숫자·날짜·이름이 근거 원문에 없습니다. 원문과 대조하세요."],
@@ -52,7 +52,7 @@ export async function render(main, { project, refreshNav }) {
     mount(main, html`
       <div class="page-head">
         <div>
-          <h1>인수인계서</h1>
+          ${pageChip("handover")}<h1>인수인계서</h1>
           <p class="sub">자료에 근거한 초안을 만들고, 전임자가 항목마다 출처를 확인·수정한 뒤 승인해 후임자에게 게시합니다.</p>
         </div>
         <div class="actions">
@@ -149,7 +149,7 @@ export async function render(main, { project, refreshNav }) {
     </section>`;
   }
 
-  // 왼쪽 목차: 섹션마다 확인 진행 고리 · 확인할 곳 수(누르면 그 섹션으로)
+  // 오른쪽 목차: 섹션마다 확인 진행 고리 · 확인할 곳 수(누르면 그 섹션으로)
   function tocHtml() {
     return html`<h3>섹션</h3>${sections.map((sec, si) => {
       const n = sec.items.length;

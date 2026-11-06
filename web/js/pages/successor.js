@@ -2,7 +2,7 @@
 //   진행 중인 현안 · 먼저 인사할 관계자 · 전임자 질문함 · 섹션별 인수 확인(모두 확인하면 '인수 확인')
 import { api } from "../api.js";
 import { previewNotice, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
-import { $, $$, drawer, fmtDate, html, icon, mount, toast } from "../ui.js";
+import { $, $$, drawer, fmtDate, html, icon, mount, toast, pageChip } from "../ui.js";
 
 const FLAG = { conflict: ["warn", "충돌"], unverified: ["fail", "검증 필요"], uncertain: ["warn", "불확실"], memo_only: ["ready", "개인메모"] };
 
@@ -36,7 +36,7 @@ export async function render(main, { project, refreshNav }) {
     const doneAcks = acks?.sections?.filter((x) => x.acked_by).length || 0;
     mount(main, html`
       <div class="page-head">
-        <div><div class="eyebrow">${info.task || project.name}${info.predecessor ? ` · 전임자 ${info.predecessor}` : ""}</div>
+        <div>${pageChip("home")}<div class="eyebrow">${info.task || project.name}${info.predecessor ? ` · 전임자 ${info.predecessor}` : ""}</div>
           <h1>후임자 홈</h1>
           <p class="sub">오늘(${h.today}) 기준으로 게시된 인수인계서에서 할 일을 모았습니다. ${h.has_date ? `인계일은 ${h.start} 입니다.` : "인계일은 아직 적혀 있지 않습니다."} 카드나 출처를 누르면 원문이 보입니다.</p>
           <a class="tiny" href="#/p/${pid}/handover">전임자이신가요? 인수인계서 고치기 →</a></div>
@@ -55,36 +55,36 @@ export async function render(main, { project, refreshNav }) {
         <div class="stat"><span class="label">인수 확인</span><span class="value">${doneAcks}<small>/${acks?.sections?.length || 0}</small></span>
           <span class="detail">${acks?.acknowledged ? "인수 확인 완료" : html`<button type="button" class="btn ghost sm" id="go-ack">읽고 확인하러 가기 ↓</button>`}</span></div>
       </div>
-      ${h.overdue.length ? html`<section class="card" style="margin-bottom:20px"><div class="card-head"><h2>기한이 지난 일</h2><span class="flag fail">${h.overdue.length}건</span>
-        <span class="right count">처리됐는지 전임자나 담당자에게 확인하세요</span></div>
-        <ul class="cal-list">${h.overdue.map((it) => row(it, `${it.days}일 전`))}</ul></section>` : ""}
-      ${h.soon.length ? html`<section class="card" style="margin-bottom:20px">
-        <div class="card-head"><h2>앞으로 30일</h2><span class="right count">오늘 → ${addDays(start, 30)}</span></div>
-        ${timeline(h.soon, start)}
-        <div class="dday-row" style="margin-top:18px">${h.soon.slice(0, 8).map((it) => {
-          const i = put(it);
-          return html`<button type="button" class="dday ${it.d_day <= 7 ? "urgent" : ""}" data-item="${i}">
-            <span class="big">${dday(it.d_day)}</span><span class="when">${it.date.slice(5).replace("-", "월 ")}일${it.deadline ? " · 마감" : ""}</span>
-            <span class="what">${it.text}</span>
-            ${(it.flags || []).filter((f) => FLAG[f]).length ? html`<span class="row">${it.flags.filter((f) => FLAG[f]).map((f) => html`<span class="flag ${FLAG[f][0]}">${FLAG[f][1]}</span>`)}</span>` : ""}
-          </button>`;
-        })}</div>
-      </section>` : ""}
-      <div class="grid-2">
-        <section class="card"><div class="card-head"><h2>진행 중인 현안</h2><span class="right count">${h.issues.length}건</span></div>
+      <div class="bento home-bento">
+        ${h.overdue.length ? html`<section class="card ${h.soon.length ? "span-5" : "span-12"} tile-danger"><div class="card-head"><h2>기한이 지난 일</h2><span class="flag fail">${h.overdue.length}건</span>
+          <span class="right count">처리됐는지 확인하세요</span></div>
+          <ul class="cal-list scroll-list">${h.overdue.map((it) => row(it, `${it.days}일 전`))}</ul></section>` : ""}
+        ${h.soon.length ? html`<section class="card ${h.overdue.length ? "span-7" : "span-12"}">
+          <div class="card-head"><h2>앞으로 30일</h2><span class="right count">오늘 → ${addDays(start, 30)}</span></div>
+          ${timeline(h.soon, start)}
+          <div class="dday-row" style="margin-top:14px">${h.soon.slice(0, 6).map((it) => {
+            const i = put(it);
+            return html`<button type="button" class="dday ${it.d_day <= 7 ? "urgent" : ""}" data-item="${i}">
+              <span class="big">${dday(it.d_day)}</span><span class="when">${it.date.slice(5).replace("-", "월 ")}일${it.deadline ? " · 마감" : ""}</span>
+              <span class="what">${it.text}</span>
+              ${(it.flags || []).filter((f) => FLAG[f]).length ? html`<span class="row">${it.flags.filter((f) => FLAG[f]).map((f) => html`<span class="flag ${FLAG[f][0]}">${FLAG[f][1]}</span>`)}</span>` : ""}
+            </button>`;
+          })}</div>
+        </section>` : ""}
+        <section class="card span-7"><div class="card-head"><h2>진행 중인 현안</h2><span class="right count">${h.issues.length}건</span></div>
           ${h.issues.length ? html`<div class="issue-list">${h.issues.map((it) => html`<div class="issue">${it.text}
             ${(it.flags || []).filter((f) => FLAG[f]).map((f) => html` <span class="flag ${FLAG[f][0]}">${FLAG[f][1]}</span>`)}
             <div class="srcs" style="margin-top:8px" data-entry="${put(it)}">${sourceChips(it.citations, 2)}</div></div>`)}</div>`
             : html`<div class="small muted">현안이 없습니다.</div>`}</section>
-        <section class="card"><div class="card-head"><h2>먼저 인사할 관계자</h2><span class="right count">${h.contacts.length}명</span></div>
+        <section class="card span-5"><div class="card-head"><h2>먼저 인사할 관계자</h2><span class="right count">${h.contacts.length}명</span></div>
           ${h.contacts.length ? html`<div class="person-grid">${h.contacts.map(person)}</div>` : html`<div class="small muted">연락망이 없습니다.</div>`}</section>
-        ${h.months.map((m, k) => html`<section class="card"><div class="card-head"><h2>${m.month}월</h2><span class="badge ${k === 0 ? "dark" : "outline"}">${k === 0 ? "이번 달" : "다음 달"}</span>
+        ${h.months.map((m, k) => html`<section class="card span-4"><div class="card-head"><h2>${m.month}월</h2><span class="badge ${k === 0 ? "dark" : "outline"}">${k === 0 ? "이번 달" : "다음 달"}</span>
             <span class="right count">${m.items.length}건</span><a class="btn ghost sm" href="#/p/${pid}/calendar">달력 →</a></div>
-          ${m.items.length ? html`<ul class="cal-list">${m.items.map((it) => row(it, it.display?.replace(/^.*?월\s*/, "") || ""))}</ul>` : html`<div class="small muted">자료에 적힌 일정이 없습니다.</div>`}</section>`)}
-        <section class="card"><div class="card-head"><h2>전임자 질문함</h2><a class="right btn ghost sm" href="#/p/${pid}/questions">열기 →</a></div>
-          <div class="grid-3" style="gap:10px">${[["답 기다림", h.questions.open], ["답함", h.questions.answered], ["반영", h.questions.applied]].map(([l, n]) => html`
+          ${m.items.length ? html`<ul class="cal-list scroll-list">${m.items.map((it) => row(it, it.display?.replace(/^.*?월\s*/, "") || ""))}</ul>` : html`<div class="small muted">자료에 적힌 일정이 없습니다.</div>`}</section>`)}
+        <section class="card span-4"><div class="card-head"><h2>전임자 질문함</h2><a class="right btn ghost sm" href="#/p/${pid}/questions">열기 →</a></div>
+          <div class="grid-3" style="gap:8px">${[["답 기다림", h.questions.open], ["답함", h.questions.answered], ["반영", h.questions.applied]].map(([l, n]) => html`
             <div class="ho-metric" style="display:grid;gap:2px"><b>${n}</b><span>${l}</span></div>`)}</div>
-          <div class="small muted" style="margin-top:12px">자료에 없는 것은 질의응답에서 [전임자에게 묻기]로 넣거나 질문함에 직접 적습니다. 같은 PC·같은 망이 아니면 전임자에게 따로 전해 주세요.</div></section>
+          <div class="tiny muted" style="margin-top:10px">자료에 없는 것은 질의응답에서 [전임자에게 묻기]로 넣거나 질문함에 직접 적습니다. 같은 PC·같은 망이 아니면 전임자에게 따로 전해 주세요.</div></section>
       </div>
       ${acks?.sections?.length ? ackCard(acks) : ""}`);
     bind();
@@ -116,7 +116,7 @@ export async function render(main, { project, refreshNav }) {
   function detail(it) {
     drawer(it.date && it.d_day != null ? `${it.date.slice(5).replace("-", "월 ")}일 · ${dday(it.d_day)}` : it.data?.name || "항목", (body) => {
       mount(body, html`<div class="stack" style="gap:16px">
-        <p style="font-size:19px;line-height:1.45">${it.text}</p>
+        <p style="font-size:16px;line-height:1.5">${it.text}</p>
         ${(it.flags || []).filter((f) => FLAG[f]).map((f) => html`<span class="flag ${FLAG[f][0]}">${FLAG[f][1]}</span>`)}
         <div><div class="tiny faint" style="margin-bottom:8px">출처 — 눌러서 원문 보기</div><div class="srcs">${sourceChips(it.citations, 20)}</div></div></div>`);
       $$("[data-src]", body).forEach((chip) => (chip.onclick = () => showSource(pid, it.citations[Number(chip.dataset.src)], it.text)));

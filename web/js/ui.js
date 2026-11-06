@@ -56,6 +56,33 @@ export function statusBadge(status) {
   return html`<span class="badge ${cls}">${label}</span>`;
 }
 
+// 화면 머리의 유형 칩: 어느 묶음의 화면인지(제목 위)
+const PAGE_TYPES = {
+  documents: ["doc", "준비", 1], search: ["search", "준비", 1], pii: ["shield", "준비", 1], compare: ["doc", "준비 · 문서 비교", 1], viewer: ["doc", "문서", 1],
+  handover: ["book", "전임자", 2], questions: ["inbox", "전임자", 2],
+  home: ["home", "후임자", 3], calendar: ["calendar", "후임자", 3], qa: ["chat", "후임자", 3], manual: ["guide", "후임자", 3],
+  lab: ["lab", "도구", 6], admin: ["cpu", "운영", 6],
+};
+export function pageChip(key) {
+  const [ic, label, tone] = PAGE_TYPES[key] || ["doc", "", 1];
+  return html`<span class="type-chip tone-${tone}">${icon(ic)}${label}</span>`;
+}
+
+/** 폴더 색 번호(1~6): 같은 이름이면 언제나 같은 색 */
+export function toneOf(text) {
+  let h = 0;
+  for (const ch of String(text)) h = (h * 31 + ch.codePointAt(0)) % 9973;
+  return (h % 6) + 1;
+}
+
+const FORMAT_TAG = { hwp: "HWP", hwpx: "HWP", pdf: "PDF", xlsx: "XLS", xls: "XLS", csv: "CSV", docx: "DOC", doc: "DOC", odt: "ODT", pptx: "PPT", ppt: "PPT", eml: "EML", msg: "MSG",
+  txt: "TXT", md: "MD", png: "IMG", jpg: "IMG", jpeg: "IMG", gif: "IMG", tif: "IMG", tiff: "IMG", bmp: "IMG" };
+/** 문서 아이콘: 형식별 색 */
+export function docIcon(ext) {
+  const e = (ext || "").toLowerCase();
+  return html`<span class="doc-ico fmt-${e}" aria-hidden="true">${FORMAT_TAG[e] || e.slice(0, 3).toUpperCase() || "?"}</span>`;
+}
+
 export function fmtBadge(ext) {
   return html`<span class="badge fmt fmt-${ext}">${ext || "?"}</span>`;
 }
@@ -89,27 +116,45 @@ export function modal(title, build, { wide = false } = {}) {
   return close;
 }
 
-/** 오른쪽에서 밀려 나오는 서랍(출처·달력 항목 상세). build(body, close) 안에서 내용을 채운다. 다시 부르면 내용만 바꾼다. */
+/** 오른쪽 패널(출처·항목 상세). 본문을 가리거나 막지 않아 연 채로 다른 출처를 눌러 이어 볼 수 있다. build(body, close) 안에서 내용을 채운다.
+ *  다시 부르면 내용만 바뀐다. 빈 곳을 누르거나 Esc·✕ 로 닫고, 화면을 옮기면 닫힌다(closeDrawer). */
 let drawerClose = null;
+export function closeDrawer() {
+  if (drawerClose) drawerClose();
+}
 export function drawer(title, build) {
   if (drawerClose) drawerClose();
-  const back = document.createElement("div");
-  back.className = "drawer-back";
   const panel = document.createElement("aside");
   panel.className = "drawer";
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("role", "complementary");
+  panel.setAttribute("aria-label", title);
   panel.innerHTML = `<div class="drawer-head"><h2></h2><button class="close-btn" aria-label="닫기">✕</button></div><div class="drawer-body"></div>`;
   panel.querySelector("h2").textContent = title;
-  const close = () => { back.remove(); panel.remove(); document.removeEventListener("keydown", onKey); drawerClose = null; };
   const onKey = (e) => { if (e.key === "Escape") close(); };
-  back.onclick = close;
+  const onOutside = (e) => {
+    if (panel.contains(e.target) || !e.target.isConnected) return;
+    if (e.target.closest("button, a, input, select, textarea, label, summary, .modal-back")) return; // 다른 출처·입력을 누른 것
+    close();
+  };
+  let closed = false;
+  const anchor = document.activeElement; // 누른 출처 칩(본문이 비켜나도 그 자리를 놓치지 않게)
+  const close = () => {
+    closed = true;
+    panel.remove();
+    document.body.classList.remove("has-drawer");
+    document.removeEventListener("keydown", onKey);
+    document.removeEventListener("click", onOutside);
+    drawerClose = null;
+  };
   panel.querySelector(".close-btn").onclick = close;
   document.addEventListener("keydown", onKey);
-  document.body.append(back, panel);
+  setTimeout(() => { if (!closed) document.addEventListener("click", onOutside); }, 0); // 지금 누른 클릭으로 바로 닫히지 않게
+  document.body.append(panel);
+  document.body.classList.add("has-drawer");
+  if (anchor && anchor !== document.body) anchor.scrollIntoView({ block: "nearest" });
   drawerClose = close;
   build(panel.querySelector(".drawer-body"), close);
-  panel.querySelector(".close-btn").focus();
+  panel.querySelector(".close-btn").focus({ preventScroll: true });
   return close;
 }
 

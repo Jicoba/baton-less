@@ -303,6 +303,17 @@ export function buildGraph(inputs) {
   return g;
 }
 
+/** 문서 하나의 연결: 근거로 쓰인 장 · 업무 · 관계자 · 관련 문서(이유와 함께) · 키워드 */
+export function docLinks(g, id) {
+  const around = g.adj.get(id) || [];
+  const of = (type) => around.filter(({ other }) => g.nodes.get(other)?.type === type).map(({ other }) => g.nodes.get(other));
+  const tasks = of("task");
+  const topics = [...new Map([...of("topic"), ...tasks.map((t) => g.nodes.get(t.parent)).filter(Boolean)].map((t) => [t.id, t])).values()];
+  const related = around.filter(({ edge, other }) => g.nodes.get(other)?.type === "document" && (edge.rel === "related_to" || edge.rel === "references"))
+    .map(({ edge, other }) => ({ node: g.nodes.get(other), reason: edge.reason }));
+  return { topics, tasks, persons: of("person"), related, keywords: g.nodes.get(id)?.keywords || [] };
+}
+
 /** 왼쪽 패널의 개수(실제 데이터에 있는 유형만 보인다). skipped 문서는 세지 않는다. */
 export function summarize(g, pid = null) {
   const types = {};

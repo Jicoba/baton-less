@@ -55,6 +55,7 @@ const out = {
   noDocFilter: M.computeView(g, opts({ hiddenExts: new Set(Object.keys(M.summarize(g, null).exts)) })).nodes.filter((n) => n.type === "document").length,
   search: M.searchNodes(g, firstDoc?.label || "", null, 5).map((n) => n.id),
   firstDoc: firstDoc?.id,
+  links: (() => { const l = M.docLinks(g, firstDoc.id); return { topics: l.topics.map((n) => n.type), tasks: l.tasks.map((n) => n.type), persons: l.persons.map((n) => n.type), related: l.related.map((r) => r.node.type) }; })(),
 };
 
 // 큰 자료: 문서 3,000 · 폴더 200 — 자동으로 접고 빨리 계산한다

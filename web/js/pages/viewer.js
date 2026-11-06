@@ -2,7 +2,8 @@
 // 비식별 보기, 마크다운, 놓친 개인정보 직접 지정, 다른 판과 비교(신구대조), PDF 원본 해당 쪽 열기
 import { api, waitJob } from "../api.js";
 import { aiLock, capabilities, showSource } from "../ai.js";
-import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, icon, modal, mount, progressBar, raw, splitPath, toast } from "../ui.js";
+import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, icon, modal, mount, progressBar, raw, splitPath, toast, pageChip, fmtDate, fmtNum } from "../ui.js";
+import { buildGraph, docDate, docLinks } from "./brain_model.js";
 
 const DEID_LABEL = { pdf: "비식별 PDF", hwp: "비식별 한글(HWPX)", hwpx: "비식별 한글(HWPX)", docx: "비식별 한글(HWPX)", odt: "비식별 한글(HWPX)", pptx: "비식별 한글(HWPX)",
   xlsx: "비식별 엑셀", xlsm: "비식별 엑셀", csv: "비식별 CSV" };
@@ -15,6 +16,10 @@ const TYPES = [["PERSON", "이름"], ["MOBILE", "휴대전화"], ["PHONE", "전�
 
 export async function render(main, { params, query, project, refreshNav }) {
   const [pid, did] = params;
+  // 연결 패널: 기존 API 로 만든 그래프에서 이 문서의 연결을 읽는다(한 번만 불러온다)
+  let graphLoad = null;
+  const graph = () => (graphLoad ||= Promise.all([api.get(`/projects/${pid}/documents`), api.get(`/projects/${pid}/handover`)])
+    .then(([documents, handover]) => buildGraph([{ project, documents, handover }])));
   const targetSeg = query.has("seg") ? Number(query.get("seg")) : null;
   const q = query.get("q") || "";
   // 목록에서 열면 원본 모양(미리보기), 출처·검색에서 열면 추출 단위(그 위치 강조)부터 보여 준다
@@ -32,6 +37,60 @@ export async function render(main, { params, query, project, refreshNav }) {
     draw();
     if (view === "md") loadMarkdown();
     if (view === "summary") loadSummary();
+  }
+
+  // 오른쪽 패널: 정보(통계) · 개요 · 연결 · 내려받기
+  function objectSide(piiTypes) {
+    const meta = doc.meta || {};
+    const when = docDate(doc);
+    const heads = doc.segments.filter((s) => s.kind === "heading"
+      || (s.kind === "paragraph" && s.text.trim().length < 44 && /^(?:[□■◆▶◇]\s*|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\.\s*|\d{1,2}\.\s)/.test(s.text.trim()))).slice(0, 24);
+    const rows = [
+      ["형식", `${doc.format || doc.ext} · ${fmtBytes(doc.size)}`],
+      meta.page_count ? ["쪽", `${meta.page_count}쪽`] : null,
+      meta.sheets ? ["시트", `${meta.sheets.length}개`] : null,
+      ["추출 단위", `${fmtNum(doc.segment_count)}개`],
+      ["글자", fmtNum(doc.char_count)],
+      when ? [{ modified: "최종 수정", created: "작성", processed: "처리" }[when.source], fmtDate(when.at).slice(0, 10)] : null,
+      meta.hwp_version ? ["HWP", meta.hwp_version] : null,
+    ].filter(Boolean);
+    return html`<aside class="obj-side" aria-label="문서 정보">
+      <section class="side-sec"><h3>정보</h3>
+        <dl class="side-kv">${rows.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}<dt>경로</dt><dd class="wrap">${doc.rel_path}</dd></dl></section>
+      <section class="side-sec"><h3>개인정보 <span class="n">${fmtNum(doc.pii_count)}</span></h3>
+        ${Object.keys(piiTypes).length ? html`<div class="chips">${Object.entries(piiTypes).map(([t, n]) => html`<span class="badge pii-${t}">${(TYPES.find((x) => x[0] === t) || [t, t])[1]} ${n}</span>`)}</div>` : html`<span class="tiny faint">찾은 값이 없습니다.</span>`}</section>
+      ${heads.length ? html`<section class="side-sec"><h3>개요 <span class="n">${heads.length}</span></h3>
+        <div class="side-links">${heads.map((s) => html`<button class="side-a" data-outline="${s.ord}" title="${s.text}">${s.text.trim().replace(/^[□■◆▶◇]\s*/, "")}</button>`)}</div></section>` : ""}
+      <section class="side-sec" id="obj-links"><h3>연결</h3><span class="tiny faint">불러오는 중…</span></section>
+      <section class="side-sec"><h3>내려받기</h3>
+        <div class="side-links">
+          ${doc.ext === "pdf" ? html`<a class="side-a" href="/api/documents/${did}/original?inline=true" target="_blank" rel="noopener">원본 PDF 열기 ↗</a>` : ""}
+          <a class="side-a" href="/api/documents/${did}/original">원본 내려받기</a>
+          ${doc.ext === "hwp" ? html`<a class="side-a" href="/api/documents/${did}/hwpx" title="HWP 를 HWPX 로 바꾼 변환본(원본은 그대로)">HWPX 로 내려받기</a>` : ""}
+          <a class="side-a" href="/api/documents/${did}/deidentified" title="${DEID_HINT[doc.ext] || "개인정보를 바꾼 텍스트"}">${DEID_LABEL[doc.ext] || "비식별 텍스트"} 내려받기</a>
+        </div></section>
+    </aside>`;
+  }
+
+  // 이 문서를 근거로 쓰는 곳(유형별로 묶어서)
+  async function fillLinks() {
+    const paint = (tpl) => { const el = $("#obj-links"); if (el) mount(el, tpl); };
+    try {
+      const g = await graph();
+      const l = docLinks(g, `d:${did}`);
+      const group = (title, nodes, sub) => (nodes.length ? html`<div class="side-group-label">${title} <span class="n">${nodes.length}</span></div>
+        <div class="side-links">${nodes.slice(0, 8).map((n) => html`<a class="side-a" href="#/p/${pid}/brain?node=${encodeURIComponent(n.id)}" title="${n.full}">${n.label}${sub ? html`<span class="s">${sub(n)}</span>` : ""}</a>`)}</div>
+        ${nodes.length > 8 ? html`<span class="tiny faint">외 ${nodes.length - 8}개</span>` : ""}` : "");
+      const total = l.topics.length + l.tasks.length + l.persons.length + l.related.length;
+      paint(html`<h3>연결 <span class="n">${total}</span></h3>
+        ${total ? "" : html`<span class="tiny faint">아직 이 문서를 근거로 쓴 항목이 없습니다.</span>`}
+        ${group("근거로 쓰인 장", l.topics)}${group("이어진 업무", l.tasks, (t) => t.taskKind)}${group("나오는 관계자", l.persons)}
+        ${l.related.length ? html`<div class="side-group-label">관련 문서 <span class="n">${l.related.length}</span></div>
+          <div class="side-links">${l.related.slice(0, 6).map((r) => html`<a class="side-a" href="#/p/${pid}/doc/${r.node.doc.id}" title="${r.reason}">${r.node.label}</a>`)}</div>` : ""}
+        <a class="tiny" href="#/p/${pid}/brain?node=d%3A${did}">Brain 에서 전체 보기 →</a>`);
+    } catch {
+      paint(html`<h3>연결</h3><span class="tiny faint">연결 정보를 불러오지 못했습니다.</span>`);
+    }
   }
 
   /** 미리보기 안에서 갈 위치: PDF 는 쪽(#page=), 나머지는 추출기 번호와 같은 요소 id(app/preview) */
@@ -166,17 +225,11 @@ export async function render(main, { params, query, project, refreshNav }) {
       return m ? html` <a class="tiny" href="/api/documents/${did}/original?inline=true#page=${m[1]}" target="_blank" rel="noopener">원본 ${m[1]}쪽 열기 ↗</a>` : "";
     };
     mount(main, html`
-      <div class="page-head">
+      <div class="page-head obj-head">
         <div style="min-width:0">
-          <div class="small"><a href="#/p/${pid}">← 문서 목록</a>${q ? html` · <a href="#/p/${pid}/search?q=${encodeURIComponent(q)}">검색 결과로</a>` : ""}</div>
-          <h1 style="margin-top:6px;word-break:break-all">${doc.filename}</h1>
-          <div class="doc-meta" style="margin-top:6px">
-            ${fmtBadge(doc.ext)}<span>${doc.rel_path}</span><span>${fmtBytes(doc.size)}</span>
-            ${meta.page_count ? html`<span>${meta.page_count}쪽</span>` : ""}
-            ${meta.sheets ? html`<span>시트 ${meta.sheets.length}개</span>` : ""}
-            <span>추출 단위 ${doc.segment_count}개</span>
-            ${meta.hwp_version ? html`<span>HWP ${meta.hwp_version}</span>` : ""}
-          </div>
+          <div class="row obj-crumb">${pageChip("viewer")}${fmtBadge(doc.ext)}
+            <a href="#/p/${pid}">← 문서 목록</a>${q ? html`<a href="#/p/${pid}/search?q=${encodeURIComponent(q)}">검색 결과로</a>` : ""}</div>
+          <h1 class="obj-title">${doc.filename}</h1>
         </div>
         <div class="actions">
           <div class="tabs" id="view-tabs">
@@ -188,22 +241,12 @@ export async function render(main, { params, query, project, refreshNav }) {
           </div>
           <a class="btn" href="#/p/${doc.project_id}/brain?node=d%3A${did}" title="이 문서가 어떤 주제·업무·문서와 이어지는지 봅니다">관계 보기</a>
           <button class="btn" id="compare-btn">다른 판과 비교</button>
-          ${doc.ext === "pdf" ? html`<a class="btn" href="/api/documents/${did}/original?inline=true" target="_blank" rel="noopener">원본 PDF 열기 ↗</a>` : ""}
-          <a class="btn" href="/api/documents/${did}/original">원본 내려받기</a>
-          ${doc.ext === "hwp" ? html`<a class="btn" href="/api/documents/${did}/hwpx" title="HWP 를 HWPX 로 바꾼 변환본(원본은 그대로)">HWPX 로 내려받기</a>` : ""}
-          <a class="btn" href="/api/documents/${did}/deidentified" title="${DEID_HINT[doc.ext] || "개인정보를 바꾼 텍스트"}">${DEID_LABEL[doc.ext] || "비식별 텍스트"} 내려받기</a>
         </div>
       </div>
+      <div class="obj-layout"><div class="obj-main">
       <div id="similar-box"></div>
       ${doc.warnings.length ? html`<div class="notice warn" style="margin-bottom:12px">${doc.warnings.join(" · ")}</div>` : ""}
-      <div class="card" style="margin-bottom:12px">
-        <div class="row small">
-          <b>개인정보 ${doc.pii_count}건</b>
-          ${Object.entries(piiTypes).map(([t, n]) => html`<span class="badge pii-${t}">${(TYPES.find((x) => x[0] === t) || [t, t])[1]} ${n}</span>`)}
-          <span class="spacer"></span>
-          <span class="muted tiny">${deid ? "프로젝트의 비식별 방식으로 바꾼 모습입니다." : "강조된 값을 누르면 '개인정보 아님'으로 뺄 수 있고, 글자를 끌어 선택하면 개인정보로 지정할 수 있습니다."}</span>
-        </div>
-      </div>
+      ${view === "raw" || view === "deid" ? html`<div class="notice small" style="margin-bottom:12px">${deid ? "프로젝트의 비식별 방식으로 바꾼 모습입니다." : "강조된 값을 누르면 '개인정보 아님'으로 뺄 수 있고, 글자를 끌어 선택하면 개인정보로 지정할 수 있습니다."}</div>` : ""}
       ${view === "preview" ? previewBox() : view === "md" ? html`<div class="card" id="md-box"></div>` : view === "summary" ? html`<div id="sum-box" class="stack"></div>` : html`<div class="card">
         <div class="segments" id="segments">
           ${doc.segments.map((s) => {
@@ -214,8 +257,20 @@ export async function render(main, { params, query, project, refreshNav }) {
               <div class="loc">${s.label}</div><div class="txt">${raw(segText(s))}</div></div>`;
           })}
         </div>
-      </div>`}`);
+      </div>`}
+      </div>${objectSide(piiTypes)}</div>`);
 
+    $$("[data-outline]", main).forEach((b) => (b.onclick = () => {
+      const ord = Number(b.dataset.outline);
+      const el = document.getElementById(`seg-${ord}`);
+      if (el) {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.classList.remove("flash");
+        el.getBoundingClientRect();
+        el.classList.add("flash");
+      } else location.hash = `#/p/${pid}/doc/${did}?seg=${ord}&view=raw`;
+    }));
+    fillLinks();
     $$("#view-tabs button").forEach((b) => (b.onclick = () => {
       view = b.dataset.v;
       const qs = new URLSearchParams(q ? { q } : {});

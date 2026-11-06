@@ -185,6 +185,9 @@ def test_layout_is_stable_and_does_not_overlap(graph):
     assert g["focus"]["same"] and g["focus"]["overlaps"] == [] and g["focus"]["nodes"] >= 2
     assert g["noDocFilter"] == 0
     assert g["firstDoc"] in g["search"]
+    links = g["links"]  # 문서의 연결은 유형별로 나뉜다(원문 화면의 연결 패널·Brain 상세가 함께 쓴다)
+    assert set(links["topics"]) <= {"topic"} and set(links["tasks"]) <= {"task"} and set(links["persons"]) <= {"person"} and set(links["related"]) <= {"document"}
+    assert links["topics"] or links["tasks"] or links["persons"]
 
 
 @needs_node

@@ -105,7 +105,7 @@
 - HWP 는 `app/convert` 로 HWPX 변환본(`document_files.converted`)을 만들어 추출·미리보기한다. 내장 변환기는 HWP 추출기와 같은 해석(`parse_hwp`)을 써서
   문단·표 번호가 같다 — HWP 추출기를 고치면 `tests/test_convert.py` 의 왕복 시험을 함께 본다.
 - 화면 디자인은 `docs/10_디자인_개편_기록.md` · `web/css/style.css` 토큰만 쓴다: 인디고(`--primary` 면 · `--link` 글자) + 틸(`--accent` 면 · `--accent-ink` 글자), 밝은 회백색/차콜 다크(`[data-theme="dark"]`), 반경 7/10/14/pill.
-  흰 글자를 올리는 면은 `--primary`·`--accent`·`--solid`, 인라인 색 금지(다크가 깨진다, `tests/test_design.py`). 카드는 얇은 테두리 + 낮은 그림자, 상태는 점·글자(`.flag`). 공통 부품은 `web/js/ui.js`(`ring`·`stackBar`·`stepper`·`drawer`·`icon`), 문서 미리보기는 `web/js/preview.js`.
+  흰 글자를 올리는 면은 `--primary`·`--accent`·`--solid`, 인라인 색 금지(다크가 깨진다, `tests/test_design.py`). 카드는 얇은 테두리 + 낮은 그림자, 상태는 점·글자(`.flag`). 공통 부품은 `web/js/ui.js`(`ring`·`stackBar`·`stepper`·`icon`·`pageChip` 화면 유형 칩·`docIcon`·`toneOf` 폴더 색·`drawer` 본문을 막지 않는 오른쪽 패널), 문서 미리보기는 `web/js/preview.js`, 문서의 연결은 `brain_model.js` 의 `docLinks`.
 - 화면 틀(2026-11-06): 왼쪽 사이드바(`app.js` 의 `GROUPS`) · 위쪽 바(위치 · 자료 찾기 · 밝기) · 오른쪽 인수인계 현황(`web/js/rail.js`, 프로젝트 정보만 읽음, 넓은 작업 면이 필요한 화면은 `NO_RAIL`). 메뉴 묶음은 준비 │ 전임자 │ 후임자 │ 도구.
   새 화면은 `web/js/app.js` 의 `ROUTES`·`GROUPS`·`ICON` 에 함께 적고, 화면 이름을 바꾸면 README '화면'·구동안내서 5장도 고친다.
 

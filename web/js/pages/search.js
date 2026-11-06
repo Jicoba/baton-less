@@ -1,7 +1,7 @@
 // ② 검색: 하이브리드(의미+키워드) · 의미(벡터) · 키워드, 형식·폴더 필터, 검색 연산자, 개인정보 가리기
 import { api } from "../api.js";
 import { openPreview } from "../preview.js";
-import { $, $$, esc, fmtBadge, html, mount, raw, splitPath, toast, highlightTerms } from "../ui.js";
+import { $, $$, docIcon, esc, fmtBadge, html, mount, raw, splitPath, toast, highlightTerms, pageChip } from "../ui.js";
 
 const MODES = [["hybrid", "하이브리드"], ["vector", "의미(벡터)"], ["keyword", "키워드"]];
 const EXAMPLES = ["강의실을 빌리는 일정은 언제까지 확정해야 하나", "강사료 단가", "교육생 모집 기간", "성과보고 제출 기한", "학습관리시스템 계정 오류",
@@ -22,7 +22,7 @@ export async function render(main, { project, query }) {
   mount(main, html`
     <div class="page-head">
       <div>
-        <h1>검색</h1>
+        ${pageChip("search")}<h1>검색</h1>
         <p class="sub">올린 자료에서 뜻이 가까운 내용(벡터)과 낱말이 맞는 내용(키워드)을 찾고, 결과마다 파일·쪽·셀 위치를 보여 줍니다.</p>
       </div>
     </div>
@@ -40,7 +40,7 @@ export async function render(main, { project, query }) {
         </select>
         <label class="check"><input type="checkbox" id="mask" ${state.mask ? "checked" : ""}> 개인정보 가리기</label>
       </div>
-      <div class="row small" style="margin-top:12px"><span class="muted">예시:</span>
+      <div class="row small" id="q-examples" style="margin-top:12px"><span class="muted">예시:</span>
         ${EXAMPLES.map((e) => html`<button type="button" class="chip" data-example="${e}">${e}</button>`)}</div>
       <details class="small muted" style="margin-top:10px"><summary>검색 연산자</summary>
         <div style="margin-top:6px"><code>"10. 31."</code> 그대로 들어간 곳만 · <code>-메일</code> 그 낱말이 있는 곳 빼기 ·
@@ -59,6 +59,7 @@ export async function render(main, { project, query }) {
   async function run() {
     state.q = $("#q").value.trim(); // 방식·필터를 바꿀 때도 지금 입력한 검색어로 찾는다
     const box = $("#results");
+    $("#q-examples").classList.toggle("hidden", Boolean(state.q));
     if (!state.q.trim()) {
       return mount(box, html`<div class="card empty">검색어를 넣거나 예시를 눌러 보세요.${done.length ? "" : " (먼저 자료를 올려야 합니다)"}</div>`);
     }
@@ -79,12 +80,38 @@ export async function render(main, { project, query }) {
           ${res.embed_model ? html`<span>· 임베딩 ${res.embed_model}</span>` : ""}
           ${res.masked ? html`<span class="badge info">개인정보 가림</span>` : ""}
         </div>
-        <div class="card" style="padding:0">
-          ${res.hits.length ? res.hits.map((h, i) => hitView(h, i, (res.terms || []).join(" ") || res.query)) : html`<div class="empty">맞는 내용이 없습니다. 다른 낱말이나 '의미(벡터)' 방식으로 찾아보세요.</div>`}
-        </div>`);
+        ${res.hits.length ? html`<div class="search-split">
+            <div class="card search-list" role="listbox" aria-label="검색 결과">${res.hits.map((h, i) => hitView(h, i, (res.terms || []).join(" ") || res.query))}</div>
+            <aside class="card search-preview" id="hit-preview" aria-label="고른 결과 미리보기"></aside></div>`
+          : html`<div class="card empty">맞는 내용이 없습니다. 다른 낱말이나 '의미(벡터)' 방식으로 찾아보세요.</div>`}`);
+      hits = res.hits;
+      if (hits.length) showHit(0);
     } catch (err) {
       mount(box, html`<div class="notice fail">${err.message}</div>`);
     }
+  }
+
+  let hits = [];
+  // 고른 결과: 찾은 구절 + 문서 미리보기(개인정보 가리기를 따른다). 가린 PDF 는 만드는 데 시간이 걸리므로 누를 때 불러온다
+  function showHit(i) {
+    const h = hits[i];
+    const box = $("#hit-preview");
+    if (!h || !box) return;
+    $$(".result").forEach((el, k) => el.classList.toggle("on", k === i));
+    const pdf = h.ext === "pdf";
+    const page = pdf && /^(\d+)쪽/.exec(h.label || "");
+    const src = pdf ? `/api/documents/${h.document_id}/${state.mask ? "deidentified" : "original"}?inline=true${page ? `#page=${page[1]}` : ""}` : `/api/documents/${h.document_id}/preview?deid=${state.mask}`;
+    const frame = () => (pdf ? html`<iframe class="preview-frame" src="${src}" title="문서 미리보기"></iframe>`
+      : html`<iframe class="preview-frame" src="${src}" title="문서 미리보기" sandbox referrerpolicy="no-referrer"></iframe>`);
+    const href = `#/p/${pid}/doc/${h.document_id}?seg=${h.seg_start}${state.mask ? "&deid=1" : ""}`;
+    const later = pdf && state.mask;
+    mount(box, html`<div class="pv-head">${docIcon(h.ext)}
+        <div class="pv-title"><b title="${h.rel_path}">${h.filename}</b><span>${[h.label, h.heading].filter(Boolean).join(" · ")}</span></div></div>
+      <div class="row pv-actions"><a class="btn sm primary" href="${href}">원문에서 보기</a><a class="btn sm" href="#/p/${pid}/brain?node=d%3A${h.document_id}">관계 보기</a></div>
+      <div class="pv-frame" id="pv-frame">${later ? html`<div class="pv-later">
+          <blockquote class="quote">${raw(highlightTerms(esc(h.text.slice(0, 700)), state.q).replace(/\[[^\[\]<>]{1,12}\]/g, (m) => `<span class="deid-token">${m}</span>`))}</blockquote>
+          <div class="row small"><span class="muted">개인정보를 가린 PDF 는 만드는 데 조금 걸립니다.</span><button class="btn sm" id="pv-load">미리보기 불러오기</button></div></div>` : frame()}</div>`);
+    if (later) $("#pv-load").onclick = () => mount($("#pv-frame"), frame());
   }
 
   function hitView(h, i, q) {
@@ -94,7 +121,7 @@ export async function render(main, { project, query }) {
     const href = `#/p/${pid}/doc/${h.document_id}?seg=${h.seg_start}&q=${encodeURIComponent(q)}${state.mask ? "&deid=1" : ""}`;
     const page = h.ext === "pdf" && /^(\d+)쪽/.exec(h.label || "");
     return html`
-      <div class="result">
+      <div class="result" data-hit="${i}">
         <div class="result-head">
           <span class="rank">${i + 1}</span>
           ${fmtBadge(h.ext)}
@@ -105,15 +132,25 @@ export async function render(main, { project, query }) {
         </div>
         ${h.heading ? html`<div class="small muted" style="margin-top:4px">§ ${h.heading}</div>` : ""}
         <div class="snippet">${raw(snippet)}</div>
-        <div class="result-actions"><button class="btn sm" data-preview="${h.document_id}" data-ext="${h.ext}" data-name="${h.filename}">미리보기</button><a class="btn sm" href="#/p/${pid}/brain?node=d%3A${h.document_id}">관계 보기</a></div>
+        <div class="result-actions"><button class="btn ghost sm" data-preview="${i}">미리보기</button><a class="btn ghost sm" href="#/p/${pid}/brain?node=d%3A${h.document_id}">관계 보기</a></div>
         <div class="meta"><span>${dir}</span><span>·</span><a href="${href}">원문에서 보기 →</a>
           ${page ? html`<span>·</span><a href="/api/documents/${h.document_id}/original?inline=true#page=${page[1]}" target="_blank" rel="noopener">원본 PDF ${page[1]}쪽 ↗</a>` : ""}</div>
       </div>`;
   }
 
+  // 넓은 화면은 옆 패널, 좁은 화면은 창으로 미리 본다
+  const split = () => matchMedia("(min-width: 1180px)").matches;
   $("#results").addEventListener("click", (e) => {
     const b = e.target.closest("[data-preview]");
-    if (b) openPreview({ id: Number(b.dataset.preview), ext: b.dataset.ext, name: b.dataset.name, pid });
+    if (b) {
+      const i = Number(b.dataset.preview);
+      if (split()) showHit(i);
+      else openPreview({ id: hits[i].document_id, ext: hits[i].ext, name: hits[i].filename, pid });
+      return;
+    }
+    if (e.target.closest("a, button, summary")) return;
+    const card = e.target.closest("[data-hit]");
+    if (card && split()) showHit(Number(card.dataset.hit));
   });
   $("#search-form").onsubmit = (e) => { e.preventDefault(); run(); };
   $$("#mode-tabs button").forEach((b) => (b.onclick = () => {

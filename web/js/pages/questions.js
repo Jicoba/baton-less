@@ -2,7 +2,7 @@
 //   답을 인수인계서에 반영한다(출처: 전임자 답변). 반영하지 않은 답도 후임자 질의응답의 근거로 쓰인다.
 import { api } from "../api.js";
 import { reviewer, setReviewer } from "../ai.js";
-import { $, $$, fmtDate, html, mount, toast } from "../ui.js";
+import { $, $$, fmtDate, html, mount, toast, pageChip } from "../ui.js";
 
 const KIND = { missing: "muted", conflict: "warn", uncertain: "warn", contact: "info", fixed: "ready", qa: "ok", ask: "ok" };
 const TABS = [["open", "답 기다림"], ["answered", "답함"], ["applied", "반영함"], ["dismissed", "묻지 않음"]];
@@ -24,7 +24,7 @@ export async function render(main, { project, refreshNav }) {
     const list = inTab.filter((q) => who === "all" || (who === "successor") === (q.source === "successor"));
     mount(main, html`
       <div class="page-head">
-        <div><h1>전임자 질문함</h1>
+        <div>${pageChip("questions")}<h1>전임자 질문함</h1>
           <p class="sub">초안에서 자료로 채우지 못한 곳(누락·충돌·불확실)과 후임자가 자료에서 답을 얻지 못한 질문을 모았습니다.
             전임자가 답하면 인수인계서에 반영하고(출처: 전임자 답변), 후임자 질의응답도 그 답을 근거로 씁니다.</p></div>
       </div>

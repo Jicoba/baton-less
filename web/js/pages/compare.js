@@ -1,6 +1,6 @@
 // 문서 비교(신구대조): 왼쪽(이전) ↔ 오른쪽(이후)을 문단·표 행 단위로 맞대고, 바뀐 글자와 표 칸을 강조한다
 import { api } from "../api.js";
-import { $, $$, esc, fmtBadge, html, mount, raw, toast } from "../ui.js";
+import { $, $$, esc, fmtBadge, html, mount, raw, toast, pageChip } from "../ui.js";
 
 const OP = { change: ["warn", "바뀜"], insert: ["ok", "더해짐"], delete: ["fail", "빠짐"], equal: ["muted", "같음"] };
 
@@ -41,7 +41,7 @@ export async function render(main, { params, query }) {
       <div class="page-head">
         <div style="min-width:0">
           <div class="small"><a href="#/p/${pid}/doc/${b}">← 문서로</a> · <a href="#/p/${pid}">문서 목록</a></div>
-          <h1 style="margin-top:6px">문서 비교(신구대조)</h1>
+          ${pageChip("compare")}<h1 style="margin-top:6px">문서 비교(신구대조)</h1>
           <p class="sub">문단·표 행을 맞대고 바뀐 글자(<mark class="del">빠진 글자</mark> <mark class="ins">더한 글자</mark>)와 바뀐 표 칸을 보여 줍니다. 비슷한 정도 ${Math.round(res.similarity * 100)}%</p>
         </div>
         <div class="actions">

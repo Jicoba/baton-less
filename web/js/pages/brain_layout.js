@@ -149,7 +149,7 @@ const hashOf = (s) => {
 
 function containerSize(n, docs) {
   const label = wrapLabel(n?.label || "폴더 없는 자료", 190, FONT.folder, 1);
-  const headW = textWidth(label[0] || "", FONT.folder) + 74;
+  const headW = textWidth(label[0] || "", FONT.folder) + 104; // 색 라벨 + 개수 + 펼침 단추
   if (!docs.length) return { w: Math.max(150, headW), h: 40, cols: 0, label };
   const cols = docs.length <= 3 ? docs.length : docs.length === 4 ? 2 : Math.min(7, Math.ceil(Math.sqrt(docs.length * 1.5)));
   const rows = Math.ceil(docs.length / cols);

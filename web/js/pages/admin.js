@@ -1,6 +1,6 @@
 // 관리자: 구현 단계(docs/roadmap.yaml) · 사례 적용 · 기술 스택 · 참고 자료(DB) · 임베딩 모델 · LLM 모델 · 시스템
 import { api, waitJob } from "../api.js";
-import { $, $$, fmtNum, html, mount, progressBar, toast } from "../ui.js";
+import { $, $$, fmtNum, html, mount, progressBar, toast, pageChip } from "../ui.js";
 import { renderCatalog } from "./admin_catalog.js";
 import { renderLLM } from "./admin_llm.js";
 import { renderModels } from "./admin_models.js";
@@ -24,7 +24,7 @@ export async function render(main, { query, refreshNav }) {
   mount(main, html`
     <div class="page-head">
       <div>
-        <h1>관리자</h1>
+        ${pageChip("admin")}<h1>관리자</h1>
         <p class="sub">기능 지도(단계마다 하는 일·도는 곳·쓰는 기술), ${dev ? "구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, " : "시스템 상태와 자가 점검, "}이 PC 에 맞는 임베딩 모델과 LLM(외부 LLM API·LLM 서버)을 관리합니다.</p>
       </div>
     </div>

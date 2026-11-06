@@ -1,6 +1,6 @@
 // 지식 그래프 SVG 캔버스: 그리기 · 확대/이동 · 노드 끌기 · 선택 강조 · 말풍선. 데이터 판단은 하지 않는다(brain_model · brain_layout).
-import { esc } from "../ui.js";
-import { rectEdgePoint } from "./brain_layout.js";
+import { esc, toneOf } from "../ui.js";
+import { rectEdgePoint, textWidth } from "./brain_layout.js";
 import { NODE_TYPES } from "./brain_model.js";
 
 const EXT_TAG = { hwp: "HWP", hwpx: "HWP", pdf: "PDF", xlsx: "XLS", xls: "XLS", csv: "CSV", docx: "DOC", doc: "DOC", pptx: "PPT", ppt: "PPT", eml: "EML", msg: "MSG",
@@ -56,6 +56,7 @@ function nodeSvg(n, m, view, isNew) {
   return `<g class="n n-${n.type}${extra}${isNew ? " enter" : ""}" data-id="${esc(n.id)}" role="button" tabindex="0" aria-label="${esc(`${NODE_TYPES[n.type]} ${n.full}`)}">${hit}${shapeOf(n, m, view)}</g>`;
 }
 
+// 폴더 묶음: 색 라벨 + 옅은 색 구역(자료 화면의 폴더 구역과 같은 색)
 function containerSvg(r, view) {
   const st = r.node ? view.state.get(r.node.id) : null;
   const left = -r.w / 2;
@@ -65,12 +66,15 @@ function containerSvg(r, view) {
   const count = `<text class="cnt" x="${r.w / 2 - (toggle ? 36 : 14)}" y="${top + 20.5}">${esc(String(r.count ?? ""))}</text>`;
   const key = r.node ? r.node.id : r.id;
   const title = r.node ? `${NODE_TYPES.folder} ${r.node.full}` : "폴더 없는 자료";
-  return `<g class="c${view.hideFolders ? " bare" : ""}" data-c="${esc(r.id)}">
+  const tone = r.node ? toneOf(r.node.path.split("/")[0]) : 0;
+  const chipW = Math.min(r.w - (toggle ? 74 : 44), textWidth(r.label, 12.5) + 34);
+  return `<g class="c tone-${tone}${view.hideFolders ? " bare" : ""}" data-c="${esc(r.id)}">
     <rect class="frame" x="${left}" y="${top}" width="${r.w}" height="${r.h}" rx="14"/>
     <g class="head" data-id="${esc(key)}" ${r.node ? 'role="button" tabindex="0"' : ""} aria-label="${esc(title)}">
       <rect class="hit" x="${left}" y="${top}" width="${r.w - (toggle ? 36 : 0)}" height="38"/>
-      <g class="glyph" transform="translate(${left + 22} ${top + 20})">${GLYPH.folder}</g>
-      <text class="name" x="${left + 38}" y="${top + 20.5}">${esc(r.label)}</text>${count}
+      <rect class="chip" x="${left + 10}" y="${top + 9}" width="${chipW}" height="23" rx="6"/>
+      <g class="glyph" transform="translate(${left + 23} ${top + 20.5}) scale(.8)">${GLYPH.folder}</g>
+      <text class="name" x="${left + 37}" y="${top + 21}">${esc(r.label)}</text>${count}
     </g>${toggle}</g>`;
 }
 

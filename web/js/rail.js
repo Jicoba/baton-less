@@ -13,7 +13,7 @@ function currentStep(p) {
   return p.stats.done ? "draft" : "docs";
 }
 
-function nextAction(p) {
+export function nextAction(p) {
   const base = `#/p/${p.id}`;
   const s = p.stats;
   const st = p.handover?.status;

@@ -3,7 +3,7 @@ import { api, waitJob } from "../api.js";
 import { aiLock, capabilities } from "../ai.js";
 import { packageDialog } from "../handoff.js";
 import { openPreview } from "../preview.js";
-import { $, $$, fmtBadge, fmtBytes, fmtNum, html, icon, modal, mount, progressBar, splitPath, stackBar, statusBadge, toast } from "../ui.js";
+import { $, $$, fmtBadge, fmtBytes, fmtNum, html, icon, modal, mount, progressBar, splitPath, stackBar, statusBadge, toast, pageChip, docIcon, toneOf } from "../ui.js";
 
 const MB = 1024 * 1024;
 const KINDS = { official: ["info", "공식문서"], memo: ["warn", "개인메모"], reference: ["ready", "참고자료"], email: ["muted", "업무메일"],
@@ -42,7 +42,7 @@ export async function render(main, { project, refreshNav }) {
   mount(main, html`
     <div class="page-head">
       <div>
-        <h1>자료</h1>
+        ${pageChip("documents")}<h1>자료</h1>
         <p class="sub">업무 폴더를 통째로 올리면 하위 파일(한글·PDF·엑셀·워드·ODT·PPTX·텍스트·메일·그림)의 내용을 읽고, 개인정보를 찾고, 검색을 준비합니다.</p>
       </div>
       <div class="actions">
@@ -339,21 +339,22 @@ export async function render(main, { project, refreshNav }) {
     const hwp = done.filter((d) => d.ext === "hwp").length;
     const converted = done.filter((d) => d.meta?.converted === "hwpx").length;
     mount($("#stats"), html`
-      <div class="stats">
-        <div class="stat"><div class="label">문서</div><div class="value">${fmtNum(s.documents)}</div>
-          <div class="detail">처리 ${s.done} · 제외 ${s.skipped} · 실패 ${s.failed}${s.pending ? ` · 대기 ${s.pending}` : ""}</div></div>
-        <div class="stat"><div class="label">찾아볼 수 있는 내용</div><div class="value">${fmtNum(s.chunks)}</div>
-          <div class="detail">검색 준비 ${s.chunks ? Math.round(100 * s.vectors / s.chunks) : 0}%</div></div>
-        <div class="stat"><div class="label">개인정보</div><div class="value">${fmtNum(s.pii)}<small>건</small></div><div class="detail"><a href="#/p/${pid}/pii">검토하기 →</a></div></div>
-        <div class="stat"><div class="label">한글 파일 변환</div><div class="value">${hwp}<small>개</small></div>
-          <div class="detail">${!hwp ? "HWP 문서 없음" : converted >= hwp ? "모두 변환해 읽음" : `변환본 ${converted}개 · 나머지는 열 때 변환`}</div></div>
-      </div>
-      ${done.length ? html`<div class="grid-2" style="margin-bottom:20px">
-        <div class="card"><div class="card-head"><h3>형식</h3><span class="right count">${done.length}개</span></div>
-          ${stackBar(FMT.map(([k, label], i) => ({ label, value: byFmt[k] || 0, cls: `c${i + 1}` })))}</div>
-        <div class="card"><div class="card-head"><h3>성격</h3><span class="right count">초안에서 근거의 무게가 다릅니다</span></div>
-          ${stackBar(Object.entries(KINDS).map(([k, [, label]]) => ({ label, value: byKind[k] || 0, cls: KIND_CLS[k] })))}</div>
-      </div>` : ""}`);
+      <div class="bento doc-bento">
+        <div class="card span-5 metric-card">
+          <div class="metric-top"><span class="label">문서</span><span class="value">${fmtNum(s.documents)}</span>
+            <span class="detail">처리 ${s.done} · 제외 ${s.skipped} · 실패 ${s.failed}${s.pending ? ` · 대기 ${s.pending}` : ""}</span></div>
+          ${done.length ? stackBar(FMT.map(([k, label], i) => ({ label, value: byFmt[k] || 0, cls: `c${i + 1}` }))) : ""}
+        </div>
+        <div class="card span-4 metric-card">
+          <div class="metric-top"><span class="label">성격</span><span class="detail">초안에서 근거의 무게가 다릅니다</span></div>
+          ${done.length ? stackBar(Object.entries(KINDS).map(([k, [, label]]) => ({ label, value: byKind[k] || 0, cls: KIND_CLS[k] }))) : html`<span class="small muted">처리가 끝나면 보입니다.</span>`}
+        </div>
+        <div class="span-3 metric-side">
+          <a class="stat metric-link" href="#/p/${pid}/pii"><span class="label">개인정보</span><span class="value">${fmtNum(s.pii)}<small>건</small></span><span class="detail">검토하기 →</span></a>
+          <div class="stat"><span class="label">찾아볼 수 있는 내용</span><span class="value">${fmtNum(s.chunks)}</span>
+            <span class="detail">검색 준비 ${s.chunks ? Math.round(100 * s.vectors / s.chunks) : 0}%${hwp ? ` · 한글 ${converted >= hwp ? "모두 변환" : `변환 ${converted}/${hwp}`}` : ""}</span></div>
+        </div>
+      </div>`);
   }
 
   function renderTable() {
@@ -374,7 +375,7 @@ export async function render(main, { project, refreshNav }) {
       renderTable();
     }));
     if (viewNow === "cards") {
-      mount($("#doc-table"), rows.length ? html`<div class="doc-grid">${rows.map(docCard)}</div>` : html`<div class="empty">맞는 문서가 없습니다.</div>`);
+      mount($("#doc-table"), rows.length ? html`<div class="doc-sections">${folderSections(rows)}</div>` : html`<div class="empty">맞는 문서가 없습니다.</div>`);
       $$("#doc-table .doc-card[data-did]").forEach((c) => {
         c.onclick = (e) => {
           if (e.target.closest(".kind-select, button, a")) return;
@@ -423,18 +424,36 @@ export async function render(main, { project, refreshNav }) {
     return chosenView || (docs.length <= 60 ? "cards" : "table");
   }
 
+  // 폴더마다 색 구역으로 묶는다(Brain 의 폴더 묶음과 같은 색). 모든 문서가 같은 첫 폴더 아래면 그 층은 이름에서 뺀다
+  function folderSections(rows) {
+    const firsts = new Set(docs.map((d) => (d.rel_path.includes("/") ? d.rel_path.split("/")[0] : "")));
+    const strip = firsts.size === 1 && !firsts.has("");
+    const label = (dir) => (strip ? dir.split("/").slice(1).join("/") : dir);
+    const groups = new Map();
+    for (const d of rows) {
+      const dir = label(splitPath(d.rel_path)[0]);
+      if (!groups.has(dir)) groups.set(dir, []);
+      groups.get(dir).push(d);
+    }
+    return [...groups.entries()].map(([dir, list]) => html`<section class="doc-section tone-${dir ? toneOf(dir.split("/")[0]) : 0}">
+      <div class="sec-label"><span class="sec-chip" title="${dir || "최상위"}">${dir || "최상위"}</span><span class="n">${fmtNum(list.length)}</span></div>
+      <div class="doc-grid">${list.map(docCard)}</div></section>`);
+  }
+
   function docCard(d) {
-    const [dir, name] = splitPath(d.rel_path);
+    const name = splitPath(d.rel_path)[1];
     const done = d.status === "done";
     const warnings = d.warnings.filter((w) => !w.includes("내장 변환기로 구조"));
     return html`<article class="doc-card" ${done ? html`data-did="${d.id}" tabindex="0"` : ""}>
-      <div class="doc-card-top">${fmtBadge(d.ext)}${d.meta?.converted === "hwpx" ? html`<span class="tiny faint">→ HWPX</span>` : ""}<span class="spacer"></span>${done ? kindCell(d) : statusBadge(d.status)}</div>
-      <div class="filename" title="${name}">${name}</div>
-      <div class="path" title="${dir}">${dir || "최상위"}</div>
-      ${d.error ? html`<div class="small" style="color:var(--fail)">${d.error}</div>` : ""}
-      ${warnings.length ? html`<div class="small" style="color:var(--warn)">${warnings.join(" · ")}</div>` : ""}
-      <div class="doc-card-meta"><span>${fmtBytes(d.size)}</span>${d.segment_count ? html`<span>내용 ${fmtNum(d.segment_count)}</span>` : ""}${d.pii_count ? html`<span class="badge warn">개인정보 ${d.pii_count}</span>` : ""}</div>
-      ${done ? html`<div class="doc-card-actions"><button class="btn sm" data-preview="${d.id}">미리보기</button><a class="btn sm" href="#/p/${pid}/brain?node=d%3A${d.id}">관계 보기</a></div>` : ""}
+      ${docIcon(d.ext)}
+      <div class="doc-card-body">
+        <div class="filename" title="${d.rel_path}">${name}</div>
+        <div class="doc-card-meta"><span>${fmtBytes(d.size)}</span>${d.segment_count ? html`<span>내용 ${fmtNum(d.segment_count)}</span>` : ""}${d.meta?.converted === "hwpx" ? html`<span>→ HWPX</span>` : ""}${d.pii_count ? html`<span class="flag warn">개인정보 ${d.pii_count}</span>` : ""}</div>
+        ${d.error ? html`<div class="small" style="color:var(--fail)">${d.error}</div>` : ""}
+        ${warnings.length ? html`<div class="tiny" style="color:var(--warn)">${warnings.join(" · ")}</div>` : ""}
+      </div>
+      <div class="doc-card-foot">${done ? kindCell(d) : statusBadge(d.status)}
+        ${done ? html`<span class="doc-card-actions"><button class="btn ghost sm" data-preview="${d.id}">미리보기</button><a class="btn ghost sm" href="#/p/${pid}/brain?node=d%3A${d.id}">관계 보기</a></span>` : ""}</div>
     </article>`;
   }
 

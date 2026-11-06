@@ -2,7 +2,7 @@
 // 결과 · 시간 · 토큰 · 실행 장치(규칙/CPU/GPU/LLM 서버/외부 API)를 나란히 비교한다. 저장된 인수인계서·질문 기록은 바꾸지 않는다.
 import { api, waitJob } from "../api.js";
 import { showSource } from "../ai.js";
-import { $, $$, fmtDate, fmtNum, html, mount, progressBar, toast } from "../ui.js";
+import { $, $$, fmtDate, fmtNum, html, mount, progressBar, toast, pageChip } from "../ui.js";
 
 const LEVELS = [["new", "처음 맡는 사람(신규·전입)"], ["similar", "비슷한 업무를 해 본 사람"], ["expert", "같은 업무 경험자"]];
 const FEATURE_HINT = {
@@ -63,7 +63,7 @@ export async function render(main, { project }) {
     const external = [...picked].some((k) => info.profiles.find((p) => p.key === k)?.external);
     mount(main, html`
       <div class="page-head">
-        <div><h1>기능 시험실</h1>
+        <div>${pageChip("lab")}<h1>기능 시험실</h1>
           <p class="sub">기능 하나를 모델 여러 개로 같은 입력에 돌려 결과·속도·토큰을 나란히 봅니다. 시험 결과는 인수인계서·질문 기록에 저장하지 않습니다.
             비교해 본 뒤 <a href="#/settings">AI 설정 → 기능별 AI</a>에서 기능마다 쓸 모델을 고르세요.</p></div>
       </div>

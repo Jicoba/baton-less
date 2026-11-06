@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { openPreview } from "../preview.js";
 import { $, fmtBadge, fmtBytes, fmtDate, fmtNum, html, mount } from "../ui.js";
-import { NODE_TYPES, REL_TYPES } from "./brain_model.js";
+import { docLinks, NODE_TYPES, REL_TYPES } from "./brain_model.js";
 
 const LIST_MAX = 30;
 const STATUS_TEXT = { done: "처리 완료", failed: "처리 실패", skipped: "제외(원본 없음)", pending: "처리 대기" };
@@ -61,14 +61,9 @@ function focusActions(n, ctx) {
 function documentBody(g, n, ctx) {
   const d = n.doc;
   const project = g.nodes.get(`p:${n.pid}`);
-  const topics = othersOf(g, n, "topic").map((x) => x.node);
-  const tasks = othersOf(g, n, "task").map((x) => x.node);
-  const persons = othersOf(g, n, "person").map((x) => x.node);
-  const related = (g.adj.get(n.id) || []).filter(({ edge, other }) => g.nodes.get(other)?.type === "document" && ["related_to", "references"].includes(edge.rel));
-  const taskTopics = [...new Set(tasks.map((t) => t.parent))].map((id) => g.nodes.get(id)).filter(Boolean);
-  const allTopics = [...new Map([...topics, ...taskTopics].map((t) => [t.id, t])).values()];
+  const { topics: allTopics, tasks, persons, related } = docLinks(g, n.id);
   const file = d.status !== "skipped";
-  const otherProjects = [...new Set(related.map(({ other }) => g.nodes.get(other).pid).filter((pid) => pid !== n.pid))].map((pid) => g.nodes.get(`p:${pid}`));
+  const otherProjects = [...new Set(related.map((r) => r.node.pid).filter((pid) => pid !== n.pid))].map((pid) => g.nodes.get(`p:${pid}`));
   const openHref = `#/p/${n.pid}/doc/${d.id}`;
   return html`${head(n, html`${fmtBadge(n.ext)}${n.status === "done" ? html`<span class="flag muted">${n.kindLabel}</span>` : html`<span class="flag ${n.status === "failed" ? "fail" : "warn"}">${STATUS_TEXT[n.status] || n.status}</span>`}`)}
     <div class="row bn-actions">
@@ -93,7 +88,7 @@ function documentBody(g, n, ctx) {
       return kw ? html`<button class="bn-chip" data-go="${kw.id}">${k}</button>` : html`<span class="bn-chip plain">${k}</span>`;
     })}</div>`) : ""}
     ${relationSummary(g, n)}
-    ${related.length ? section("관련 문서", related.length, html`<div class="bn-links">${related.map(({ edge, other }) => nodeLink(g.nodes.get(other), edge.reason))}</div>`) : ""}
+    ${related.length ? section("관련 문서", related.length, html`<div class="bn-links">${related.map((r) => nodeLink(r.node, r.reason))}</div>`) : ""}
     ${n.attachments?.length ? section("메일 첨부", n.attachments.length, html`<div class="bn-links">${n.attachments.map((a) => (a.docId
       ? nodeLink(g.nodes.get(`d:${a.docId}`), "자료에 있음")
       : html`<div class="bn-link static"><i class="bn-dot"></i><span class="t">${a.name}</span><span class="s">자료에 없음</span></div>`))}</div>`) : ""}
