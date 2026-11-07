@@ -5,6 +5,9 @@
 - server_fallback: 안전 분류기가 요청을 거절하면 서버가 권장 대체 모델로 같은 요청을 다시 처리한다
   (fallbacks="default", 베타 server-side-fallback-2026-07-01). 대체 모델이 없는 모델(Haiku 등)은 끈다.
 - 최신 Claude 모델은 temperature 등 표본 추출 값을 받지 않으므로 보내지 않는다. 생각의 깊이는 effort 로 정한다.
+- 프롬프트 캐싱: 시스템 지시가 길면(초안 작성 규칙 · 문체 본보기) 캐시 표시를 붙여 섹션들이 나눠 읽는다. 짧은 지시는 최소 길이(512토큰)에
+  못 미쳐 캐시에 들지 않는다.
+- max_tokens 는 생각까지 포함한다. 생각은 끌 수 없는 모델이 있어(Opus 5.5) 낮은 값을 주면 답이 잘린다 — 쓴 만큼만 값을 내므로 넉넉히 준다.
 """
 from __future__ import annotations
 
@@ -14,6 +17,8 @@ from ..settings import get_settings
 from .base import LLM, LLMError, LLMResponse, check_shape, parse_json
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+CACHE_MIN_CHARS = 900  # 이보다 짧은 시스템 지시는 최소 길이(512토큰)에 못 미친다(한국어는 대략 1토큰 ≈ 1~1.5글자)
+MIN_OUTPUT_TOKENS = 4000
 
 
 class ClaudeLLM(LLM):
@@ -46,11 +51,12 @@ class ClaudeLLM(LLM):
             raise LLMError(st["message"])
         kwargs: dict = {
             "model": self.profile.model,
-            "max_tokens": max_tokens or self.profile.max_tokens,
+            "max_tokens": max(max_tokens or self.profile.max_tokens, MIN_OUTPUT_TOKENS),
             "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
         }
         if system:
-            kwargs["system"] = system
+            kwargs["system"] = ([{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+                                if len(system) >= CACHE_MIN_CHARS else system)
         output_config: dict = {}
         if self.profile.effort:
             output_config["effort"] = self.profile.effort
@@ -91,9 +97,13 @@ class ClaudeLLM(LLM):
                 raise LLMError("응답이 출력 한도(max_tokens)에서 잘렸습니다.")
             data = check_shape(parse_json(text), schema)
         usage = msg.usage
+        read = getattr(usage, "cache_read_input_tokens", 0) or 0
+        written = getattr(usage, "cache_creation_input_tokens", 0) or 0
+        plain = getattr(usage, "input_tokens", None)
         return LLMResponse(
             text=text, data=data, model=msg.model, stop_reason=msg.stop_reason,
-            input_tokens=getattr(usage, "input_tokens", None), output_tokens=getattr(usage, "output_tokens", None),
+            input_tokens=None if plain is None else plain + read + written, output_tokens=getattr(usage, "output_tokens", None),
+            cached_tokens=read, cache_write_tokens=written,
             elapsed_ms=int((time.perf_counter() - started) * 1000),
             extra={"fallback": any(getattr(b, "type", "") == "fallback" for b in msg.content)},
         )

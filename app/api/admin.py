@@ -6,12 +6,13 @@ import platform
 import shutil
 import sys
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import __version__, catalog, llm
+from .. import __version__, auth, catalog, envfile, llm, workspace
 from ..db import db_info, get_db
 from ..demo import demo_project, load_demo
 from ..embed import EmbeddingError, OnnxEmbedder, active_key, get_embedder, set_active
@@ -24,6 +25,59 @@ from ..roadmap import CHECKS, load_roadmap, run_checks
 from ..settings import get_settings
 
 router = APIRouter(prefix="/admin")
+public = APIRouter()  # 관리자가 아니어도 쓰는 것(모든 화면 위쪽의 상태 표시)
+
+
+@public.get("/status")
+def status(db: Session = Depends(get_db)):
+    """위쪽 바 상태 표시: 시스템 정보 없이 검색 모델 · AI · 진행 중인 작업 · 오프라인 여부만."""
+    emb = get_embedder()
+    key = llm.active_key()
+    return {"embedding": {"active": emb.key, "status": emb.status()},
+            "llm": {"active": key, "label": get_settings().llm.profiles[key].label or key,
+                    "name": llm.model_label(f"{key}:{llm.model_name(key)}")},
+            "offline": get_settings().app.offline, "job": job_out(active_job(db, None))}
+
+
+class AccessIn(BaseModel):
+    access_code: str | None = None  # 일반 사용자 코드(빈 글이면 코드 없이)
+    admin_code: str | None = None   # 관리자 코드
+
+
+@router.get("/access")
+def access_codes():
+    """운영자가 사람들에게 알려 줄 일반 사용자 코드. 관리자 코드는 기본값인지만 알린다."""
+    app = get_settings().app
+    return {"access_code": app.access_code, "admin_is_default": app.admin_code == auth.DEFAULT_ADMIN_CODE}
+
+
+@router.put("/access")
+def set_access_codes(body: AccessIn, request: Request):
+    """코드를 바꾸면 .env 에 저장하고 바로 적용한다(전에 들어온 사람은 코드를 다시 넣는다)."""
+    app = get_settings().app
+    if body.admin_code is not None and len(body.admin_code.strip()) < 4:
+        raise HTTPException(400, "관리자 코드는 4글자 이상이어야 합니다.")
+    if body.access_code and len(body.access_code.strip()) < 4:
+        raise HTTPException(400, "접근 코드는 4글자 이상이어야 합니다(없애려면 비워 두세요).")
+    if app.isolate_projects == "auto":  # auto 는 코드 유무로 정해진다 — 켜 둔 동안 코드를 바꿔도 지금 상태를 그대로 둔다
+        app.isolate_projects = "true" if workspace.enabled() else "false"
+    try:
+        if body.access_code is not None:
+            envfile.set_value("APP_ACCESS_CODE", body.access_code)
+            app.access_code = body.access_code.strip()
+        if body.admin_code is not None:
+            envfile.set_value("APP_ADMIN_CODE", body.admin_code)
+            app.admin_code = body.admin_code.strip()
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    resp = JSONResponse({"ok": True})
+    secure = request.url.scheme == "https"
+    # 코드를 바꾼 사람은 다시 넣지 않게 새 코드의 쿠키를 준다
+    if body.admin_code is not None:
+        resp.set_cookie(auth.ADMIN_COOKIE, auth.token(app.admin_code, "admin"), httponly=True, samesite="lax", max_age=60 * 60 * 12, secure=secure)
+    if body.access_code:
+        resp.set_cookie(auth.COOKIE, auth.token(app.access_code), httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14, secure=secure)
+    return resp
 
 
 @router.get("/roadmap")

@@ -1,10 +1,15 @@
 @echo off
 chcp 65001 >nul
-title Baton-less 끄기
+title Baton-less stop
 cd /d "%~dp0"
-rem 켜 둔 Baton-less 를 끈다(자료는 남음). 검은 창을 닫아도 같다.
+rem Stops a running Baton-less (data stays), wherever its port moved to. Closing the window does the same.
+set "MSG=%~dp0scripts\launcher_messages.txt"
+if exist ".venv\Scripts\baton.exe" goto direct
 set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 uv run --no-sync baton %* stop
-echo.
-echo   아무 키나 누르면 이 창이 닫힙니다.
+goto done
+:direct
+".venv\Scripts\baton.exe" %* stop
+:done
+for /f "usebackq tokens=1* delims=|" %%a in ("%MSG%") do if "%%a"=="close" echo(%%b
 pause >nul

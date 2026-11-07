@@ -1,6 +1,7 @@
-"""명령: baton-llm [--host 0.0.0.0] [--port 8100] · baton-llm lan · baton-llm new-key · baton-llm check · status · stop
+"""명령: baton-llm [--host 0.0.0.0] [--port 8100] [--open] · baton-llm lan · baton-llm new-key · baton-llm check · status · stop
 
   (인수 없음)  서버 실행 → http://127.0.0.1:8100 (상태 화면), API 는 /v1 — 이 PC 의 Baton-less 만 씀(키 없어도 됨)
+               8100 을 다른 프로그램이 쓰면 비어 있는 다음 번호로 켜고 data/port 에 남긴다(같은 PC 의 Baton-less 가 그 번호를 따라간다)
   lan          다른 PC 도 이 PC 를 LLM 서버로 쓰게 켠다(= --host 0.0.0.0). API 키가 없으면 하나 만들고 접속 주소를 보여 준다
   new-key      API 키를 하나 만들어 .env 의 LLM_SERVER_API_KEYS 에 더한다(다른 PC·웹 체험판이 쓸 키)
   check        엔진(Ollama) 연결 · GPU · 설치된 모델과 이 PC 적합성을 보여 준다
@@ -14,6 +15,7 @@ import asyncio
 import ipaddress
 import os
 import secrets
+import socket
 import sys
 
 from .config import ROOT
@@ -108,6 +110,66 @@ def _token_file(port: int):
     return get_settings().data_dir / f"stop-{port}.token"
 
 
+PORT_TRIES = 10
+DEFAULT_PORT = 8100
+
+
+def _port_busy(host: str, port: int) -> bool:
+    """다른 프로그램이 이 포트를 쓰는가(윈도는 남이 0.0.0.0 으로 연 포트에도 붙을 수 있어 연결도 해 본다)."""
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as sk:
+        try:
+            sk.bind((host, port))
+        except OSError:
+            return True
+    with socket.socket(socket.AF_INET) as sk:
+        sk.settimeout(0.2)
+        return sk.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _who_uses(port: int) -> str:
+    proc = _listener(port)
+    try:
+        return f"({proc.name()}, PID {proc.pid})" if proc else ""
+    except Exception:  # noqa: BLE001 — 안내일 뿐이다
+        return ""
+
+
+def _port_file():
+    from .config import get_settings
+
+    return get_settings().data_dir / "port"
+
+
+def _current_port(port: int, explicit: bool) -> int:
+    """status·stop 이 찾을 포트: 번호를 정했으면 그 번호, 아니면 서버가 남긴 번호와 다음 번호들 중 켜져 있는 곳."""
+    if explicit:
+        return port
+    try:
+        noted = [int(_port_file().read_text(encoding="utf-8").strip())]
+    except (OSError, ValueError):
+        noted = []
+    return next((p for p in [*noted, *range(port, port + PORT_TRIES)] if _health(p)), port)
+
+
+def _open_when_ready(url: str) -> None:
+    import threading
+    import time
+    import webbrowser
+
+    def wait():
+        import httpx
+
+        for _ in range(120):
+            try:
+                if httpx.get(url + "/health", timeout=1, trust_env=False).status_code == 200:
+                    webbrowser.open(url)
+                    return
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.5)
+    threading.Thread(target=wait, name="open-browser", daemon=True).start()
+
+
 def status(port: int) -> int:
     import datetime as dt
 
@@ -123,7 +185,7 @@ def status(port: int) -> int:
         print(f"  ○ LLM 서버가 응답하지 않습니다. 포트 {port} 를 쓰는 프로그램: {other.name()} (PID {other.pid})")
         print("    멈춘 LLM 서버라면: uv run baton-llm stop --force")
     else:
-        print(f"  ○ 실행 중이 아닙니다(포트 {port}).  켜기: run.bat 또는 uv run baton-llm")
+        print(f"  ○ 실행 중이 아닙니다(포트 {port}).  켜기: run-llm.bat 또는 uv run baton-llm")
     return 3
 
 
@@ -171,11 +233,15 @@ def stop(port: int, force: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> None:
+    for stream in (sys.stdout, sys.stderr):  # 윈도 콘솔(cp949)이나 파일로 받을 때 한글·기호 때문에 서버가 죽지 않게
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(prog="baton-llm", description="Baton LLM 서버")
     p.add_argument("command", nargs="?", choices=["serve", "lan", "new-key", "check", "status", "stop"], default="serve")
     p.add_argument("--host", default=None, help="받을 주소(기본 127.0.0.1, 같은 망·터널 공개는 0.0.0.0)")
     p.add_argument("--port", type=int, default=None)
     p.add_argument("--force", action="store_true", help="stop: 응답이 없으면 그 포트의 프로세스를 강제로 끈다")
+    p.add_argument("--open", action="store_true", help="준비되면 상태 화면을 브라우저로 연다(run.bat · run-llm.bat 이 씀)")
     a = p.parse_args(argv)
     if a.command == "new-key":
         new_key()
@@ -191,13 +257,32 @@ def main(argv: list[str] | None = None) -> None:
     s = get_settings()
     if a.command == "check":
         sys.exit(check())
+    # 번호를 정해 켜면(--port · .env 의 다른 번호) 그 번호로만. 아니면 쓰고 있을 때 비어 있는 번호로 옮기고 알린다
+    explicit = bool(a.port) or s.port != DEFAULT_PORT
     if a.command == "status":
-        sys.exit(status(s.port))
+        sys.exit(status(_current_port(s.port, explicit)))
     if a.command == "stop":
-        sys.exit(stop(s.port, a.force))
-    if _health(s.port):
-        print(f"이미 실행 중입니다 → http://127.0.0.1:{s.port}  (끄려면: uv run baton-llm stop)")
-        return
+        sys.exit(stop(_current_port(s.port, explicit), a.force))
+    wanted = s.port
+    for port in [wanted] if explicit else range(wanted, wanted + PORT_TRIES):
+        if _health(port):
+            print(f"이미 실행 중입니다 → http://127.0.0.1:{port}  (끄려면: uv run baton-llm stop)")
+            if a.open:
+                import webbrowser
+                webbrowser.open(f"http://127.0.0.1:{port}")
+            return
+        if not _port_busy(s.host, port):
+            break
+    else:
+        free = next((p for p in range(wanted + 1, wanted + 100) if not _port_busy(s.host, p)), "번호")
+        print(f"포트 {wanted} 을(를) 다른 프로그램{_who_uses(wanted)}이 쓰고 있어 켤 수 없습니다.  비어 있는 포트로 켜려면: run-llm.bat --port {free}")
+        sys.exit(1)
+    if port != wanted:
+        print(f"[안내] 포트 {wanted} 은(는) 다른 프로그램{_who_uses(wanted)}이 쓰고 있어 {port} 번으로 켭니다."
+              " 같은 PC 의 Baton-less 는 이 번호를 저절로 따라갑니다.")
+        os.environ["LLM_SERVER_PORT"] = str(port)
+        get_settings.cache_clear()
+        s = get_settings()
     if not _is_loopback(s.host) and not s.api_keys:
         if a.command != "lan":
             print("이 PC 밖에서 받으려면(--host 0.0.0.0) API 키가 있어야 합니다. `baton-llm lan` 으로 켜면 키를 만들어 줍니다.")
@@ -217,15 +302,20 @@ def main(argv: list[str] | None = None) -> None:
     app.state.server = server  # /shutdown(baton-llm stop)이 정상 종료를 요청할 때 쓴다
     app.state.stop_token = secrets.token_urlsafe(24)
     token_file = _token_file(s.port)
+    port_file = _port_file()
     try:
         token_file.parent.mkdir(parents=True, exist_ok=True)
         token_file.write_text(app.state.stop_token, encoding="utf-8")
+        port_file.write_text(str(s.port), encoding="utf-8")
     except OSError:
         app.state.stop_token = ""  # 열쇠를 남기지 못하면 baton-llm stop 은 쓰지 못한다(Ctrl+C 는 그대로)
+    if a.open:
+        _open_when_ready(f"http://127.0.0.1:{s.port}")
     try:
         server.run()
     finally:
         token_file.unlink(missing_ok=True)
+        port_file.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

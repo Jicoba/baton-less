@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import envfile, llm, ocr, sysinfo
+from ..auth import can_change_settings
 from ..embed_catalog import memory
 from ..llm import capabilities
 from ..llm.local import LocalLLM, runtime_info
@@ -95,8 +96,6 @@ def save_server(body: ServerIn, request: Request):
 
 
 def _state(request: Request) -> dict:
-    from ..main import is_admin
-
     s = get_settings()
     mem = memory()
     capabilities.warm_pings()
@@ -104,7 +103,7 @@ def _state(request: Request) -> dict:
     for key, prof in s.llm.profiles.items():
         m = llm.get_llm(key)
         st = capabilities.model_state(key)
-        row = {"key": key, "label": prof.label or key, "kind": prof.kind, "external": prof.external, "provider": prof.provider,
+        row = {"key": key, "label": prof.label or key, "kind": prof.kind, "role": prof.role, "external": prof.external, "provider": prof.provider,
                "model": m.model_name, "name": llm.model_name(key), "place": llm.place(prof), "status": m.status(), "info": prof.info.model_dump(), "key_env": prof.api_key_env,
                "active": key == llm.active_key(), "available": st.available, "reason": st.reason,
                "base_url": prof.base_url if prof.provider == "openai" else "", "external_mode": prof.external_mode,
@@ -121,7 +120,7 @@ def _state(request: Request) -> dict:
     tasks = [{"key": t, "label": label, "profile": llm.task_key(t), "source": llm.task_source(t),
               "config": (s.llm.tasks or {}).get(t) or ""} for t, label in llm.TASKS.items()]
     return {"active": llm.active_key(), "config_default": s.llm.active, "profiles": profiles, "keys": keys, "tasks": tasks,
-            "can_edit": is_admin(request), "admin_required": bool(s.app.admin_code), "offline": s.app.offline,
+            "can_edit": can_change_settings(request), "admin_required": bool(s.app.admin_code), "offline": s.app.offline,
             "env_path": str(envfile.ENV_PATH), "runtime": runtime_info(), "memory": mem,
             "calls_per_hour": s.llm.calls_per_hour, "capabilities": capabilities.capabilities(),
             "server_profile": SERVER_PROFILE}

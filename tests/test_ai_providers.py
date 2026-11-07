@@ -45,8 +45,8 @@ def test_gemini_request_shape(client, monkeypatch, clean):
     assert seen["url"] == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
     assert seen["headers"]["Authorization"] == "Bearer AIza-test-key"
     body = seen["body"]
-    assert body["model"] == "gemini-3.8-flash" and body["max_tokens"] and "max_completion_tokens" not in body
-    assert body["reasoning_effort"] == "low" and body["response_format"]["type"] == "json_schema"
+    assert body["model"] == "gemini-4-argon" and body["max_tokens"] and "max_completion_tokens" not in body
+    assert body["reasoning_effort"] == "medium" and body["response_format"]["type"] == "json_schema"
     assert r.data == {"answer": "확인"} and r.external and r.kind == "api"
     assert llm.get_llm("gemini").who == "Gemini API"
 

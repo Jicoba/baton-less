@@ -17,6 +17,7 @@ import logging
 import os
 import shutil
 import sys
+from dataclasses import dataclass
 
 
 PORT_TRIES = 10  # 포트를 정하지 않고 켰을 때 쓰고 있으면 다음 번호로 넘어가는 횟수
@@ -41,34 +42,37 @@ def serve(args) -> None:
 
     s = get_settings()
     host = args.host or s.app.host
-    port = int(args.port or os.environ.get("PORT") or s.app.port)  # PORT: Cloud Run 등 컨테이너 플랫폼
+    wanted = int(args.port or os.environ.get("PORT") or s.app.port)  # PORT: Cloud Run 등 컨테이너 플랫폼
     shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
-    url = f"http://{shown}:{port}"
-    # 더블클릭으로 켰으면 포트를 사용자가 고르지 않았다: 쓰고 있으면 다음 번호로(이미 켜 둔 Baton-less 면 그 주소로)
-    candidates = [port] if args.port or os.environ.get("PORT") else [port + i for i in range(PORT_TRIES)]
-    for p in candidates:
-        if _health(p):
-            url = f"http://{shown}:{p}"
-            print(f"\n  이미 켜져 있습니다 → {url}\n", flush=True)
-            if args.open:
-                import webbrowser
-                webbrowser.open(url)
-            return
-        if not _port_busy(host, p):
-            port, url = p, f"http://{shown}:{p}"
-            break
-    else:
-        print(f"\n  포트 {candidates[0]} 을(를) 다른 프로그램이 쓰고 있어 켤 수 없습니다.\n"
-              f"  이 창을 닫고 그 프로그램을 끄거나, 명령 창에서: run.bat --port 8080\n", flush=True)
+    # 번호를 정해 켜면(--port · PORT) 그 번호로만. 아니면 쓰고 있을 때 비어 있는 번호로 옮기고 알린다
+    picked = _pick_port(host, wanted, auto=not (args.port or os.environ.get("PORT")))
+    if picked.running:
+        url = f"http://{shown}:{picked.port}"
+        print(f"\n  이미 켜져 있습니다 → {url}\n", flush=True)
+        if args.open:
+            import webbrowser
+            webbrowser.open(url)
+        return
+    if not picked.port:
+        other = _who_uses(wanted)
+        print(f"\n  포트 {wanted} 을(를) 다른 프로그램{other}이 쓰고 있어 켤 수 없습니다.\n"
+              f"  비어 있는 포트로 켜려면 명령 창에서: run.bat --port {picked.free}"
+              f"  (번호를 정하지 않으면 비어 있는 번호를 자동으로 고릅니다)\n", flush=True)
         sys.exit(1)
+    port, url = picked.port, f"http://{shown}:{picked.port}"
+    if port != wanted:
+        print(f"\n  [안내] 포트 {wanted} 은(는) 다른 프로그램{_who_uses(wanted)}이 쓰고 있어 {port} 번으로 켭니다.", flush=True)
     if args.open:  # 더블클릭: 기술 기록 대신 사람이 읽을 안내만
         logging.getLogger().setLevel(logging.WARNING)
-    if args.open:
-        print("  켜는 중입니다. 이 창을 닫지 말고 기다려 주세요(처음에는 1분쯤, 다음부터는 몇 초).\n", flush=True)
+        print(f"  켜는 중입니다 → {url}\n  이 창을 닫지 말고 기다려 주세요(처음에는 1분쯤, 다음부터는 몇 초).\n", flush=True)
     else:
         print(f"\n  Baton-less 실행 중 → {url}  (끝내려면 이 창에서 Ctrl+C, 다른 창에서 uv run baton stop)\n", flush=True)
     if host in ("0.0.0.0", "::"):
+        if args.open:  # run.bat lan: 같은 망에 여는 것 — 코드 없이 열지 않고, 같은 프로젝트를 함께 본다
+            _prepare_lan(s)
         _print_lan(port, s)
+    elif args.open and s.app.access_code:  # 전에 run.bat lan 으로 코드가 생겼으면 자기 PC 에서도 묻는다 — 창은 이 PC 주인만 본다
+        print(f"  첫 화면에서 접근 코드를 물으면: {s.app.access_code}  (없애려면 관리자 화면 [시스템])\n", flush=True)
     if args.open:
         _open_when_ready(url)
     from .main import app
@@ -133,7 +137,8 @@ def _no_quick_edit() -> None:
 
 
 def _port_busy(host: str, port: int) -> bool:
-    """이 주소·포트에 지금 붙을 수 없는가(다른 프로그램이 씀)."""
+    """다른 프로그램이 이 포트를 쓰는가. 윈도에서는 남이 0.0.0.0 으로 연 포트에도 127.0.0.1 로 붙을 수 있어(그 프로그램을 가린다)
+    붙어 보기만 해서는 모른다 — 실제로 연결도 해 본다."""
     import socket
 
     with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as sk:
@@ -141,7 +146,40 @@ def _port_busy(host: str, port: int) -> bool:
             sk.bind((host, port))
         except OSError:
             return True
-    return False
+    with socket.socket(socket.AF_INET) as sk:
+        sk.settimeout(0.2)
+        return sk.connect_ex(("127.0.0.1", port)) == 0
+
+
+@dataclass
+class PickedPort:
+    port: int = 0            # 켤 포트(0: 켤 수 없음)
+    running: bool = False    # 이미 켜져 있는 Baton-less
+    free: int = 0            # 정한 번호를 쓰고 있을 때 대신 쓸 만한 번호
+
+
+def _pick_port(host: str, port: int, auto: bool) -> PickedPort:
+    """켤 포트를 고른다. 이미 켜 둔 Baton-less 면 그 포트로, auto 면 비어 있는 다음 번호로, 그래도 없으면 OS 가 고른 번호로."""
+    import socket
+
+    for p in [port + i for i in range(PORT_TRIES)] if auto else [port]:
+        if _health(p):
+            return PickedPort(p, running=True)
+        if not _port_busy(host, p):
+            return PickedPort(p)
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as sk:  # 윈도는 포트를 뭉텅이로 예약해 두기도 한다 — OS 에 묻는다
+        sk.bind((host, 0))
+        spare = sk.getsockname()[1]
+    return PickedPort(spare) if auto else PickedPort(free=next((p for p in range(port + 1, port + PORT_TRIES) if not _port_busy(host, p)), spare))
+
+
+def _who_uses(port: int) -> str:
+    """안내에 넣을 '(프로그램 이름, PID)' — 알 수 없으면 빈 글."""
+    proc = _listener(port)
+    try:
+        return f"({proc.name()}, PID {proc.pid})" if proc else ""
+    except Exception:  # noqa: BLE001 — 안내일 뿐이다
+        return ""
 
 
 def _token_file(port: int):
@@ -159,10 +197,14 @@ def _port(args) -> int:
 
 def _running_port(args) -> int:
     """켜져 있는 포트를 찾는다. 포트를 정하지 않았으면 serve 처럼 다음 번호까지 본다(다른 프로그램이 8000 을 쓰는 PC)."""
+    from .settings import get_settings
+
     port = _port(args)
     if args.port or os.environ.get("PORT"):
         return port
-    return next((p for p in range(port, port + PORT_TRIES) if _listener(p) and _health(p)), port)
+    # 범위를 다 써서 OS 가 고른 번호로 켰을 수도 있다 — 끄기 열쇠 파일에 포트가 적혀 있다
+    keys = [int(f.stem.removeprefix("stop-")) for f in get_settings().data_path.glob("stop-*.token") if f.stem.removeprefix("stop-").isdigit()]
+    return next((p for p in [*range(port, port + PORT_TRIES), *keys] if _listener(p) and _health(p)), port)
 
 
 def _health(port: int) -> dict | None:
@@ -326,18 +368,39 @@ def lan_addresses() -> list[str]:
     return ([main_ip] if ok(main_ip) else []) + sorted(ip for ip in ips if ok(ip) and ip != main_ip)  # 기본 경로 주소를 먼저
 
 
+def _prepare_lan(s) -> None:
+    """같은 망에 열기: 접근 코드가 없으면 만들어 .env 에 적는다(알려 준 사람만 들어오게). 같은 프로젝트를 함께 보려고 여는 것이므로
+    작업공간은 나누지 않는다(자동일 때 — 공개 웹 체험판은 나눈다)."""
+    import secrets
+
+    from . import envfile
+
+    if not s.app.access_code:
+        s.app.access_code = secrets.token_hex(4)
+        try:
+            envfile.set_value("APP_ACCESS_CODE", s.app.access_code)
+        except OSError:
+            print("    [주의] .env 에 쓰지 못해 이번 실행에만 이 코드를 씁니다.", flush=True)
+    if s.app.isolate_projects == "auto":
+        s.app.isolate_projects = "false"
+
+
 def _print_lan(port: int, s) -> None:
-    from . import workspace
+    from . import auth, workspace
 
     urls = [f"http://{ip}:{port}" for ip in lan_addresses()]
     if not urls:
         return
     print("  같은 망의 다른 PC 브라우저에서: " + "  ".join(urls), flush=True)
     print("    · 처음 한 번 Windows 방화벽 창이 뜨면 '개인 네트워크' 허용을 누르세요(안 뜨면 이 포트의 인바운드를 허용).", flush=True)
-    if not s.app.access_code:
+    if s.app.access_code:
+        print(f"    · 접근 코드: {s.app.access_code}  — 함께 쓸 사람에게 알려 주세요(바꾸기: 관리자 화면 [시스템]).", flush=True)
+    else:
         print("    · 접근 코드가 없어 같은 망의 누구나 들어올 수 있습니다 — .env 에 APP_ACCESS_CODE 를 정하세요.", flush=True)
-    elif workspace.enabled():
-        print("    · 접근 코드가 있어 브라우저마다 작업공간이 나뉩니다. 같은 과에서 함께 쓰려면 .env 에 ISOLATE_PROJECTS=false.", flush=True)
+    if s.app.admin_code == auth.DEFAULT_ADMIN_CODE:
+        print(f"    · 관리자 코드가 기본값({auth.DEFAULT_ADMIN_CODE})입니다 — 관리자 화면 [시스템]에서 바꾸세요.", flush=True)
+    if workspace.enabled():
+        print("    · 브라우저마다 작업공간이 나뉩니다. 같은 과에서 함께 쓰려면 .env 에 ISOLATE_PROJECTS=false.", flush=True)
     print(flush=True)
 
 

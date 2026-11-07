@@ -251,6 +251,24 @@ class LLMCall(Base):
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     elapsed_ms: Mapped[int] = mapped_column(Integer, default=0)
     pii_replaced: Mapped[int] = mapped_column(Integer, default=0)  # 가명으로 바꿔 보낸 개인정보 수
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0)       # 입력 중 프롬프트 캐시에서 읽은 토큰
+    cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)  # 입력 중 프롬프트 캐시에 쓴 토큰
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)  # 어림 사용료(가격을 모르는 모델은 비움)
+    from_cache: Mapped[bool] = mapped_column(Boolean, default=False)      # 저장한 응답을 재사용(호출하지 않음)
+
+
+class LLMCache(Base):
+    """상용 API 응답 저장(app/llm/cache.py). 키는 가명처리한 요청의 해시, 글도 가명처리된 그대로 — 꺼낼 때 되돌린다."""
+    __tablename__ = "llm_cache"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    profile: Mapped[str] = mapped_column(String(100), default="")
+    model: Mapped[str] = mapped_column(String(200), default="")
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[dict | list | None] = mapped_column(JSONB, nullable=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Job(Base):

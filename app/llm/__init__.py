@@ -10,6 +10,7 @@
   1. 쓸 모델을 고른다: 관리자 화면 선택 > config.yaml(.env 의 LLM_ACTIVE). 실패하면 llm.fallback 을 차례로 시도
   2. 외부(상용) 모델이면 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 응답에서 되돌린다(pii.llm_restore_types)
   3. 호출 기록(llm_calls)을 남기고 외부 API 시간당 상한(llm.calls_per_hour)을 지킨다
+  4. 상용 API 는 같은 요청의 응답을 저장해 다시 보내지 않는다(cache.py)
 AI 를 쓸 수 없으면 LLMUnavailable 을 던진다 — 호출한 쪽은 규칙 기반 결과를 쓴다(설계 원칙: AI 없이도 동작).
 """
 from __future__ import annotations
@@ -18,23 +19,27 @@ import contextvars
 import datetime as dt
 import logging
 import threading
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from .. import state
-from ..settings import get_settings, is_same_pc_url
+from ..settings import LLMProfile, get_settings, is_same_pc_url
+from . import cache as response_cache
 from .base import LLM, LLMError, LLMResponse, LLMUnavailable, Message, NoneLLM
 from .claude import ClaudeLLM
 from .local import MEASURE_PREFIX, LocalLLM
 from .openai_compat import OpenAILLM
 
 __all__ = ["LLM", "LLMError", "LLMResponse", "LLMResult", "LLMUnavailable", "Message", "TASKS", "active_key", "capture",
-           "generate", "get_llm", "set_active", "set_task", "task_key"]
+           "estimate_cost", "generate", "get_llm", "no_cache", "pool_map", "set_active", "set_task", "task_key", "usage_since"]
 
 log = logging.getLogger(__name__)
 ACTIVE_KEY = "llm.active"  # app_settings: 관리자 화면에서 고른 모델
 TASK_PREFIX = "llm.task."  # app_settings: 화면에서 고른 기능별 모델
 TASKS = {"draft": "인수인계서 초안", "review": "초안 AI 검토", "qa": "질의응답", "manual": "업무매뉴얼",
-         "summary": "문서 요약", "classify": "자료 분류(AI 보정)"}
+         "summary": "문서 요약", "classify": "자료 분류(AI 보정)", "facts": "사실표(초안 1차 정리)"}
+LIGHT_TASKS = {"summary", "classify", "facts"}  # 많이 읽고 짧게 쓰는 일: 따로 정하지 않으면 지금 쓰는 AI 의 경량 짝이 맡는다
 PROVIDERS: dict[str, type[LLM]] = {"none": NoneLLM, "anthropic": ClaudeLLM, "openai": OpenAILLM, "local": LocalLLM}
 PII_NOTICE = ("\n\n[개인정보 보호] 입력의 [인물1]·[휴대전화1] 같은 표시는 개인정보를 가린 가명입니다. "
               "표시를 바꾸지 말고 필요한 곳에 그대로 옮겨 쓰세요.")
@@ -44,6 +49,7 @@ _cache_lock = threading.Lock()
 _override: dict[str, str | None] = {"key": None}
 _task_override: dict[str, str] = {}
 _capture = contextvars.ContextVar("llm_capture", default=None)
+_no_cache = contextvars.ContextVar("llm_no_cache", default=False)
 
 
 # ───────────────────────── 모델 고르기 ─────────────────────────
@@ -72,14 +78,19 @@ def task_key(task: str) -> str:
     for key in (_task_override.get(task), (get_settings().llm.tasks or {}).get(task)):
         if key and key in profiles:
             return key
-    return active_key()
+    active = active_key()
+    light = profiles[active].light if task in LIGHT_TASKS else ""
+    return light if light in profiles else active
 
 
 def task_source(task: str) -> str:
-    """기능별 모델을 어디서 정했는지: screen | config | active"""
-    if _task_override.get(task) in get_settings().llm.profiles:
+    """기능별 모델을 어디서 정했는지: screen | config | light(지금 쓰는 AI 의 경량 짝) | active"""
+    profiles = get_settings().llm.profiles
+    if _task_override.get(task) in profiles:
         return "screen"
-    return "config" if (get_settings().llm.tasks or {}).get(task) in get_settings().llm.profiles else "active"
+    if (get_settings().llm.tasks or {}).get(task) in profiles:
+        return "config"
+    return "light" if task_key(task) != active_key() else "active"
 
 
 def set_task(task: str, key: str | None) -> None:
@@ -185,6 +196,8 @@ def options() -> list[dict]:
     """초안·질의응답 화면에서 고를 수 있는 AI 목록(쓸 수 있는지 함께)."""
     out = []
     for key, prof in get_settings().llm.profiles.items():
+        if prof.role == "light":  # 경량 짝은 사실표·요약·분류를 맡고, 초안·질의응답 AI 로 고르지 않는다
+            continue
         st = get_llm(key).status()
         out.append({"key": key, "label": prof.label or key, "kind": prof.kind, "external": prof.external,
                     "place": place(prof), "model": model_name(key),
@@ -232,6 +245,9 @@ class LLMResult:
     elapsed_ms: int = 0
     input_tokens: int | None = None
     output_tokens: int | None = None
+    cached_tokens: int = 0                                  # 입력 중 프롬프트 캐시에서 읽은 토큰
+    cache_write_tokens: int = 0                             # 입력 중 프롬프트 캐시에 쓴 토큰
+    cost_usd: float | None = None                           # 어림 사용료(가격을 적은 모델만)
     pii_replaced: int = 0                                   # 가명으로 바꿔 보낸 개인정보 수(외부 모델)
     sent: list[str] = field(default_factory=list)           # 실제로 보낸 글(시스템 지시 + 대화, 확인용)
     attempts: list[dict] = field(default_factory=list)      # 앞서 실패한 모델과 사유
@@ -257,6 +273,47 @@ def _rules(project_id: int | None):
         db.close()
 
 
+def estimate_cost(prof: LLMProfile, input_tokens: int | None, output_tokens: int | None, cached: int = 0, written: int = 0) -> float | None:
+    """어림 사용료(달러). 가격을 적지 않은 모델(이 PC·LLM 서버)은 None."""
+    p = prof.price
+    if p is None:
+        return None
+    plain = max((input_tokens or 0) - cached - written, 0)
+    return round((plain * p.input + cached * p.cache_read + written * p.cache_write + (output_tokens or 0) * p.output) / 1_000_000, 6)
+
+
+def usage_since(project_id: int | None, after_id: int) -> dict:
+    """호출 기록 묶음: 초안 한 번에 AI 를 몇 번 불렀고 어림 사용료가 얼마인지(화면·측정)."""
+    from sqlalchemy import select
+
+    from ..db import SessionLocal
+    from ..models import LLMCall
+
+    db = SessionLocal()
+    try:
+        rows = db.scalars(select(LLMCall).where(LLMCall.project_id == project_id, LLMCall.id > after_id, LLMCall.ok.is_(True))).all()
+    finally:
+        db.close()
+    return {"calls": sum(not r.from_cache for r in rows), "reused": sum(r.from_cache for r in rows),
+            "input_tokens": sum(r.input_tokens or 0 for r in rows), "output_tokens": sum(r.output_tokens or 0 for r in rows),
+            "cached_tokens": sum(r.cached_tokens or 0 for r in rows), "cache_write_tokens": sum(r.cache_write_tokens or 0 for r in rows),
+            "cost_usd": round(sum(r.cost_usd or 0 for r in rows), 4),
+            "priced": any(r.cost_usd is not None for r in rows)}
+
+
+def latest_call_id() -> int:
+    from sqlalchemy import func, select
+
+    from ..db import SessionLocal
+    from ..models import LLMCall
+
+    db = SessionLocal()
+    try:
+        return db.scalar(select(func.max(LLMCall.id))) or 0
+    finally:
+        db.close()
+
+
 def _check_rate() -> None:
     limit = get_settings().llm.calls_per_hour
     if limit <= 0 or not state.enabled():
@@ -269,7 +326,8 @@ def _check_rate() -> None:
     db = SessionLocal()
     try:
         since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
-        used = db.scalar(select(func.count(LLMCall.id)).where(LLMCall.external.is_(True), LLMCall.at >= since)) or 0
+        used = db.scalar(select(func.count(LLMCall.id)).where(LLMCall.external.is_(True), LLMCall.from_cache.is_(False),
+                                                              LLMCall.at >= since)) or 0
     finally:
         db.close()
     if used >= limit:
@@ -293,6 +351,23 @@ def _record(**row) -> None:
         log.debug("LLM 호출 기록 실패: %s", e)
 
 
+class no_cache:
+    """이 블록 안에서는 저장한 응답을 쓰지 않고 AI 를 새로 부른다(화면의 '새로 받기')."""
+
+    def __enter__(self) -> None:
+        self._token = _no_cache.set(True)
+
+    def __exit__(self, *exc) -> None:
+        _no_cache.reset(self._token)
+
+
+def pool_map(fn: Callable, items: Iterable, workers: int) -> list:
+    """스레드 풀로 나눠 돌린다. capture · no_cache 가 일꾼 스레드까지 이어지게 호출 맥락을 함께 넘긴다."""
+    work = [(contextvars.copy_context(), item) for item in items]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(lambda w: w[0].run(fn, w[1]), work))
+
+
 class capture:
     """기능 시험실용: 이 블록 안에서 부른 AI 호출(모델·시간·토큰·보낸 글·응답)을 모은다.
         with llm.capture() as calls: ...   → calls 는 dict 목록"""
@@ -312,6 +387,7 @@ def _captured(r: LLMResult, task: str) -> None:
         return
     box.append({"task": task, "profile": r.profile, "model": r.model, "kind": r.kind, "external": r.external, "ok": True,
                 "elapsed_ms": r.elapsed_ms, "input_tokens": r.input_tokens, "output_tokens": r.output_tokens,
+                "cached_tokens": r.cached_tokens, "cache_write_tokens": r.cache_write_tokens, "cost_usd": r.cost_usd,
                 "pii_replaced": r.pii_replaced, "sent": r.sent, "text": r.text[:20000], "attempts": r.attempts,
                 "device": r.extra.get("device", ""), "tokens_per_s": r.extra.get("tokens_per_s")})
 
@@ -333,14 +409,22 @@ def generate(prompt: str | None = None, *, messages: list[Message] | None = None
         prof = llm.profile
         sys_text, send, pseudo = system, msgs, None
         try:
+            stored = None
+            cache_key = ""
             if prof.external:
-                _check_rate()
                 include, exclude = _rules(project_id)
                 pseudo = Pseudonymizer(detector(), get_settings().pii.llm_restore_types, include, exclude)
                 texts = pseudo.apply_all([system, *(m["content"] for m in msgs)])
-                sys_text = texts[0] + (PII_NOTICE if pseudo.count else "")
+                # 안내는 늘 붙인다 — 개인정보 유무에 따라 시스템 지시가 달라지면 프롬프트 캐시가 맞지 않는다
+                sys_text = texts[0] + PII_NOTICE
                 send = [{"role": m["role"], "content": t} for m, t in zip(msgs, texts[1:])]
-            resp = llm.generate(send, system=sys_text, schema=schema, max_tokens=max_tokens)
+                if response_cache.enabled() and _capture.get() is None:  # 시험실은 실제 호출을 잰다
+                    cache_key = response_cache.request_key(prof, sys_text, send, schema, max_tokens)
+                    # '새로 받기'는 읽기만 건너뛴다 — 새 답을 저장해야 다음 번에 옛 답으로 돌아가지 않는다
+                    stored = None if _no_cache.get() else response_cache.get(cache_key)
+                if stored is None:
+                    _check_rate()
+            resp = stored or llm.generate(send, system=sys_text, schema=schema, max_tokens=max_tokens)
         except LLMUnavailable:
             continue
         except LLMError as e:
@@ -349,16 +433,21 @@ def generate(prompt: str | None = None, *, messages: list[Message] | None = None
             _record(profile=key, model=llm.model_name, task=task, project_id=project_id, external=prof.external,
                     ok=False, error=str(e)[:1000], pii_replaced=pseudo.count if pseudo else 0)
             continue
+        if cache_key and stored is None:
+            response_cache.put(cache_key, key, resp, project_id)
         text, data = resp.text, resp.data
         if pseudo:
             text, data = pseudo.restore(text), pseudo.restore_obj(data)
         replaced = pseudo.count if pseudo else 0
+        cost = 0.0 if stored is not None else estimate_cost(prof, resp.input_tokens, resp.output_tokens, resp.cached_tokens, resp.cache_write_tokens)
         _record(profile=key, model=resp.model, task=task, project_id=project_id, external=prof.external, ok=True,
                 input_tokens=resp.input_tokens, output_tokens=resp.output_tokens, elapsed_ms=resp.elapsed_ms,
-                pii_replaced=replaced)
+                pii_replaced=replaced, cached_tokens=resp.cached_tokens, cache_write_tokens=resp.cache_write_tokens,
+                cost_usd=cost, from_cache=stored is not None)
         result = LLMResult(
             text=text, data=data, profile=key, model=resp.model, kind=prof.kind, external=prof.external,
             elapsed_ms=resp.elapsed_ms, input_tokens=resp.input_tokens, output_tokens=resp.output_tokens,
+            cached_tokens=resp.cached_tokens, cache_write_tokens=resp.cache_write_tokens, cost_usd=cost,
             pii_replaced=replaced, sent=[sys_text, *(m["content"] for m in send)], attempts=attempts, extra=resp.extra,
         )
         _captured(result, task)

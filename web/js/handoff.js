@@ -28,7 +28,7 @@ export function handoffDialog(pid, pii = 0) {
       ${way("같은 PC 를 함께 쓸 때", "후임자가 이 프로젝트의 [후임자 홈]을 엽니다.", html`<a class="btn sm" id="hf-home" href="#/p/${pid}/home">후임자 홈 열기</a>`)}
       ${way("후임자 PC 로 옮길 때", "옮기기 파일(.baton.zip) 하나에 원본과 인수인계서가 모두 담깁니다. 후임자 PC 에도 Baton-less 가 있어야 합니다.",
         html`<button type="button" class="btn sm" id="hf-pkg">옮기기 파일 받기</button>`)}
-      ${way("같은 사무실 망에서 접속하게 할 때", "이 프로그램을 끄고 명령 창에서 run.bat lan 으로 다시 켜면 검은 창에 접속 주소가 나옵니다. 쓰는 동안 이 PC 를 켜 두어야 합니다. 어렵다면 전산 담당자에게 부탁하세요.")}
+      ${way("같은 사무실 망에서 접속하게 할 때", "이 프로그램을 끄고 명령 창에서 run.bat lan 으로 다시 켜면 검은 창에 접속 주소와 접근 코드가 나옵니다. 쓰는 동안 이 PC 를 켜 두어야 합니다. 어렵다면 전산 담당자에게 부탁하세요.")}
       ${way("문서만 넘길 때", "프로그램 없이 읽을 수 있지만 출처 누르기·질의응답·인수 확인은 쓸 수 없습니다.",
         html`<a class="btn sm" href="${base}/handover/export?format=hwpx&published=true">한글 문서 받기</a><a class="btn sm" href="${base}/handover/package">결과물 묶음(ZIP) 받기</a>`)}
       <div class="foot"><button type="button" class="btn" id="hf-close">닫기</button></div></div>`);

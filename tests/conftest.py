@@ -14,6 +14,7 @@ os.environ["DATA_DIR"] = _TMP
 os.environ["EMBED_ACTIVE"] = os.environ.get("TEST_EMBED_ACTIVE", "none")
 os.environ["LOAD_DEMO"] = "false"
 os.environ["APP_ACCESS_CODE"] = ""
+os.environ["APP_ADMIN_CODE"] = "admin"
 os.environ["OFFLINE"] = "false"
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")
 os.environ["MODELS_DIR"] = os.environ.get("TEST_MODELS_DIR", "")  # 받아 둔 모델로 시험하려면 data/models
@@ -31,6 +32,7 @@ def client():
     from app.main import app
 
     with TestClient(app) as c:
+        assert c.post("/api/session/admin", json={"code": "admin"}).status_code == 200  # 관리자 화면 시험용
         yield c
 
 

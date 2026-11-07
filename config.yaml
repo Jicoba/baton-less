@@ -11,8 +11,8 @@ app:
   port: ${APP_PORT:-8000}
   data_dir: ${DATA_DIR:-./data}            # 내장 DB·임베딩 모델 보관 위치(지우면 초기화)
   models_dir: ${MODELS_DIR:-}              # 임베딩·LLM 모델 파일 위치(비우면 data_dir/models). 폐쇄망은 여기에 미리 넣기
-  access_code: ${APP_ACCESS_CODE:-}        # 공개 URL 로 운영할 때만 지정(비우면 코드 없이 사용)
-  admin_code: ${APP_ADMIN_CODE:-}          # 지정하면 모델·API 키·관리 목록을 바꿀 때 이 코드가 필요(공개 서버용, 비우면 누구나)
+  access_code: ${APP_ACCESS_CODE:-}        # 일반 사용자 코드: 정하면 운영자가 알려 준 사람만 들어옴(비우면 코드 없이 — 내 PC 에서 혼자 쓸 때)
+  admin_code: ${APP_ADMIN_CODE:-admin}     # 관리자 화면에 들어가는 코드(공개 서버·같은 망으로 열면 바꾸세요. 관리자 화면 [시스템]에서도 바꿈)
   notice: ${APP_NOTICE:-}                  # 화면 위 안내 글(예: 웹 체험판 한도·자료 보관 기간)
   load_demo: ${LOAD_DEMO:-true}            # 첫 실행 때 데모 프로젝트(합성 모의데이터)를 불러옴
   offline: ${OFFLINE:-false}               # true: 외부 통신 차단(모델 내려받기·외부 API 안 씀, 폐쇄망용)
@@ -272,6 +272,7 @@ llm:
   fallback: []
   timeout_sec: 300
   calls_per_hour: ${LLM_CALLS_PER_HOUR:-0}   # 외부 API 시간당 호출 상한(0: 제한 없음). 공개 URL 로 운영할 때 비용 보호
+  response_cache_hours: ${LLM_RESPONSE_CACHE_HOURS:-72}  # 상용 API 응답 저장 시간: 같은 요청은 다시 보내지 않아 사용료가 들지 않음(0: 끔)
   # 이 PC 모델 실행 장치. auto: GPU 판 런타임으로 실행하면 CUDA, 아니면 CPU (NVIDIA GPU PC 는 run.bat 이 GPU 판으로 켬. 또는
   #   uv run --with "onnxruntime-gpu[cuda,cudnn]" baton). cpu: 늘 CPU
   local_device: ${LLM_DEVICE:-auto}
@@ -285,6 +286,7 @@ llm:
     manual: ${LLM_TASK_MANUAL:-}    # 업무매뉴얼
     summary: ${LLM_TASK_SUMMARY:-}  # 문서 요약
     classify: ${LLM_TASK_CLASSIFY:-}  # 자료 분류(AI 보정 — 규칙이 애매한 문서만)
+    facts: ${LLM_TASK_FACTS:-}      # 사실표(초안 1차 정리). 비우면 초안 AI 의 경량 짝(light) — 문서 요약·자료 분류도 짝이 있으면 짝을 씀
   profiles:
     claude:
       label: Claude (Anthropic API)
@@ -295,6 +297,8 @@ llm:
       server_fallback: true                        # 안전 정책으로 거절되면 서버가 권장 대체 모델로 다시 처리(Haiku 는 false)
       max_tokens: 16000
       external: true
+      light: claude-light
+      price: {input: 4.0, output: 20.0, cache_read: 0.20, cache_write: 5.0}
       info:
         summary: 상용 API · 긴 자료를 읽고 출처에 맞춰 정리하는 품질이 가장 좋음
         korean: true
@@ -306,36 +310,90 @@ llm:
       label: ChatGPT (OpenAI API)
       provider: openai
       base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
-      model: ${OPENAI_MODEL:-gpt-6-luna}           # 예: gpt-6-sol · gpt-5.4-mini
+      model: ${OPENAI_MODEL:-gpt-6-sol}            # 더 저렴하게: gpt-6-luna
       api_key_env: OPENAI_API_KEY
-      reasoning_effort: ${OPENAI_REASONING_EFFORT:-low}   # none | low | medium | high | xhigh | max
+      reasoning_effort: ${OPENAI_REASONING_EFFORT:-medium}   # none | low | medium | high | xhigh | max
       json_mode: json_schema
       max_tokens: 16000
       external: true
+      light: openai-light
+      price: {input: 2.0, output: 10.0, cache_read: 0.20, cache_write: 2.5}
       info:
-        summary: 상용 API · 가볍고 저렴한 최신 모델(gpt-6-luna)
+        summary: 상용 API · OpenAI 의 상위 모델(gpt-6-sol)
         korean: true
         license: OpenAI 이용약관
         url: https://developers.openai.com/api/docs/models/all
-        pros: [저렴함(gpt-6-luna 입력 100만 토큰당 0.1달러), JSON 형식 응답(structured outputs)]
+        pros: [글쓰기 품질이 좋음(gpt-6-sol 입력 100만 토큰당 2달러), JSON 형식 응답(structured outputs)]
         cons: [API 키·인터넷·사용료 필요, 개인정보는 가명으로 바꿔 보냄]
     gemini:
       label: Gemini (Google API)
       provider: openai                             # Gemini 의 OpenAI 호환 엔드포인트(새 SDK 없이 같은 어댑터)
       base_url: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
-      model: ${GEMINI_MODEL:-gemini-3.8-flash}     # 더 저렴하게: gemini-3.5-flash-lite · 최고 품질: gemini-4-argon
+      model: ${GEMINI_MODEL:-gemini-4-argon}       # 더 저렴하게: gemini-3.8-flash · gemini-3.5-flash-lite
       api_key_env: GEMINI_API_KEY
-      reasoning_effort: ${GEMINI_REASONING_EFFORT:-low}   # minimal | low | medium | high
+      reasoning_effort: ${GEMINI_REASONING_EFFORT:-medium}   # minimal | low | medium | high
       json_mode: json_schema
       max_tokens: 16000
       external: true
+      light: gemini-light
+      price: {input: 2.0, output: 10.0, cache_read: 0.10, cache_write: 2.0}   # 2026-12-01 부터 두 배(가격 공지)
       info:
-        summary: 상용 API · 빠르고 저렴하며 긴 자료(100만 토큰)를 한 번에 읽음
+        summary: 상용 API · Google 의 상위 모델(gemini-4-argon), 긴 자료(100만 토큰)를 한 번에 읽음
         korean: true
         license: Google Gemini API 이용약관
         url: https://ai.google.dev/gemini-api/docs/models
-        pros: [Flash 모델이 빠르고 저렴함, JSON 형식 응답(structured outputs), 긴 문맥]
+        pros: [글쓰기 품질이 좋음, JSON 형식 응답(structured outputs), 긴 문맥]
         cons: [API 키·인터넷·사용료 필요, 개인정보는 가명으로 바꿔 보냄]
+    # 경량 짝: 많이 읽고 짧게 쓰는 일(사실표 · 문서 요약 · 자료 분류). 같은 API 키를 쓰고, 연결 방식 목록에는 보이지 않는다.
+    claude-light:
+      label: Claude Haiku (경량)
+      provider: anthropic
+      model: ${ANTHROPIC_LIGHT_MODEL:-claude-haiku-5-5}
+      api_key_env: ANTHROPIC_API_KEY
+      effort: low
+      max_tokens: 8000
+      external: true
+      role: light
+      price: {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125}
+      info:
+        summary: 경량 모델 · 넓게 읽고 사실을 뽑는 1차 정리용
+        korean: true
+        license: Anthropic 이용약관
+        url: https://platform.claude.com/docs/en/about-claude/models/overview
+    openai-light:
+      label: ChatGPT Luna (경량)
+      provider: openai
+      base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      model: ${OPENAI_LIGHT_MODEL:-gpt-6-luna}
+      api_key_env: OPENAI_API_KEY
+      reasoning_effort: low
+      json_mode: json_schema
+      max_tokens: 8000
+      external: true
+      role: light
+      price: {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125}
+      info:
+        summary: 경량 모델 · 넓게 읽고 사실을 뽑는 1차 정리용
+        korean: true
+        license: OpenAI 이용약관
+        url: https://developers.openai.com/api/docs/models/all
+    gemini-light:
+      label: Gemini Flash-Lite (경량)
+      provider: openai
+      base_url: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
+      model: ${GEMINI_LIGHT_MODEL:-gemini-3.5-flash-lite}
+      api_key_env: GEMINI_API_KEY
+      reasoning_effort: low
+      json_mode: json_schema
+      max_tokens: 8000
+      external: true
+      role: light
+      price: {input: 0.30, output: 2.50, cache_read: 0.03, cache_write: 0.30}
+      info:
+        summary: 경량 모델 · 넓게 읽고 사실을 뽑는 1차 정리용
+        korean: true
+        license: Google Gemini API 이용약관
+        url: https://ai.google.dev/gemini-api/docs/models
     gemma3-1b:
       label: Gemma 3 1B (이 PC)
       provider: local
@@ -468,6 +526,12 @@ handover:
   title: 사무 인계·인수서
   evidence_chars: 12000      # 상용 API 로 섹션마다 보낼 근거 글자 수(이 PC 모델은 max_context 에 맞춰 자동으로 줄임)
   evidence_count: 14
+  # 사실표(상용 API 비용 절감 + 더 넓게 읽기): 경량 모델이 근거를 넓게 읽어 사실만 뽑고, 원문과 대조한 뒤 플래그십이 사실표만 읽고 씁니다.
+  #  auto: 상용 API 로 초안을 쓸 때만 · on: LLM 서버에서도 · off: 근거를 플래그십에 바로 보냄 (app/handover/factsheet.py)
+  factsheet: ${HANDOVER_FACTSHEET:-auto}
+  sheet_scope: ${HANDOVER_SHEET_SCOPE:-section}   # section: 그 섹션의 사실만 줌 | whole: 전체를 시스템 지시에(비교 측정용 — docs/11)
+  facts_chars: 30000         # 경량 모델이 섹션마다 읽을 근거 글자 수
+  facts_count: 40            # 경량 모델이 섹션마다 읽을 근거 청크 수
   sections:
     - key: overview
       title: 담당 사무

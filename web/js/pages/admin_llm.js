@@ -131,12 +131,13 @@ export async function renderLLM(box) {
       <div class="card" style="margin-top:16px">
         <div class="card-head"><h2>최근 호출</h2><div class="right tiny muted">보낸 글과 답은 저장하지 않습니다</div></div>
         <div class="table-wrap"><table class="tbl">
-          <thead><tr><th>때</th><th>모델</th><th>작업</th><th class="num">입력/출력 토큰</th><th class="num">시간</th><th>결과</th></tr></thead>
+          <thead><tr><th>때</th><th>모델</th><th>작업</th><th class="num">입력/출력 토큰</th><th class="num">사용료(어림)</th><th class="num">시간</th><th>결과</th></tr></thead>
           <tbody>${st.recent.map((c) => html`<tr>
             <td class="tiny nowrap">${fmtDate(c.at)}</td>
             <td class="small">${c.profile}${c.external ? html` <span class="badge warn">외부</span>` : ""}<div class="tiny faint">${c.model}</div></td>
             <td class="small">${c.task || "-"}</td>
-            <td class="num small">${c.ok ? `${fmtNum(c.input_tokens)} / ${fmtNum(c.output_tokens)}` : "-"}</td>
+            <td class="num small">${c.ok ? (c.from_cache ? "저장한 응답" : `${fmtNum(c.input_tokens)} / ${fmtNum(c.output_tokens)}`) : "-"}${c.cached_tokens ? html`<div class="tiny faint">캐시 ${fmtNum(c.cached_tokens)}</div>` : ""}</td>
+            <td class="num small">${c.ok && c.cost_usd != null ? `$${c.cost_usd.toFixed(4)}` : "-"}</td>
             <td class="num small">${c.ok ? `${(c.elapsed_ms / 1000).toFixed(1)}초` : "-"}</td>
             <td class="small">${c.ok ? html`<span class="badge ok">성공</span>${c.pii_replaced ? html` <span class="tiny muted">가명 ${c.pii_replaced}건</span>` : ""}` : html`<span class="badge fail">실패</span> <span class="tiny muted">${c.error}</span>`}</td>
           </tr>`)}</tbody>

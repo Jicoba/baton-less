@@ -9,6 +9,7 @@ import zipfile
 import pytest
 
 from app import llm
+from app.settings import get_settings
 from app.handover.dates import find_dates
 from app.handover.draft import parse_lines
 from app.handover.facts import issue_signal
@@ -151,6 +152,7 @@ def test_ai_draft_section_with_verification(client, project, monkeypatch):
 
     monkeypatch.setattr(llm, "generate", fake_generate)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")  # 쓸 수 있는 AI 로 판정되게(호출은 가짜)
+    monkeypatch.setattr(get_settings().handover, "factsheet", "off")  # 근거를 바로 보내는 경로(사실표는 test_factsheet.py)
     h = _generate(client, project, profile="claude", sections=["overview"])
     sec = _section(h, "overview")
     assert sec["generated_by"] == "claude:fake-model" and seen["tasks"] == ["초안·담당 사무"]
@@ -248,6 +250,7 @@ def test_ai_generate_saves_rules_draft_first(client, project, monkeypatch):
 
     monkeypatch.setattr(llm, "generate", fake_generate)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")  # 쓸 수 있는 AI 로 판정되게(호출은 가짜)
+    monkeypatch.setattr(get_settings().handover, "factsheet", "off")  # 근거를 바로 보내는 경로(사실표는 test_factsheet.py)
     before = client.get(f"/api/projects/{project}/handover").json().get("version_no", 0)
     h = _generate(client, project, profile="claude", sections=["issues"])
     revs = [r for r in h["revisions"] if r["version_no"] > before]

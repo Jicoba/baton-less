@@ -8,4 +8,6 @@ if ! curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 && command 
 fi
 command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/0.13.4/install.sh | sh
 [ -f .env ] || cp .env.example .env
-exec uv run baton-llm "$@"
+open=""
+case "${1:-}" in ""|lan) open="--open" ;; esac
+exec uv run baton-llm "$@" $open

@@ -14,9 +14,34 @@ const ALL_TABS = [
 ];
 const DEV_TABS = new Set(["roadmap", "cases", "stack", "refs"]);  // 개발 관리용 — SHOW_DEV_ADMIN=true 일 때만
 
-export async function render(main, { query, refreshNav }) {
-  let dev = false;
-  try { dev = !!(await api.get("/session")).dev_admin; } catch { /* 기본은 숨김 */ }
+// 관리자 화면은 코드를 넣어야 열린다(서버도 /api/admin/* 을 막는다 — app/auth.py)
+function renderLogin(main, ctx) {
+  mount(main, html`
+    <div class="gate card">
+      ${pageChip("admin")}<h2>관리자 인증</h2>
+      <p class="muted small" style="margin:6px 0 14px">관리자 화면은 인증 코드를 넣어야 볼 수 있습니다.</p>
+      <form id="admin-login" class="stack">
+        <input class="input" id="admin-login-code" type="password" autocomplete="current-password" placeholder="관리자 코드" aria-label="관리자 코드" required autofocus>
+        <button class="btn primary">들어가기</button>
+      </form>
+    </div>`);
+  $("#admin-login").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post("/session/admin", { code: $("#admin-login-code").value });
+      await render(main, ctx);
+    } catch (err) {
+      toast(err.message, true);
+      $("#admin-login-code").select();
+    }
+  };
+}
+
+export async function render(main, ctx) {
+  const { query, refreshNav } = ctx;
+  const session = await api.get("/session");
+  if (!session.admin) return renderLogin(main, ctx);
+  const dev = !!session.dev_admin;
   // 개발 PC: 구현 단계 탭 안에 자가 점검이 있다 · 그 밖: 개발 관리 탭을 숨기고 자가 점검만 따로
   const TABS = ALL_TABS.filter(([k]) => (dev ? k !== "checks" : !DEV_TABS.has(k)));
   let tab = TABS.some(([k]) => k === query.get("tab")) ? query.get("tab") : (dev ? "roadmap" : "map");
@@ -27,6 +52,7 @@ export async function render(main, { query, refreshNav }) {
         ${pageChip("admin")}<h1>관리자</h1>
         <p class="sub">기능 지도(단계마다 하는 일·도는 곳·쓰는 기술), ${dev ? "구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, " : "시스템 상태와 자가 점검, "}이 PC 에 맞는 임베딩 모델과 LLM(외부 LLM API·LLM 서버)을 관리합니다.</p>
       </div>
+      <div class="actions"><button class="btn" id="admin-logout">관리자 나가기</button></div>
     </div>
     <nav class="tabbar" id="admin-tabs" role="tablist">
       ${TABS.map(([k, l]) => html`<button role="tab" data-tab="${k}" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}">${l}</button>`)}
@@ -65,6 +91,10 @@ export async function render(main, { query, refreshNav }) {
   }
 
   $$("#admin-tabs button").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+  $("#admin-logout").onclick = async () => {
+    await api.del("/session/admin");
+    renderLogin(main, ctx);
+  };
   await show(tab);
   return () => { if (cleanup) cleanup(); };
 }
@@ -190,13 +220,37 @@ async function renderRoadmap(box, { checksOnly = false } = {}) {
 
 // ───────────────────────── 시스템 ─────────────────────────
 
+// 접근 코드(일반 사용자에게 알려 주는 코드) · 관리자 코드 바꾸기
+function accessCard(access) {
+  return html`<div class="card" id="access-card" style="margin-bottom:16px">
+    <div class="card-head"><h2>접근 코드</h2></div>
+    ${access.admin_is_default ? html`<div class="notice warn small" style="margin-bottom:12px">관리자 코드가 기본값입니다. 같은 망·웹으로 열어 두면 아래에서 바꾸세요.</div>` : ""}
+    <div class="grid-2">
+      <form id="access-form" class="field">
+        <label for="access-code">일반 사용자 코드 <span class="muted">— 이 코드를 알려 준 사람만 들어옵니다</span></label>
+        <div class="row"><input class="input" id="access-code" autocomplete="off" value="${access.access_code}" placeholder="비우면 코드 없이 들어옴" style="flex:1;min-width:150px">
+          <button class="btn sm">저장</button></div>
+        <div class="tiny muted">${access.access_code ? "코드를 바꾸면 이미 들어온 사람도 새 코드를 넣어야 합니다." : "지금은 코드 없이 들어옵니다."}</div>
+      </form>
+      <form id="admin-code-form" class="field">
+        <label for="admin-code-new">관리자 코드</label>
+        <div class="row"><input class="input" id="admin-code-new" type="password" autocomplete="new-password" placeholder="새 코드(4글자 이상)" required minlength="4" style="flex:1;min-width:150px">
+          <button class="btn sm">바꾸기</button></div>
+        <div class="tiny muted">.env 에 저장합니다. 클라우드 배포는 그 서비스의 비밀 값에서 바꾸세요.</div>
+      </form>
+    </div>
+  </div>`;
+}
+
 async function renderSystem(box, { refreshNav }) {
   let system = await api.get("/admin/system");
+  let access = await api.get("/admin/access");
   let stopped = false;
 
   function draw() {
     const e = system.embedding, d = system.database, n = system.counts;
     mount(box, html`
+      ${accessCard(access)}
       <div class="grid-2">
         <div class="card">
           <div class="card-head"><h2>시스템</h2></div>
@@ -231,6 +285,23 @@ async function renderSystem(box, { refreshNav }) {
           </div>
         </div>
       </div>`);
+    const saveCodes = async (body, done) => {
+      try {
+        await api.put("/admin/access", body);
+        access = await api.get("/admin/access");
+        system = await api.get("/admin/system");
+        toast(done);
+        if (!stopped) draw();
+      } catch (err) { toast(err.message, true); }
+    };
+    $("#access-form", box).onsubmit = (e) => {
+      e.preventDefault();
+      saveCodes({ access_code: $("#access-code", box).value.trim() }, "일반 사용자 코드를 저장했습니다.");
+    };
+    $("#admin-code-form", box).onsubmit = (e) => {
+      e.preventDefault();
+      saveCodes({ admin_code: $("#admin-code-new", box).value.trim() }, "관리자 코드를 바꿨습니다.");
+    };
     $("#reset-demo", box).onclick = async () => {
       if (!confirm("데모 프로젝트를 지우고 다시 불러올까요? 데모에서 한 검토 기록도 지워집니다.")) return;
       try {

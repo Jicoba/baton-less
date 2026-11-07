@@ -543,6 +543,7 @@ export async function render(main, { project, refreshNav }) {
           <details><summary class="small">인계·인수 정보</summary>
             <div class="info-grid" style="margin-top:8px">${INFO.map(([k, l]) => html`<div class="field"><label>${l}</label><input class="input" data-ginfo="${k}" value="${info[k] || ""}" type="${k === "date" ? "date" : "text"}"></div>`)}</div></details>`}
         ${h.exists ? html`<label class="check small"><input type="checkbox" id="gen-keep" checked> 고치거나 확인한 항목은 그대로 두기</label>
+          <label class="check small" title="같은 자료·같은 AI 면 저장한 응답을 다시 써서 사용료가 들지 않습니다. 다른 결과를 받아 보려면 켜세요."><input type="checkbox" id="gen-fresh"> 상용 API 를 새로 부르기(사용료가 다시 듭니다)</label>
           <div class="notice small">지금 내용은 판 기록에 남아 있어 언제든 복원할 수 있습니다. AI 를 고르면 자동 정리한 초안이 먼저 나오고, AI 가 다듬는 사이에도 검토할 수 있습니다.</div>` : ""}
         <div class="foot"><button type="button" class="btn" id="gen-cancel">취소</button><button class="btn primary">만들기</button></div>
       </form>`);
@@ -569,7 +570,7 @@ export async function render(main, { project, refreshNav }) {
         close();
         try {
           const r = await api.post(`/projects/${pid}/handover/generate`, { profile: $("#gen-ai", body).value || null,
-            sections: all ? [] : keys, info, author: reviewer(), keep_edits: $("#gen-keep", body)?.checked ?? true });
+            sections: all ? [] : keys, info, author: reviewer(), keep_edits: $("#gen-keep", body)?.checked ?? true, fresh: $("#gen-fresh", body)?.checked ?? false });
           follow(r.job);
         } catch (err) { toast(err.message, true); }
       };

@@ -1,0 +1,67 @@
+# run.bat · stop.bat · llm-server/run.bat 이 화면에 찍는 안내(키|글). 배치 파일 본문에 한글을 넣지 않는 까닭: cmd 가 UTF-8 배치를
+# 읽다가 여러 바이트 글자 중간에서 줄을 잘라 나머지를 명령으로 실행하는 일이 있다(2026-11-06 실측 — 파일이 커지면 어디서든 난다).
+#
+# run.bat 사용법 — 더블클릭하거나 명령 창에서:
+#   run.bat          이 PC 에서만 씀. NVIDIA GPU 가 있으면 GPU 판 런타임으로 실행(이 PC 내장 EXAONE 이 약 7배 빠름)
+#   run.bat lan      같은 망의 다른 PC 에서도 접속(창에 주소와 접근 코드가 뜸 — 코드가 없으면 만듦)
+#   run.bat cpu      GPU 가 있어도 CPU 로(GPU 판 런타임 약 2GB 를 받지 않음)
+#   run.bat online   인터넷이 되는데 오프라인으로 잘못 판단할 때 · run.bat offline  인터넷을 쓰지 않음
+#   run.bat bundle   인터넷이 없는 PC 로 옮길 오프라인 꾸러미(ZIP) 만들기 — 인터넷이 되는 PC 에서
+#   옵션은 함께 써도 되고(run.bat lan cpu), 그 밖의 인수는 baton 에 그대로 넘깁니다(예: run.bat --port 8080).
+#   포트를 쓰고 있으면 비어 있는 다음 번호로 켜고 창에 알립니다. 끄기: 창을 닫거나(X) stop.bat 더블클릭.
+#
+# 실행 준비는 묻지 않아도 되면 묻지 않습니다: 1) 오프라인 꾸러미가 있으면 꾸러미로 2) 이미 설치됐으면 그대로
+#   3) 인터넷이 되면 내려받기 4) 셋 다 아닐 때만 프록시·다시 확인·꾸러미 안내를 묻습니다(run.bat 의 :ask_offline).
+start|
+start|  Baton-less 업무 인수인계 도우미를 시작합니다.
+start|  준비되면 브라우저가 저절로 열립니다. 다 쓰면 이 창을 닫으세요(X).
+start|
+install_bundle|  오프라인 꾸러미로 준비합니다(인터넷이 없어도 됩니다). 처음 한 번은 몇 분 걸립니다.
+install_online|  처음 한 번은 필요한 파일을 내려받느라 몇 분 걸립니다. 영어 글자가 지나가도 정상입니다.
+install_online|
+retry_certs|  [안내] 내려받지 못해 Windows 인증서를 써서 한 번 더 시도합니다.
+offline_mode|  [안내] 인터넷에 연결되지 않아 오프라인으로 실행합니다. 외부 AI API 와 모델 내려받기를 쓰지 않고,
+offline_mode|         이 PC 에 있는 모델과 같은 망의 LLM 서버만 씁니다. 인터넷이 되는데 잘못 판단했으면: run.bat online
+offline_mode|
+gpu_on|  NVIDIA GPU 로 실행합니다 - 이 PC 내장 모델이 CPU 보다 빠릅니다(EXAONE 약 7배).
+gpu_download|  처음 한 번은 GPU 판 런타임(약 2GB)을 내려받습니다. GPU 없이 쓰려면: run.bat cpu
+gpu_fail|  [안내] GPU 판 런타임을 준비하지 못해 CPU 로 실행합니다. 기능은 같고 이 PC 내장 모델만 느립니다.
+failed|
+failed|  [켜지 못했습니다] 위 화면을 캡처해 담당자에게 보내 주세요.
+failed|  기관 보안 설정이 막는다면 이 주소의 허용을 요청하거나(pypi.org · files.pythonhosted.org · github.com · huggingface.co),
+failed|  인터넷이 되는 PC 에서 run.bat bundle 로 만든 오프라인 꾸러미를 쓰세요.
+failed|  아무 키나 누르면 이 창이 닫힙니다.
+ask|
+ask|  인터넷에 연결되지 않았거나 기관 보안 설정이 막고 있고, 실행에 필요한 도구도 이 PC 에 아직 없습니다.
+ask|
+ask|    [1] 기관 프록시를 씁니다 - 주소를 넣고 다시 시도
+ask|    [2] 인터넷을 연결했습니다 - 다시 확인
+ask|    [3] 인터넷을 쓸 수 없는 PC 입니다 - 오프라인 꾸러미 쓰는 방법 보기
+ask|    [4] 끝내기
+ask|
+ask|  번호를 누르세요.
+proxy|  프록시 주소를 넣고 Enter 를 누르세요(예: http://proxy.example.go.kr:8080).
+offline_help|
+offline_help|  인터넷이 되는 Windows PC 에서:
+offline_help|    1. 이 폴더에서 명령 창을 열고  run.bat bundle  을 실행합니다.
+offline_help|       (실행 도구·파이썬·패키지·검색 모델을 모아 dist 폴더에 ZIP 을 만듭니다. 약 250MB)
+offline_help|    2. 그 ZIP 을 USB 등으로 이 PC 에 옮겨 바탕 화면처럼 짧은 위치에 압축을 풉니다.
+offline_help|    3. 풀린 폴더의 run.bat 을 더블클릭하면 인터넷 없이 켜집니다.
+offline_help|
+close|
+close|  아무 키나 누르면 이 창이 닫힙니다.
+uv_install|  [준비] 실행 도구(uv) 내려받는 중 ...
+llm_start|
+llm_start|  Baton LLM 서버를 시작합니다(내 PC 의 모델을 OpenAI 호환 API 로 제공).
+llm_start|  준비되면 상태 화면이 브라우저로 열립니다(기본 8100번, 쓰고 있으면 비어 있는 다음 번호). 끝내려면 이 창을 닫으세요.
+llm_start|  다른 PC 도 이 PC 를 LLM 서버로 쓰게 하려면: run-llm.bat lan  (API 키가 없으면 만들어 주고 접속 주소를 보여 줍니다)
+llm_start|
+llm_no_ollama|  [주의] Ollama 가 없습니다. https://ollama.com/download 에서 설치하거나: winget install Ollama.Ollama
+llm_no_ollama|         C: 여유가 적으면 먼저 setx OLLAMA_MODELS D:\ollama\models 로 모델 저장 위치를 바꾸세요.
+llm_no_ollama|
+llm_models|  [안내] 모델은 기본 위치(사용자 폴더의 .ollama)에 저장됩니다. 바꾸려면 setx OLLAMA_MODELS D:\ollama\models
+llm_ollama_on|  [준비] Ollama 엔진을 켭니다 ...
+llm_no_net|
+llm_no_net|  [켜지 못했습니다] 인터넷에 연결되지 않았고 실행 도구도 이 PC 에 아직 없습니다.
+llm_no_net|  인터넷이 되는 PC 에서 run.bat bundle 로 만든 오프라인 꾸러미를 쓰세요(Ollama 설치 파일과 모델은 따로 옮겨야 합니다).
+llm_no_net|

@@ -128,6 +128,7 @@ def run(db: Session, project: Project, feature: str, profiles: list[str], params
         ok_calls = [c for c in calls if c.get("ok")]
         in_tok = sum(c.get("input_tokens") or 0 for c in ok_calls)
         out_tok = sum(c.get("output_tokens") or 0 for c in ok_calls)
+        costs = [c["cost_usd"] for c in ok_calls if c.get("cost_usd") is not None]
         ai_ms = sum(c.get("elapsed_ms") or 0 for c in ok_calls)
         runs.append({
             "profile": prof, "label": label_of(prof), "device": device_of(prof),
@@ -135,6 +136,8 @@ def run(db: Session, project: Project, feature: str, profiles: list[str], params
             "ai": {"calls": len(ok_calls), "failed": len(calls) - len(ok_calls), "input_tokens": in_tok, "output_tokens": out_tok,
                    "elapsed_ms": ai_ms, "tokens_per_s": round(out_tok / (ai_ms / 1000), 1) if ai_ms and out_tok else None,
                    "pii_replaced": sum(c.get("pii_replaced") or 0 for c in ok_calls),
+                   "cached_tokens": sum(c.get("cached_tokens") or 0 for c in ok_calls),
+                   "cost_usd": round(sum(costs), 4) if costs else None,
                    "external": any(c.get("external") for c in ok_calls)},
             "calls": _trim_calls(calls),
         })

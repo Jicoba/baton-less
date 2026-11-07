@@ -10,6 +10,19 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/guard_commit.mjs\"",
+            "timeout": 15,
+            "statusMessage": "커밋 대상 확인"
+          }
+        ]
+      }
     ]
   }
 }

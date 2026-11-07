@@ -13,6 +13,10 @@ gitignore file/
 /data/
 /llm-server/data/
 
+# 오프라인 꾸러미(run.bat bundle 이 만듦 — 실행 도구·파이썬·패키지·모델)
+/offline/
+/dist/
+
 # ── Python ──
 __pycache__/
 *.py[cod]

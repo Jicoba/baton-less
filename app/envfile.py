@@ -13,7 +13,9 @@ from .settings import ROOT_DIR, get_settings
 
 ENV_PATH = ROOT_DIR / ".env"
 _lock = threading.Lock()
-_VALUE = re.compile(r"^[\x21-\x7e]{1,400}$")  # 공백·줄바꿈 없는 보이는 글자만
+_VALUE = re.compile(r"^[\x21-\x7e]{1,400}$")  # 공백·줄바꿈 없는 보이는 글자만(한글이 섞인 키는 HTTP 헤더를 만들다 죽는다)
+_CODE_VALUE = re.compile(r"^\S{1,400}$")  # 접근 코드는 한글도 된다
+CODE_NAMES = {"APP_ACCESS_CODE", "APP_ADMIN_CODE"}
 
 
 def key_names() -> dict[str, list[str]]:
@@ -31,8 +33,8 @@ def masked(name: str) -> str:
     return f"설정됨 · …{v[-4:]}" if len(v) >= 8 else ("설정됨" if v else "")
 
 
-# 키가 아닌데 화면에서 바꿀 수 있는 설정(내 PC LLM 서버 주소·모델). 값 형식은 화면 API 에서 따로 검사한다.
-SETTING_NAMES = {"BATON_LLM_URL", "BATON_LLM_MODEL"}
+# 키가 아닌데 화면에서 바꿀 수 있는 설정(내 PC LLM 서버 주소·모델 · 접근 코드 · 관리자 코드). 값 형식은 화면 API 에서 따로 검사한다.
+SETTING_NAMES = {"BATON_LLM_URL", "BATON_LLM_MODEL", "APP_ACCESS_CODE", "APP_ADMIN_CODE"}
 
 
 def set_value(name: str, value: str) -> None:
@@ -40,7 +42,7 @@ def set_value(name: str, value: str) -> None:
     if name not in key_names() and name not in SETTING_NAMES:
         raise ValueError("config.yaml 에 없는 API 키 이름입니다.")
     value = (value or "").strip()
-    if value and not _VALUE.match(value):
+    if value and not (_CODE_VALUE if name in CODE_NAMES else _VALUE).match(value):
         raise ValueError("값 형식이 올바르지 않습니다(공백·줄바꿈 없이 붙여 넣으세요).")
     with _lock:
         lines = ENV_PATH.read_text(encoding="utf-8-sig").splitlines() if ENV_PATH.exists() else []

@@ -34,8 +34,8 @@ class AppSection(BaseModel):
     port: int = 8000
     data_dir: str = "./data"
     models_dir: str = ""      # 임베딩·LLM 모델 파일 보관 위치(비우면 data_dir/models)
-    access_code: str = ""
-    admin_code: str = ""      # 지정하면 설정 바꾸기(모델·API 키·내려받기·관리 목록)에 이 코드가 필요하다(공개 서버용)
+    access_code: str = ""     # 일반 사용자 코드: 정하면 운영자가 알려 준 사람만 들어온다(비우면 코드 없이, app/auth.py)
+    admin_code: str = "admin"  # 관리자 화면에 들어가는 코드(공개 서버·같은 망으로 열면 바꾼다)
     notice: str = ""          # 화면 위에 띄울 안내(예: 웹 체험판 한도)
     load_demo: bool = True
     offline: bool = False  # 외부 통신 차단(모델 내려받기·외부 API 사용 안 함, 폐쇄망용)
@@ -45,7 +45,7 @@ class AppSection(BaseModel):
     max_project_mb: int = 2048  # 프로젝트 하나에 저장할 원본 총량(MB, 0: 제한 없음) — 수백 GB 폴더로 DB·디스크가 차지 않게
     max_projects: int = 0     # 만들 수 있는 프로젝트 수(데모 제외, 0: 제한 없음)
     show_dev_admin: bool = False  # 관리자 화면에 개발 관리 탭(구현 단계·사례 적용·기술 스택·참고 자료)을 보임(개발 PC 용)
-    isolate_projects: str = "auto"  # 브라우저별 작업공간: auto(접근 코드가 있으면 켬) | true | false (app/workspace.py)
+    isolate_projects: str = "auto"  # 브라우저별 작업공간: auto(접근 코드가 있으면 켬, run.bat lan 은 끔) | true | false (app/workspace.py)
     project_ttl_days: int = 0       # 작업공간 프로젝트 보관 기간(일, 0: 지우지 않음) — 웹 체험판용
 
 
@@ -137,6 +137,14 @@ class LLMInfo(BaseModel):
     cons: list[str] = Field(default_factory=list)
 
 
+class LLMPrice(BaseModel):
+    """100만 토큰당 달러(사용료 어림 계산용 — 화면·측정에만 쓰고 호출에는 쓰지 않는다)."""
+    input: float = 0
+    output: float = 0
+    cache_read: float = 0
+    cache_write: float = 0
+
+
 class LLMProfile(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -148,6 +156,9 @@ class LLMProfile(BaseModel):
     # 외부로 보내는가(그러면 개인정보를 가명처리한 글만 보낸다): true | false | auto(서버 주소가 이 PC 면 false, 다른 PC·인터넷이면 true)
     external_mode: str = Field(default="false", alias="external")
     server: bool = False        # 직접 띄운 LLM 서버(내 PC LLM 서버 · Ollama · vLLM) — 외부로 보내도 화면에서는 '서버'로 묶는다
+    light: str = ""             # 이 AI 의 경량 짝(같은 API 키): 사실표·문서 요약·자료 분류처럼 많이 읽는 일을 맡는다
+    role: str = ""              # light: 경량 짝으로만 쓰는 프로필(연결 방식 목록에서 고르지 않는다)
+    price: LLMPrice | None = None
     max_tokens: int = 4096      # 한 번에 생성할 최대 토큰(요청에서 따로 정하지 않을 때)
     temperature: float | None = None  # 비우면 모델 기본값(Claude 최신 모델·OpenAI 추론 모델은 보내지 않는다)
     # anthropic(Claude)
@@ -201,7 +212,8 @@ class LLMSection(BaseModel):
     timeout_sec: int = 300
     calls_per_hour: int = 0     # 외부 API 시간당 호출 상한(0: 제한 없음, 공개 URL 운영 때 비용 보호)
     local_device: str = "auto"  # 이 PC 모델 실행 장치: auto(GPU 판 런타임이 있으면 CUDA, 없으면 CPU) | cpu | cuda
-    tasks: dict[str, str] = Field(default_factory=dict)  # 기능별 모델(draft·review·qa·manual, 비우면 active)
+    tasks: dict[str, str] = Field(default_factory=dict)  # 기능별 모델(draft·review·qa·manual·…, 비우면 active)
+    response_cache_hours: int = 72  # 상용 API 응답 저장 시간(같은 요청을 다시 보내지 않는다, 0: 끔 — app/llm/cache.py)
     profiles: dict[str, LLMProfile]
 
 
@@ -239,6 +251,10 @@ class HandoverSection(BaseModel):
     title: str = "사무 인계·인수서"
     evidence_chars: int = 12000   # 상용 API 로 섹션마다 보낼 근거 글자 수 상한(이 PC 모델은 max_context 에 맞춰 줄인다)
     evidence_count: int = 14      # 섹션마다 고를 근거 청크 수 상한
+    factsheet: str = "auto"       # 사실표(경량 모델 1차 정리): auto(상용 API 만) | on | off (app/handover/factsheet.py)
+    sheet_scope: str = "section"  # 작성 AI 에 줄 사실표: section(그 섹션 묶음) | whole(전체를 시스템 지시에 — 비교 측정용)
+    facts_chars: int = 30000      # 경량 모델이 섹션마다 읽을 근거 글자 수(값이 싸므로 더 넓게 읽는다)
+    facts_count: int = 40         # 경량 모델이 섹션마다 읽을 근거 청크 수
     sections: list[HandoverSectionCfg] = Field(default_factory=list)
     questions: list[str] = Field(default_factory=list)  # 전임자 질문함에 늘 넣는 노하우 질문(자료에 잘 남지 않는 것)
 

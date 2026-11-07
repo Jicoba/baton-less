@@ -677,6 +677,43 @@ stages:
         status: done
         done: 2026-11-06
 
+  - id: S16
+    title: 상용 API 파이프라인 · 내부망 실행 · 포트 · 접근 코드 · 달력
+    goal: 사용자 요청(2026-11-06). 판단과 측정은 docs/11. 실제 상용 API 호출 시험은 키를 받은 뒤 남은 일
+    items:
+      - id: S16-1
+        title: 사실표(경량 모델 → 원문 대조 → 플래그십) · 기능별 경량 짝(요약·분류) · 플래그십 기본 모델
+        status: done
+        done: 2026-11-06
+        note: app/handover/factsheet.py. 이 PC LLM 서버로 정답셋 측정, 상용 API 는 대역 시험까지(키 없음)
+      - id: S16-2
+        title: 프롬프트 캐싱(섹션 공통 앞부분) · 상용 API 응답 저장 · 호출별 어림 사용료
+        status: done
+        done: 2026-11-06
+        note: app/llm/claude.py · app/llm/cache.py · 관리자 [LLM 모델] · 기능 시험실
+      - id: S16-3
+        title: 상용 API 실제 호출 시험(사실표 켬·끔 비교, 캐시 적중 확인)
+        status: ready
+        note: 키를 넣고 bench_handover.py --profiles claude --factsheet on|off (docs/11)
+      - id: S16-4
+        title: 인터넷 없는 PC — 오프라인 꾸러미(run.bat bundle) · 판별 순서 · 프록시·안내 묻기 · 오프라인 표시
+        status: done
+        done: 2026-11-06
+        note: 꾸러미 실제 설치 시험(uv·파이썬 없는 PATH, 죽은 프록시, 공백·괄호 경로). 인터넷을 물리적으로 끊은 PC 시험은 남음
+      - id: S16-5
+        title: 포트 충돌 안내·자동 이동(앱·LLM 서버) · 앱이 LLM 서버 번호를 따라감 · run-llm.bat
+        status: done
+        done: 2026-11-06
+      - id: S16-6
+        title: 관리자 화면 인증(기본 admin) · 일반 사용자 코드 · 코드 틀림 제한 · 같은 망 코드 자동 생성
+        status: done
+        done: 2026-11-06
+        note: app/auth.py. 새로 받은 PC 에서는 저장소에 코드가 없어 일반 코드를 묻지 않음(docs/11)
+      - id: S16-7
+        title: 업무 달력 개편 — 다음 마감·거르기·12개월 띠·날짜별 패널·연간 글 보기
+        status: done
+        done: 2026-11-06
+
   - id: S8
     title: 배포·제출
     goal: 심사위원이 웹 URL 또는 자기 PC 에서 구동안내서대로 실행할 수 있다

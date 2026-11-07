@@ -153,7 +153,7 @@ def test_openai_request_is_pseudonymized_and_restored(client, monkeypatch, no_re
     assert "[인물1]" in body and "가명" in seen["body"]["messages"][0]["content"]
     assert seen["url"].endswith("/chat/completions") and seen["headers"]["Authorization"] == "Bearer test-key"
     assert seen["body"]["max_completion_tokens"] and seen["body"]["response_format"]["type"] == "json_schema"
-    assert seen["body"]["reasoning_effort"] == "low" and "temperature" not in seen["body"]
+    assert seen["body"]["reasoning_effort"] == "medium" and "temperature" not in seen["body"]
     assert r.data == {"answer": f"{NAME} 주무관({PHONE})에게 900101-1****** 확인 요청"}
     assert r.pii_replaced == 4 and r.external and r.input_tokens == 50
     recent = client.get("/api/llm").json()["recent"]

@@ -29,6 +29,8 @@ class LLMResponse:
     data: dict | list | None = None   # schema 를 주었을 때 해석한 JSON
     input_tokens: int | None = None
     output_tokens: int | None = None
+    cached_tokens: int = 0            # input_tokens 중 프롬프트 캐시에서 읽은 토큰(input_tokens 는 늘 입력 전체)
+    cache_write_tokens: int = 0       # input_tokens 중 프롬프트 캐시에 쓴 토큰
     stop_reason: str | None = None
     elapsed_ms: int = 0
     extra: dict = field(default_factory=dict)

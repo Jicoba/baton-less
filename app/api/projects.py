@@ -6,13 +6,14 @@ import re
 import shutil
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import extract, ocr, package, preview, workspace
+from ..auth import can_change_settings
 from ..db import get_db
 from ..diff import compare, segment_blocks, similar_names
 from ..export import markdown_file, project_markdown_zip
@@ -139,12 +140,12 @@ def update_project(pid: int, body: ProjectIn, db: Session = Depends(get_db)):
 
 
 @router.delete("/projects/{pid}")
-def delete_project(pid: int, db: Session = Depends(get_db)):
+def delete_project(pid: int, request: Request, db: Session = Depends(get_db)):
     p = get_project_or_404(db, pid)
     if active_job(db, pid):
         raise HTTPException(409, "처리 중인 작업이 끝난 뒤 삭제하세요.")
-    if p.is_demo and get_settings().app.admin_code:
-        raise HTTPException(403, "공개 서버에서는 데모 프로젝트를 지울 수 없습니다(관리자 화면에서 데모를 다시 불러올 수 있음).")
+    if p.is_demo and not can_change_settings(request):
+        raise HTTPException(403, "이 서버에서는 관리자만 데모 프로젝트를 지울 수 있습니다(관리자 화면에서 데모를 다시 불러올 수 있음).")
     db.delete(p)
     db.commit()
     return {"ok": True}

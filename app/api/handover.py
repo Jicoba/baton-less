@@ -72,9 +72,18 @@ class GenerateIn(BaseModel):
     info: dict = Field(default_factory=dict)
     author: str = ""
     keep_edits: bool = True               # 다시 만드는 섹션에서도 사람이 고치거나 확인한 항목은 남긴다
+    fresh: bool = False                   # 같은 요청이어도 저장한 AI 응답을 쓰지 않고 새로 부른다
 
 
 RULES_SAVED = "규칙 초안 저장"  # 화면은 이 진행 문구를 보면 규칙 초안을 먼저 불러와 검토를 시작하게 한다
+
+
+def _usage_note(usage: dict) -> str:
+    """상용 API 를 썼으면 어림 사용료와 아낀 것을 알린다."""
+    if not usage["priced"]:
+        return ""
+    reused = f"저장한 응답 {usage['reused']}회 · " if usage["reused"] else ""
+    return f" · 호출 {usage['calls']}회 · {reused}사용료 약 ${usage['cost_usd']:.2f}"
 
 
 @router.post("/projects/{pid}/handover/generate")
@@ -104,15 +113,17 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
 
             def step(x: float, m: str) -> None:
                 prog(0.06 + 0.94 * x, m)
-        results = draft.generate(s, p, info, profile, keys or None, step)
+        last = llm.latest_call_id()
+        results = draft.generate(s, p, info, profile, keys or None, step, fresh=body.fresh)
         # AI 를 도는 사이 화면에서 고친 항목은 늘 남긴다(규칙 초안 단계에서 이미 keep_edits 를 적용했다)
         saved = store.save_generated(s, p, results, info, body.author, partial=bool(keys), keep_edits=use_ai or body.keep_edits)
         questions.sync(s, p)  # 새 초안의 빈 곳으로 전임자 질문함을 맞춘다
         st = store.stats(saved.content)
         ai = sum(1 for r in results if r.generated_by != "rules")
+        usage = llm.usage_since(pid, last)
         return {"message": f"초안 v{saved.version_no} — 항목 {st['items']}개(출처 연결 {st['cited']}) · "
-                           f"AI 섹션 {ai}/{len(results)}" + (f" · {saved.generated_with}" if ai else " · 규칙 기반"),
-                "version_no": saved.version_no}
+                           f"AI 섹션 {ai}/{len(results)}" + (f" · {saved.generated_with}" if ai else " · 규칙 기반") + _usage_note(usage),
+                "version_no": saved.version_no, "usage": usage}
 
     label = "규칙 기반" if profile == "none" else (profile or llm.task_key("draft"))
     try:

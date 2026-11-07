@@ -10,3 +10,5 @@ scripts
 **/__pycache__
 **/.pytest_cache
 *.log
+offline
+dist

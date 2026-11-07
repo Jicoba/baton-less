@@ -10,11 +10,17 @@ from __future__ import annotations
 
 import threading
 import time
+from urllib.parse import urlsplit
 
 import httpx
 
-from ..settings import get_settings, is_same_pc_url
+from ..settings import ROOT_DIR, get_settings, is_same_pc_url
 from .base import LLM, LLMError, LLMResponse, check_shape, parse_json, schema_instruction
+
+
+MIN_OUTPUT_TOKENS = 4000
+LLM_SERVER_PORTS = range(8100, 8110)  # Baton LLM 서버가 자동으로 고르는 번호(llm-server/server/__main__.py)
+LLM_SERVER_PORT_FILE = ROOT_DIR / "llm-server" / "data" / "port"
 
 
 def _raise_for(resp: httpx.Response, who: str) -> None:
@@ -83,8 +89,22 @@ class OpenAILLM(LLM):
         rows = resp.json().get("data") or []
         return [r for r in rows if isinstance(r, dict) and r.get("id")]
 
+    def follow_server_port(self) -> None:
+        """이 PC 의 Baton LLM 서버는 8100 번을 쓰고 있으면 다음 번호로 켜지고 그 번호를 파일에 남긴다 — 주소를 따라간다.
+        다른 PC 의 서버나 번호를 직접 정한 주소(8100~8109 밖)는 건드리지 않는다."""
+        url = urlsplit(self.profile.base_url)
+        if not self.profile.server or not is_same_pc_url(self.profile.base_url) or url.port not in LLM_SERVER_PORTS:
+            return
+        try:
+            port = int(LLM_SERVER_PORT_FILE.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return
+        if port != url.port and port in LLM_SERVER_PORTS:
+            self.profile.base_url = url._replace(netloc=f"{url.hostname}:{port}").geturl()
+
     def ping(self, force: bool = False) -> tuple[bool, str]:
         """로컬·내 PC 서버가 응답하는지(모델 목록을 받아 본다). 결과는 PING_TTL 초 동안 재사용한다."""
+        self.follow_server_port()
         key = f"{self.profile.base_url}|{self.profile.api_key[-6:]}"
         now = time.monotonic()
         with _ping_lock:
@@ -108,6 +128,7 @@ class OpenAILLM(LLM):
         st = self.status()
         if st["state"] != "ready":
             raise LLMError(st["message"])
+        self.follow_server_port()
         who = self.who
         mode = self.profile.json_mode if schema is not None else "none"
         sys_text = system + (schema_instruction(schema) if schema is not None and mode != "json_schema" else "")
@@ -117,7 +138,10 @@ class OpenAILLM(LLM):
                         + [{"role": m["role"], "content": m["content"]} for m in messages],
         }
         # OpenAI 추론 모델은 max_completion_tokens 를, 그 밖의 호환 서버는 max_tokens 를 받는다.
-        body["max_completion_tokens" if self.is_openai else "max_tokens"] = max_tokens or self.profile.max_tokens
+        limit = max_tokens or self.profile.max_tokens
+        if self.profile.kind == "api":  # 상용 추론 모델은 생각까지 이 한도에 든다 — 쓴 만큼만 값을 내므로 넉넉히 준다
+            limit = max(limit, MIN_OUTPUT_TOKENS)
+        body["max_completion_tokens" if self.is_openai else "max_tokens"] = limit
         if self.profile.reasoning_effort:
             body["reasoning_effort"] = self.profile.reasoning_effort
         if self.profile.temperature is not None:
@@ -149,8 +173,10 @@ class OpenAILLM(LLM):
                 raise LLMError("응답이 출력 한도에서 잘렸습니다.")
             data = check_shape(parse_json(text), schema)
         usage = payload.get("usage") or {}
+        details = usage.get("prompt_tokens_details") or {}  # 앞부분이 같으면 저절로 캐시에 맞는다(OpenAI · Gemini)
         return LLMResponse(
             text=text, data=data, model=payload.get("model") or self.profile.model,
             input_tokens=usage.get("prompt_tokens"), output_tokens=usage.get("completion_tokens"),
+            cached_tokens=details.get("cached_tokens") or 0,
             stop_reason=choice.get("finish_reason"), elapsed_ms=int((time.perf_counter() - started) * 1000),
         )

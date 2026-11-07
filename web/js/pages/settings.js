@@ -15,7 +15,7 @@ const MODES = [
 // LLM 서버 — 모델이 도는 곳
 const WHERE = [
   ["builtin", "이 PC · 바로 실행", "설치 없이 앱이 작은 모델(Gemma 3 1B · EXAONE 3.5 2.4B)을 직접 돌립니다. GPU 가 없어도 됩니다."],
-  ["here", "이 PC · LLM 서버", "llm-server/run.bat 을 켜 두면 Ollama 로 더 큰 모델(7B 이상)을 돌립니다. GPU 권장."],
+  ["here", "이 PC · LLM 서버", "run-llm.bat 을 더블클릭해 켜 두면 Ollama 로 더 큰 모델(7B 이상)을 돌립니다. GPU 권장."],
   ["remote", "다른 PC · LLM 서버", "GPU 가 있는 다른 PC·기관 서버의 주소와 키를 넣습니다. 개인정보는 가명으로 바꿔 보냅니다."],
 ];
 const MARK = { claude: "C", openai: "G", gemini: "◆" };
@@ -151,8 +151,9 @@ export async function render(main) {
     const usable = st.profiles.filter((p) => p.kind !== "none" && p.available);
     const hint = { draft: "자료를 많이 읽고 길게 씀 — CPU 에서 가장 느림(GPU LLM 서버·외부 API 권장)", review: "항목마다 출처와 대조 — 항목이 많으면 느림",
       qa: "짧은 답 — 이 PC 바로 실행 모델로도 쓸 만함", manual: "초안 항목을 묶어 정리 — 출력이 길어 CPU 에서 느림",
-      summary: "문서 하나를 근거 번호와 함께 요약", classify: "규칙이 애매한 문서만 공식문서·개인메모 등으로 판정" };
-    const src = { screen: "화면에서 고름", config: "설정 파일(llm.tasks)", active: "지금 쓰는 AI 따름" };
+      summary: "문서 하나를 근거 번호와 함께 요약", classify: "규칙이 애매한 문서만 공식문서·개인메모 등으로 판정",
+      facts: "상용 API 로 초안을 쓸 때 경량 모델이 자료를 넓게 읽어 사실만 뽑음(비용 절감·더 넓게 읽기)" };
+    const src = { screen: "화면에서 고름", config: "설정 파일(llm.tasks)", active: "지금 쓰는 AI 따름", light: "지금 쓰는 AI 의 경량 모델" };
     return html`<div class="card" style="margin-top:20px">
       <div class="card-head"><h2>기능별 AI</h2><span class="spacer"></span><a class="small" href="#/" id="lab-link">기능 시험실에서 재어 보기 →</a></div>
       <p class="small muted" style="margin:0 0 10px">비워 두면 위에서 고른 AI 를 씁니다. 쓸 수 없는 AI 는 고를 수 없고, 고른 AI 를 쓸 수 없게 되면 그 기능은 '제한'으로 표시됩니다.</p>
@@ -161,7 +162,7 @@ export async function render(main) {
         return html`<div class="task-row">
         <div><b>${t.label}</b> ${f ? html`<span class="flag ${f.available ? "muted" : "fail"}">${f.available ? "사용 가능" : "제한"}</span>` : ""}<div class="tiny muted">${hint[t.key] || ""}</div></div>
         <select class="select input" data-task="${t.key}" aria-label="${t.label}에 쓸 AI" ${st.can_edit ? "" : "disabled"}>
-          <option value="" ${t.source !== "screen" ? "selected" : ""}>지금 쓰는 AI 따름${t.config ? ` (설정 파일: ${t.config})` : ""}</option>
+          <option value="" ${t.source !== "screen" ? "selected" : ""}>${t.source === "light" ? "자동(경량 모델)" : "지금 쓰는 AI 따름"}${t.config ? ` (설정 파일: ${t.config})` : ""}</option>
           <option value="none" ${t.source === "screen" && t.profile === "none" ? "selected" : ""}>AI 없이(규칙 기반)</option>
           ${usable.map((p) => html`<option value="${p.key}" ${t.source === "screen" && t.profile === p.key ? "selected" : ""}>${p.name} · ${p.place}</option>`)}
         </select>
@@ -200,7 +201,7 @@ export async function render(main) {
   }
 
   function apiBody() {
-    const apis = st.profiles.filter((p) => p.kind === "api");
+    const apis = st.profiles.filter((p) => p.kind === "api" && p.role !== "light");
     return html`
       <div class="notice small" style="margin-bottom:16px">API 키는 이 PC 의 <code>${st.env_path}</code> 에만 저장되고(저장소·DB 에 남지 않음), 화면에는 끝 4자리만 보입니다.
         ${st.calls_per_hour ? `외부 API 는 시간당 ${st.calls_per_hour}회까지 부릅니다.` : ""} 보내는 글의 개인정보는 [인물1] 같은 가명으로 바꾸고 답에서 되돌립니다.</div>
@@ -240,14 +241,14 @@ export async function render(main) {
     return html`
       <div class="card provider ${p.active ? "active" : ""}">
         <div class="ph"><span class="mark-ico">${icon("server")}</span><div style="flex:1;min-width:0"><h3>${here ? "이 PC 의 LLM 서버" : "다른 PC 의 LLM 서버"}</h3>
-          <div class="tiny muted"><code>llm-server/run.bat</code> 으로 켠 서버가 Ollama 위에서 OpenAI 호환 API(/v1)를 제공합니다.${saved ? html` 지금 모델: <code>${p.model}</code>` : ""}</div></div>
+          <div class="tiny muted"><code>run-llm.bat</code> 으로 켠 서버가 Ollama 위에서 OpenAI 호환 API(/v1)를 제공합니다.${saved ? html` 지금 모델: <code>${p.model}</code>` : ""}</div></div>
           ${saved ? useBtn(p) : ""}</div>
         ${saved ? "" : html`<div class="notice small">${here
           ? html`저장된 서버 주소가 다른 PC(<code>${p.base_url}</code>)입니다. <button class="btn sm primary" id="srv-here" ${st.can_edit ? "" : "disabled"}>이 PC 의 서버로 바꾸기</button>`
           : "아래에 서버 PC 의 주소를 넣고 [저장]하세요. 저장하면 이 PC 의 서버 대신 그 서버를 씁니다."}</div>`}
         <div class="small muted">${here
-          ? html`GPU·RAM 이 넉넉한 이 PC 에서 <code>llm-server/run.bat</code> 을 따로 켜 두세요. 주소는 <code>${SAME_PC_URL}</code>, API 키 없이 연결됩니다.`
-          : html`서버 PC 에서 <code>llm-server/run.bat lan</code> 으로 켜면 창에 주소(<code>http://내부IP:8100/v1</code>)와 API 키를 알려 줍니다. 같은 망 밖이면 터널 주소(<code>https://…/v1</code>)를 넣습니다.`}</div>
+          ? html`GPU·RAM 이 넉넉한 이 PC 에서 <code>run-llm.bat</code> 을 더블클릭해 따로 켜 두세요. 주소는 <code>${SAME_PC_URL}</code>, API 키 없이 연결됩니다.`
+          : html`서버 PC 에서 <code>run-llm.bat lan</code> 으로 켜면 창에 주소(<code>http://내부IP:8100/v1</code>)와 API 키를 알려 줍니다. 같은 망 밖이면 터널 주소(<code>https://…/v1</code>)를 넣습니다.`}</div>
         <div class="grid-2" style="gap:14px">
           <div class="field"><label for="srv-url">서버 주소</label>
             <div class="row"><input class="input" id="srv-url" value="${here || !p.same_pc ? p.base_url : ""}" placeholder="http://192.168.0.10:8100/v1" style="flex:1;min-width:180px" ${st.can_edit && !here ? "" : "disabled"}>

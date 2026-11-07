@@ -49,6 +49,7 @@ def _state(db: Session) -> dict:
         "profiles": [_profile_out(k, mem) for k in s.llm.profiles],
         "recent": [{"at": c.at, "profile": c.profile, "model": c.model, "task": c.task, "external": c.external, "ok": c.ok,
                     "error": c.error, "input_tokens": c.input_tokens, "output_tokens": c.output_tokens,
+                    "cached_tokens": c.cached_tokens, "cost_usd": c.cost_usd, "from_cache": c.from_cache,
                     "elapsed_ms": c.elapsed_ms, "pii_replaced": c.pii_replaced} for c in recent],
         "job": job_out(db.scalar(select(Job).where(Job.status.in_(("queued", "running"))).order_by(Job.id.desc()))),
     }

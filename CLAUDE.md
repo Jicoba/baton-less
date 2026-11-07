@@ -88,9 +88,13 @@
   **실제 데이터로 확인되는 관계만** 긋는다(출처·메일 첨부·폴더·같은 파일). API 응답 필드(`citations` · `meta`)를 바꾸면 `test_brain.py` 가 알려 준다.
   S12 처음 쓰는 비개발자 점검(`docs/07`, 11/6 완료): 넘기는 방법 안내(`web/js/handoff.js`) · 비개발자 안내 `사용안내.html`(더블클릭 · `/guide`, 화면 이름을 바꾸면 함께 고친다) · `stop.bat` ·
   창 닫기·정전 뒤 복구(`app/db.py` `_patch_pg_ctl`, `app/__main__.py`). 다음: S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상(11/7~9).
+  S16(`docs/11`, 11/6): 사실표(`handover/factsheet.py` — 상용 API 초안: 경량 짝이 넓게 읽어 사실 추출 → 원문 대조로 거름 → 플래그십이 그 섹션 사실표로 작성, 최종 문장은 원문 청크로 재대조) ·
+  프롬프트 캐싱(`llm/claude.py`, 시스템 지시가 길 때만 — 앞부분에 섹션마다 달라지는 내용을 넣지 않는다) · 응답 저장(`llm/cache.py`, 가명처리된 채 저장, 시험실·측정은 안 씀) · 어림 사용료(프로필 `price`) ·
+  인증(`app/auth.py`) · 오프라인 꾸러미(`scripts/make_offline_bundle.py`) · 달력 계산(`pages/calendar_model.js`, 시험 `tests/calendar_check.mjs`).
 - **최우선 기준: 외부 서버·GPU 없이 이 PC CPU 로 정확도·품질·속도.** 바꾸면 `scripts/bench_handover.py`(정답셋 `app/handover/evaluate.py`)로
   규칙·Gemma·EXAONE(CPU)을 재서 확인한다. 결과는 `data/bench/`(저장소 제외). 정답셋은 모의데이터에서 뽑았으므로 모의데이터를 바꾸면 함께 고친다.
-- 기능별 모델은 `llm.task_key('draft'|'review'|'qa'|'manual')`(화면 > `config.yaml` `llm.tasks` > active). 시험실은 `llm.capture()` 로 호출을 모은다.
+- 기능별 모델은 `llm.task_key('draft'|'review'|'qa'|'manual'|…)`(화면 > `config.yaml` `llm.tasks` > active — `summary`·`classify`·`facts` 는 active 의 경량 짝 `light` 먼저). 시험실은 `llm.capture()` 로 호출을 모은다. 스레드로 나눌 때는 `llm.pool_map`(capture·no_cache 가 이어진다).
+- 접근: 관리자 화면·`/api/admin/*` 은 늘 코드(`APP_ADMIN_CODE`, 기본 admin). 일반 코드(`APP_ACCESS_CODE`)는 정했을 때만 — 시험 클라이언트(conftest)는 관리자로 들어가 있다. AI 설정 변경은 관리자 또는 이 PC 브라우저(`auth.same_pc` — 터널·프록시는 제외). 모든 화면이 읽는 상태는 `/api/status`(관리자 아님).
 - AI 기능은 `app.llm.generate()` 만 부르고, `LLMUnavailable`·실패면 규칙 결과를 쓴다. AI 가 꼭 필요한 요청(API)은 먼저 `capabilities.require(기능, 프로필)` 로
   막는다(쓸 AI 없으면 `AIRequired` → 409). 새 AI 기능은 `capabilities.FEATURES` 와 `llm.TASKS` 에 함께 적고, 화면은 `ai.js` 의 `aiLock`·`aiSelect` 를 쓴다. 이 PC 모델용 출력 한도·근거 양은
   `app/handover/draft.py` 의 `output_tokens`·`evidence_budget`·`focus_evidence`, 질의응답은 `qa.py` 의 `QA_LOCAL_CHARS`·`MIN_COVERAGE`.
@@ -120,7 +124,10 @@
   `local.py`(공통기반 모델을 ONNX Runtime 으로 이 PC 에서 직접 실행, onnx-community 디코더 + KV 캐시, `data/models/llm/<이름>/`).
   GPU 는 `uv run --with "onnxruntime-gpu[cuda,cudnn]==1.31.0" baton` — 프로젝트 의존성은 CPU 판 그대로 둔다.
   실행 파일은 `run.bat` 하나(옛 `run-gpu.bat`·`run-lan.bat` 을 합침, 끄기는 `stop.bat` — `--force` 는 쓰지 않는다: 8000 번을 쓰는 다른 프로그램을 끌 수 있음): NVIDIA GPU(`nvidia-smi -L`)가 있으면 위 GPU 판으로(준비 실패 시 CPU),
-  `run.bat lan` 은 `--host 0.0.0.0`, `run.bat cpu` 는 GPU 판을 쓰지 않음. `run.sh` 도 같은 옵션.
+  `run.bat lan` 은 `--host 0.0.0.0`(접근 코드가 없으면 만들어 `.env` 에 적고 창에 보임, 작업공간은 나누지 않음), `run.bat cpu` 는 GPU 판을 쓰지 않음, `online`·`offline`·`bundle`. `run.sh` 도 같은 옵션. LLM 서버는 `run-llm.bat`(더블클릭, 상태 화면이 열림).
+  **배치 파일 본문은 ASCII 만**: 한글 안내는 `scripts/launcher_messages.txt` 에 키로 적고 `call :say 키`(cmd 가 UTF-8 배치를 읽다가 여러 바이트 글자 중간에서 줄을 잘라 나머지를 명령으로 실행한다 — 실측, `tests/test_launch.py`). CRLF 유지.
+  포트: 번호를 안 정하면 쓰고 있을 때 비어 있는 번호로 옮기고 창에 알린다(앱 8000~, LLM 서버 8100~). LLM 서버는 번호를 `llm-server/data/port` 에 남기고 같은 PC 의 앱이 따라간다(`OpenAILLM.follow_server_port`). `--port` 로 정하면 그 번호로만.
+  실행 준비 판별(`run.bat`): ① `offline/bundle.txt` 있으면 꾸러미로 ② `.venv` 있으면 그대로(인터넷 없으면 `UV_OFFLINE`·`OFFLINE=true`) ③ 인터넷 되면 내려받기 ④ 셋 다 아닐 때만 묻는다(프록시 · 다시 확인 · 꾸러미 안내).
   화면의 연결 방식은 둘(2026-10-29): ① 외부 LLM API(kind api, 가명처리) ② LLM 서버 — 도는 곳 셋: 이 PC 바로 실행(kind local, ONNX)
   · 이 PC 의 LLM 서버(`llm-server/run.bat` 과 `run.bat` 을 따로 켬, 원문 그대로) · 다른 PC 의 LLM 서버(서버 PC 에서 `llm-server/run.bat lan` — 키를 만들고 주소를 보여 줌).
   화면 이름은 `llm.place()`·`llm.model_label()`('모델 · 도는 곳') 하나로 만든다 — 프로필 키(mypc)를 화면에 그대로 보이지 않는다. LLM 서버 프로필(`server: true`)은

@@ -1,7 +1,6 @@
 """웹 앱 조립: API(/api) + 화면(web/, 빌드 없이 쓰는 HTML·JS·CSS)."""
 from __future__ import annotations
 
-import hashlib
 import hmac
 import logging
 import os
@@ -13,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, catalog, llm, workspace
+from . import __version__, auth, catalog, llm, workspace
 from .api import router as api_router
 from .db import SessionLocal, init_db
 from .embed import load_override, prepare_in_background
@@ -23,13 +22,13 @@ from .settings import ROOT_DIR, get_settings
 
 log = logging.getLogger("baton")
 WEB_DIR = ROOT_DIR / "web"
-COOKIE = "baton_access"
 STARTED = time.time()
 STOP_HEADER = "X-Baton-Stop"  # 끄기 열쇠(baton serve 가 data/stop.token 에 써 둔 값 — 이 PC 에서 그 파일을 읽을 수 있어야 끈다)
-ADMIN_COOKIE = "baton_admin"
-# 관리자 코드(APP_ADMIN_CODE)를 정하면 이 경로로 바꾸는 요청(POST·PUT·PATCH·DELETE)에 코드가 필요하다.
-# 모델 선택·API 키·모델 내려받기·관리 목록·데모 초기화처럼 서버 전체에 영향을 주거나 사용료가 드는 일.
-ADMIN_PREFIXES = ("/api/admin/", "/api/llm", "/api/settings/")
+OPEN_PATHS = ("/api/health", "/api/session", "/api/shutdown")  # 접근 코드 없이 부르는 곳
+ADMIN_PREFIX = "/api/admin/"  # 관리자 화면: 읽기까지 관리자 코드가 필요하다
+# AI 설정: 바꾸는 요청(POST·PUT·PATCH·DELETE)은 관리자이거나 이 PC 에서 직접 연 브라우저만(app/auth.py).
+# 모델 선택·API 키·모델 내려받기처럼 서버 전체에 영향을 주거나 사용료가 드는 일.
+SETTINGS_PREFIXES = ("/api/llm", "/api/settings/")
 
 
 @asynccontextmanager
@@ -42,6 +41,7 @@ async def lifespan(app: FastAPI):
     try:
         recover_interrupted(db)
         catalog.sync(db)
+        llm.response_cache.sweep()
         if settings.app.load_demo:
             from .demo import load_demo
             try:
@@ -60,33 +60,26 @@ app = FastAPI(title="Baton-less", version=__version__, lifespan=lifespan,
               description="공공기관 업무 인수인계 도우미 — 자료 투입·추출·벡터 검색·개인정보 비식별화·LLM 연결")
 
 
-def _token(code: str, kind: str = "baton") -> str:
-    return hashlib.sha256(f"{kind}:{code}".encode()).hexdigest()
-
-
-def is_admin(request: Request) -> bool:
-    """관리자 코드를 정하지 않았으면(PC 에서 혼자 쓰는 기본) 누구나 관리자다."""
-    code = get_settings().app.admin_code
-    return not code or request.cookies.get(ADMIN_COOKIE) == _token(code, "admin")
-
-
 @app.middleware("http")
 async def access_code_gate(request: Request, call_next):
-    """공개 URL 로 운영할 때 쓰는 접근 코드(선택)와 관리자 코드. 화면 파일·상태 확인 API 는 통과시킨다."""
-    code = get_settings().app.access_code
+    """접근 코드 · 관리자 코드 확인(app/auth.py). 화면 파일과 상태 확인 API 는 통과시킨다."""
     path = request.url.path
-    if code and path.startswith("/api/") and path not in ("/api/health", "/api/session", "/api/shutdown"):
-        if request.cookies.get(COOKIE) != _token(code):
-            return JSONResponse({"detail": "접근 코드가 필요합니다."}, status_code=401)
-    if request.method not in ("GET", "HEAD", "OPTIONS") and path.startswith(ADMIN_PREFIXES) and not is_admin(request):
-        return JSONResponse({"detail": "이 서버에서는 관리자만 설정을 바꿀 수 있습니다(관리자 화면에서 관리자 코드 입력)."},
+    if path.startswith("/api/") and path not in OPEN_PATHS and not auth.has_access(request):
+        return JSONResponse({"detail": "접근 코드가 필요합니다."}, status_code=401)
+    if path.startswith(ADMIN_PREFIX) and not auth.is_admin(request):
+        return JSONResponse({"detail": "관리자 코드가 필요합니다.", "code": "admin_required"}, status_code=403)
+    if request.method not in ("GET", "HEAD", "OPTIONS") and path.startswith(SETTINGS_PREFIXES) and not auth.can_change_settings(request):
+        return JSONResponse({"detail": "이 서버에서는 관리자만 설정을 바꿀 수 있습니다(관리자 코드 입력).", "code": "admin_required"},
                             status_code=403)
     token, fresh = "", False
-    if workspace.enabled() and path.startswith("/api/"):  # 웹 체험판: 브라우저별 작업공간
-        token = request.cookies.get(workspace.COOKIE) or ""
-        fresh = not token
-        token = token or workspace.new_token()
-        workspace.use(token)
+    if workspace.enabled() and path.startswith("/api/"):  # 브라우저별 작업공간. 이 PC 주인은 나누지 않는다(코드를 정해도 자기 프로젝트가 그대로 보인다)
+        if auth.same_pc(request):
+            workspace.use("")
+        else:
+            token = request.cookies.get(workspace.COOKIE) or ""
+            fresh = not token
+            token = token or workspace.new_token()
+            workspace.use(token)
     response = await call_next(request)
     if fresh:
         response.set_cookie(workspace.COOKIE, token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 30)
@@ -115,37 +108,58 @@ class SessionIn(BaseModel):
     code: str
 
 
+def _locked(request: Request) -> JSONResponse | None:
+    left = auth.locked_seconds(request)
+    return JSONResponse({"detail": f"코드를 여러 번 틀렸습니다. {left}초 뒤에 다시 넣어 주세요."}, status_code=429) if left else None
+
+
 @app.get("/api/session")
 def session_state(request: Request):
     s = get_settings().app
-    code = s.access_code
-    return {"required": bool(code), "ok": (not code) or request.cookies.get(COOKIE) == _token(code),
+    return {"required": bool(s.access_code), "ok": auth.has_access(request),
             "name": s.name, "version": __version__, "notice": s.notice,
-            "admin_required": bool(s.admin_code), "admin": is_admin(request), "dev_admin": s.show_dev_admin,
+            "admin_required": bool(s.admin_code), "admin": auth.is_admin(request), "dev_admin": s.show_dev_admin,
             "limits": {"max_upload_mb": s.max_upload_mb, "max_file_mb": s.max_file_mb, "max_files": s.max_files,
                        "max_project_mb": s.max_project_mb, "max_projects": s.max_projects}}
 
 
 @app.post("/api/session/admin")
-def admin_login(body: SessionIn):
+def admin_login(body: SessionIn, request: Request):
     code = get_settings().app.admin_code
     if not code:
         return {"ok": True}
-    if not hmac.compare_digest(body.code.encode(), code.encode()):
+    if blocked := _locked(request):
+        return blocked
+    if not auth.code_matches(body.code, code):
+        auth.note_failure(request)
         return JSONResponse({"detail": "관리자 코드가 올바르지 않습니다."}, status_code=401)
+    auth.note_success(request)
     resp = JSONResponse({"ok": True})
-    resp.set_cookie(ADMIN_COOKIE, _token(code, "admin"), httponly=True, samesite="lax", max_age=60 * 60 * 12)
+    resp.set_cookie(auth.ADMIN_COOKIE, auth.token(code, "admin"), httponly=True, samesite="lax", max_age=60 * 60 * 12,
+                    secure=request.url.scheme == "https")
+    return resp
+
+
+@app.delete("/api/session/admin")
+def admin_logout():
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(auth.ADMIN_COOKIE)
     return resp
 
 
 @app.post("/api/session")
-def session_login(body: SessionIn):
+def session_login(body: SessionIn, request: Request):
     code = get_settings().app.access_code
-    if code and not hmac.compare_digest(body.code.encode(), code.encode()):
+    if blocked := _locked(request):
+        return blocked
+    if code and not auth.code_matches(body.code, code):
+        auth.note_failure(request)
         return JSONResponse({"detail": "접근 코드가 올바르지 않습니다."}, status_code=401)
+    auth.note_success(request)
     resp = JSONResponse({"ok": True})
     if code:
-        resp.set_cookie(COOKIE, _token(code), httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14)
+        resp.set_cookie(auth.COOKIE, auth.token(code), httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14,
+                        secure=request.url.scheme == "https")
     return resp
 
 

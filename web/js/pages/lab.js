@@ -108,6 +108,7 @@ export async function render(main, { project }) {
       <div><dt>AI 호출</dt><dd>${a.calls || 0}회${a.failed ? html` <span class="badge fail">실패 ${a.failed}</span>` : ""}</dd></div>
       <div><dt>토큰(입력/출력)</dt><dd>${a.calls ? `${fmtNum(a.input_tokens)} / ${fmtNum(a.output_tokens)}` : "-"}</dd></div>
       <div><dt>생성 속도</dt><dd>${a.tokens_per_s ? `초당 ${a.tokens_per_s}토큰` : "-"}</dd></div>
+      ${a.cost_usd != null ? html`<div><dt>사용료(어림)</dt><dd>$${a.cost_usd.toFixed(4)}${a.cached_tokens ? ` · 캐시 ${fmtNum(a.cached_tokens)}토큰` : ""}</dd></div>` : ""}
       ${a.external ? html`<div><dt>가명처리</dt><dd>${a.pii_replaced}건</dd></div>` : ""}
     </dl>`;
   }

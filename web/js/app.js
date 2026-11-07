@@ -160,7 +160,7 @@ let statusTimer = null;
 async function renderStatus() {
   clearTimeout(statusTimer);
   try {
-    const [s, caps] = await Promise.all([api.get("/admin/system"), capabilities(true)]);
+    const [s, caps] = await Promise.all([api.get("/status"), capabilities(true)]);
     const st = s.embedding.status;
     const cls = { ready: "ok", downloading: "info", missing: "warn", error: "fail", off: "" }[st.state] || "";
     const text = st.state === "downloading" ? `받는 중 ${Math.round((st.progress || 0) * 100)}%`
@@ -171,6 +171,7 @@ async function renderStatus() {
     const aiText = caps.all ? `AI · ${ai.name || ai.label}` : caps.any ? `AI 일부 제한 · ${ai.name || ai.label}` : aiOn ? "AI 연결 안 됨" : "AI 없이 쓰는 중";
     // 검색 모델(임베딩)은 준비되면 숨기고, 받는 중·없음·오류처럼 사람이 알아야 할 때만 보인다
     mount($("#topbar-status"), html`
+      ${s.offline ? html`<a class="pill-dark" href="#/settings" title="인터넷 없이 실행 중입니다 — 외부 AI API 와 모델 내려받기를 쓰지 않습니다. 이 PC 의 모델·같은 망의 LLM 서버는 씁니다."><span class="dot warn"></span>오프라인</a>` : ""}
       ${st.state === "ready" ? "" : html`<a class="pill-dark" href="#/admin?tab=models" title="임베딩 ${s.embedding.active} — ${st.message} · 눌러서 모델 고르기"><span class="dot ${cls}"></span>검색 모델 · ${text}</a>`}
       <a class="pill-dark" href="#/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}"><span class="dot ${aiCls}"></span>${aiText}</a>`);
     renderAiStrip(caps, aiOn);
