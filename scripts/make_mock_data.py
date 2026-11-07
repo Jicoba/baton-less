@@ -238,7 +238,7 @@ def korean_font(font_dir: Path | None) -> Path | None:
 
 
 def write_scan_pdf(path: Path, font: Path, lines: list[tuple[str, float, str]]) -> None:
-    """스캔한 공문처럼 글자 층이 없는 그림 PDF(OCR 시연): 150dpi 회색조, 살짝 기울임·잡티·흐림, 빨간 직인."""
+    """스캔한 공문처럼 글자 층이 없는 그림 PDF(OCR 확인용): 150dpi 회색조, 살짝 기울임·잡티·흐림, 빨간 직인."""
     import datetime as dt
     import random
 

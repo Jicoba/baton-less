@@ -184,7 +184,7 @@ def main() -> None:
     ap.add_argument("--manual", action="store_true", help="업무매뉴얼도 잼")
     ap.add_argument("--folder", type=Path, default=None, help="정답셋 대신 이 폴더로(시간·구조 지표만)")
     ap.add_argument("--out", type=Path, default=None, help="결과 JSON(기본 data/bench/handover_<시각>.json)")
-    ap.add_argument("--label", default="", help="결과에 남길 설명(예: 기준선 · L3 적용)")
+    ap.add_argument("--label", default="", help="결과에 남길 설명(예: 기준선 · 규칙 변경 후)")
     ap.add_argument("--dump", action="store_true", help="초안 내용과 질의응답 답도 결과에 남김(모의데이터만)")
     ap.add_argument("--factsheet", choices=["auto", "on", "off"], default="",
                     help="사실표(경량 모델 1차 정리)를 이번 측정에서만 바꿈. 상용 API 비교: --profiles claude --factsheet on|off")

@@ -21,14 +21,13 @@ RUN uv sync --frozen --no-dev --no-install-project --no-install-package pgserver
 COPY app ./app
 COPY web ./web
 COPY config.yaml 사용안내.html ./
-COPY docs/roadmap.yaml ./docs/roadmap.yaml
 COPY demo ./demo
 RUN uv sync --frozen --no-dev --no-install-package pgserver
 
 # 임베딩 모델을 이미지에 넣어 두면 첫 실행 때 내려받지 않는다(폐쇄망·Cloud Run 시작 시간 단축).
 # 빼려면: docker compose build --build-arg PRELOAD_MODEL=
 ARG PRELOAD_MODEL=e5-small
-# 웹 배포에서 공통기반 모델도 보여 주려면 이 PC(CPU) 모델을 이미지에 넣는다(예: --build-arg PRELOAD_LLM=gemma3-1b, +0.8GB,
+# 웹 배포에서 오픈모델도 보여 주려면 이 PC(CPU) 모델을 이미지에 넣는다(예: --build-arg PRELOAD_LLM=gemma3-1b, +0.8GB,
 # 메모리 4GiB 권장). 비우면 넣지 않는다(상용 API 또는 규칙만).
 ARG PRELOAD_LLM=
 RUN useradd --create-home --uid 10001 baton && mkdir -p /data && chown -R baton /data

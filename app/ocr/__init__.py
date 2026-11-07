@@ -6,7 +6,7 @@
   fast      모바일 검출(5MB) + 한국어 인식(13MB) — GPU 없는 8GB PC 기본
   accurate  서버 검출(88MB) + 한국어 인식 — 작은 글씨·복잡한 배치에 강함. GPU·16GB 이상 권장(GPU 판 런타임이면 CUDA)
   off       쓰지 않음(그림 파일은 '제외', 스캔 쪽은 경고만)
-모델은 PaddlePaddle 공식 ONNX 변환본(Apache-2.0)을 커밋 고정으로 받는다. 참고: kordoc(MIT)의 같은 구성.
+모델은 PaddlePaddle 공식 ONNX 변환본(Apache-2.0)을 커밋 고정으로 받는다.
 """
 from __future__ import annotations
 

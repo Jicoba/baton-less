@@ -4,7 +4,7 @@
 #  gov      : 행정안전부 AI 공통기반 지원(또는 지원 예정) 계열 — Gemma · Llama · GPT-OSS · EXAONE · HyperCLOVA X · Solar
 #  size_gb  : 내려받는 모델 파일 크기(=불러올 때 가중치 메모리). ctx: 기본 문맥 길이(num_ctx). kv_gb_8k: 문맥 8K 당 KV 캐시(비우면 추정)
 #  think    : none(사고 없음 — 비우면 Ollama 모델 정보로 판단) | toggle(켜고 끔 — 기본 끔) | level(low·medium·high, 끌 수 없음)
-#  확인: 2026-10-29 ollama.com/library (크기는 태그 페이지 값). 새 모델은 항목만 더하면 됩니다(코드 수정 없음).
+#  확인: ollama.com/library (크기는 태그 페이지 값). 새 모델은 항목만 더하면 됩니다(코드 수정 없음).
 # ─────────────────────────────────────────────────────────────
 defaults:
   ctx: 8192

@@ -4,17 +4,12 @@ title Baton LLM server
 cd /d "%~dp0"
 set "MSG=%~dp0..\scripts\launcher_messages.txt"
 call :say llm_start
-set "PATH=%USERPROFILE%\.local\bin;%LOCALAPPDATA%\Programs\Ollama;%PATH%"
-if not exist "..\offline\bundle.txt" goto no_bundle
-set "PATH=%~dp0..\offline\tools;%PATH%"
-set "UV_CACHE_DIR=%~dp0..\offline\uv-cache"
-set "UV_PYTHON_INSTALL_DIR=%~dp0..\offline\python"
-set "UV_PYTHON_PREFERENCE=only-managed"
-set "UV_PYTHON_DOWNLOADS=never"
+call "%~dp0..\scripts\use_runtime.bat"
+set "PATH=%LOCALAPPDATA%\Programs\Ollama;%PATH%"
+if not exist "%RUNTIME%\ready.txt" goto not_ready
 set "UV_OFFLINE=1"
-set "UV_FROZEN=1"
-:no_bundle
-if exist ".venv\" if not exist ".venv\Scripts\python.exe" rmdir /s /q ".venv"
+set "UV_PYTHON_DOWNLOADS=never"
+:not_ready
 where ollama >nul 2>nul || call :say llm_no_ollama
 if "%OLLAMA_MODELS%"=="" call :say llm_models
 powershell -NoProfile -Command "try { Invoke-RestMethod -TimeoutSec 2 http://127.0.0.1:11434/api/version | Out-Null; exit 0 } catch { exit 1 }" >nul 2>nul && goto ollama_ready
@@ -26,19 +21,22 @@ timeout /t 3 >nul
 where uv >nul 2>nul && goto have_uv
 curl.exe -s -m 4 --ssl-no-revoke -o NUL -I https://astral.sh/ || goto no_net
 call :say uv_install
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$f = Join-Path $env:TEMP 'uv-install.ps1'; Invoke-WebRequest -UseBasicParsing 'https://astral.sh/uv/0.13.4/install.ps1' -OutFile $f; & $f"
+if not exist "%RUNTIME%\tools" mkdir "%RUNTIME%\tools"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$env:UV_UNMANAGED_INSTALL = '%RUNTIME%\tools'; $f = Join-Path $env:TEMP 'uv-install.ps1'; Invoke-WebRequest -UseBasicParsing 'https://astral.sh/uv/0.13.4/install.ps1' -OutFile $f; & $f"
 :have_uv
 if not exist .env if exist .env.example copy .env.example .env >nul
 if defined UV_OFFLINE goto start_server
 curl.exe -s -m 4 --ssl-no-revoke -o NUL -I https://pypi.org/simple/ && goto start_server
 if not exist ".venv\Scripts\python.exe" goto no_net
 set "UV_OFFLINE=1"
-set "UV_FROZEN=1"
 :start_server
 set "OPEN="
 if "%~1"=="" set "OPEN=--open"
 if /i "%~1"=="lan" set "OPEN=--open"
-uv run baton-llm %* %OPEN%
+uv sync -q
+if errorlevel 1 goto no_net
+>".venv\baton_home.txt" echo "%CD%"
+uv run --no-sync baton-llm %* %OPEN%
 if errorlevel 1 pause
 exit /b
 

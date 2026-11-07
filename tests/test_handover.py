@@ -359,7 +359,7 @@ def test_successor_downloads(client, project):
 
 
 def test_handover_hwpx_official_layout():
-    """[S11-7] 인수인계서 한글 서식: 제목 상자 · 요약 · 목차 · 장 띠(Ⅰ.) · □ 항목 · ※ 출처 · 확인 표시 · 서명란(DB 없이 데모 AI 초안으로)."""
+    """인수인계서 한글 서식: 제목 상자 · 요약 · 목차 · 장 띠(Ⅰ.) · □ 항목 · ※ 출처 · 확인 표시 · 서명란(DB 없이 데모 AI 초안으로)."""
     import gzip
     import json
 

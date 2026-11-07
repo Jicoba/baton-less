@@ -19,7 +19,7 @@ def test_calendar_model():
 
 
 def test_buttons_named_in_the_guide_stay():
-    """사용 안내·구동안내서가 부르는 이름."""
+    """사용 안내가 부르는 이름."""
     for label in ("내 달력에 넣기", "전임자: 인수인계서에서 고치기", "인쇄", "업무 달력"):
         assert label in PAGE, label
 

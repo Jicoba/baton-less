@@ -1,9 +1,9 @@
-"""[7단계] 문서시스템 연계: 폴더를 올리는 대신 기관 문서관리시스템(업무관리시스템 · 기록물 시스템) API 에서 자료를 가져온다.
+"""문서시스템 연계: 폴더를 올리는 대신 기관 문서관리시스템(업무관리시스템 · 기록물 시스템) API 에서 자료를 가져온다.
 
 가져온 파일은 폴더 투입과 같은 길(원본 보관 → 추출 → 개인정보 → 청크 → 벡터)로 처리하고, 문서번호 · 생산부서 · 생산일자 ·
 기록물철을 문서 정보(meta 의 source_*)로 남겨 출처에 함께 보인다.
 
-  mock : 모의 시스템(demo/docsys_mock.json + 합성 모의데이터) — 연계 흐름 시연용
+  mock : 모의 시스템(demo/docsys_mock.json + 합성 모의데이터) — 연계 흐름 확인용
   http : REST API — 목록 GET {base_url}/documents?q=…  ·  파일 GET {base_url}/documents/{id}/file
          (응답 목록 항목: id · title · doc_no · dept · drafter · date · folder · kind · filename)
 기관마다 다른 API 는 이 형식으로 맞추는 얇은 어댑터만 더하면 된다(config.yaml 의 connectors).

@@ -1,4 +1,4 @@
-// 관리자: 구현 단계(docs/roadmap.yaml) · 사례 적용 · 기술 스택 · 참고 자료(DB) · 임베딩 모델 · LLM 모델 · 시스템
+// 관리자: 자가 점검 · 기능 지도 · 임베딩 모델 · LLM 모델 · 시스템
 import { api, waitJob } from "../api.js";
 import { $, $$, fmtNum, html, mount, progressBar, toast, pageChip } from "../ui.js";
 import { renderCatalog } from "./admin_catalog.js";
@@ -42,7 +42,7 @@ export async function render(main, ctx) {
   const session = await api.get("/session");
   if (!session.admin) return renderLogin(main, ctx);
   const dev = !!session.dev_admin;
-  // 개발 PC: 구현 단계 탭 안에 자가 점검이 있다 · 그 밖: 개발 관리 탭을 숨기고 자가 점검만 따로
+  // 개발 관리 자료가 있을 때: 구현 단계 탭 안에 자가 점검이 있다 · 그 밖: 개발 관리 탭을 숨기고 자가 점검만 따로
   const TABS = ALL_TABS.filter(([k]) => (dev ? k !== "checks" : !DEV_TABS.has(k)));
   let tab = TABS.some(([k]) => k === query.get("tab")) ? query.get("tab") : (dev ? "roadmap" : "map");
   let cleanup = null;

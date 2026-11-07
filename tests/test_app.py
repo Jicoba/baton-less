@@ -88,10 +88,18 @@ def test_pii_review_and_export(client, project):
     assert "윤가람" not in cells and "[인물" in cells
 
 
-def test_admin_roadmap_and_checks(client, project):
-    roadmap = client.get("/api/admin/roadmap").json()
-    assert roadmap["summary"]["total"] > 20 and roadmap["stages"][0]["id"] == "S0"
-    assert roadmap["summary"]["counts"]["ready"] >= 1
+def test_admin_roadmap_is_optional(client, monkeypatch, tmp_path):
+    from app import roadmap as rm
+
+    assert client.get("/api/admin/roadmap").json()["stages"] == []  # 개발 자료가 없으면 비어 있다
+    path = tmp_path / "roadmap.yaml"
+    path.write_text("stages:\n  - id: A\n    items:\n      - {status: done}\n      - {status: ready}\n", encoding="utf-8")
+    monkeypatch.setattr(rm, "roadmap_path", lambda: path)
+    got = client.get("/api/admin/roadmap").json()
+    assert got["summary"]["total"] == 2 and got["summary"]["counts"]["ready"] == 1 and got["stages"][0]["status"] == "doing"
+
+
+def test_admin_checks(client, project):
     results = {c["id"]: c for c in client.post("/api/admin/checks", json={"names": []}).json()}
     for name in ("db", "zip", "extract_hwp", "extract_hwpx", "extract_pdf", "extract_excel", "pii_detect", "pii_deid",
                  "pii_pdf", "hwpx_export", "embed_catalog", "catalog", "original"):

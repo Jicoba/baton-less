@@ -1,4 +1,4 @@
-"""[1·2단계] 업로드 경로 정리·ZIP·청크·검색 토큰(DB 없이)."""
+"""업로드 경로 정리·ZIP·청크·검색 토큰(DB 없이)."""
 import io
 import zipfile
 
@@ -62,7 +62,7 @@ def test_demo_snapshot_matches_mock_files():
     from app.demo import MOCK_DIR, SNAPSHOT
 
     snap = {d["rel_path"]: d["sha256"] for d in json.loads(gzip.decompress(SNAPSHOT.read_bytes()))["documents"]}
-    assert len(snap) == 18  # 스캔 공문·포스터는 OCR 로 읽은 결과(심사 PC 에 OCR 모델이 없어도 데모에서 보임)
+    assert len(snap) == 18  # 스캔 공문·포스터는 OCR 로 읽은 결과(OCR 모델이 없는 PC 에서도 데모에서 보임)
     for rel, digest in snap.items():
         assert hashlib.sha256((MOCK_DIR / rel).read_bytes()).hexdigest() == digest, f"스냅샷과 다름: {rel}"
     # 표 행에는 칸 값(cells)이 있어야 마크다운·HWPX·칸 단위 비교가 표를 다시 짤 수 있다(추출 규칙이 바뀌면 다시 만든다).

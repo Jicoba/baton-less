@@ -1,20 +1,14 @@
-# ── 저장소에 올리지 않는 개인 자료 (설계 원칙 8, CLAUDE.md) ──
-gitignore file/
-/기본사항 정리.md
-# 실제 업무자료로 하는 로컬 시험(커밋 금지)
-/test_data/
-
-# ── 비밀값 (API 키·GitLab 토큰은 .env 에만) ──
+# ── 비밀값 (API 키는 .env 에만) ──
 .env
 *.key
 *.pem
 
-# ── 실행 중 생기는 데이터: 내장 DB·임베딩 모델 (지우면 초기화) ──
+# ── 실행 중 생기는 것: 내장 DB·모델·올린 자료 (지우면 초기화) ──
 /data/
 /llm-server/data/
 
-# 오프라인 꾸러미(run.bat bundle 이 만듦 — 실행 도구·파이썬·패키지·모델)
-/offline/
+# 첫 실행 때 이 폴더 안에 받는 실행 도구·파이썬·패키지(run.bat) · 배포용 ZIP(run.bat bundle)
+/runtime/
 /dist/
 
 # ── Python ──

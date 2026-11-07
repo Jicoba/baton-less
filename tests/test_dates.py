@@ -15,16 +15,16 @@ def tasks(text: str) -> list[tuple[int, int | None]]:
     return [(d.month, d.day) for d in find_dates(text) if d.month and not d.is_doc_date]
 
 
-# 사용자가 실제로 겪은 오탐(2026-11-07)
+# 실제 문서에 나오는 오탐
 @pytest.mark.parametrize("text", [
-    "2/2",                                  # 사례 1: 슬래시로 나눈 값
+    "2/2",                                  # 슬래시로 나눈 값
     "(2/2)",
     "쪽 2/2",
-    "개인정보보호법(시행 2024. 3. 15)",        # 사례 2: 법령 날짜
+    "개인정보보호법(시행 2024. 3. 15)",        # 법령 날짜
     "개인정보 보호법 [시행 2024. 3. 15.] [법률 제19234호, 2023. 3. 14., 일부개정]",
-    "Kanana (2.1~8B)",                      # 사례 3: 버전·모델 크기의 범위
+    "Kanana (2.1~8B)",                      # 버전·모델 크기의 범위
 ])
-def test_reported_false_positives(text):
+def test_date_false_positives(text):
     assert tasks(text) == []
 
 

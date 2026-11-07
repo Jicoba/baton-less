@@ -1,5 +1,5 @@
 // 지식 그래프 모델: 기존 API 응답 → 노드·관계, 지금 필터로 보이는 범위 계산. DOM 을 쓰지 않는다(tests/test_brain.py 가 node 로 돌린다).
-// 실제 데이터에서 확인되는 것만 만든다. 매핑 근거는 docs/09_지식그래프_구현기록.md
+// 실제 데이터에서 확인되는 것만 만든다.
 
 export const NODE_TYPES = {
   project: "프로젝트", folder: "폴더", document: "문서", topic: "주제", task: "업무", person: "관계자", keyword: "키워드",

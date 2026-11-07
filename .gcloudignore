@@ -1,0 +1,14 @@
+# gcloud run deploy --source . 가 올리는 것: 빌드에 필요한 것만(이 파일이 없으면 .gitignore 를 따른다)
+/*
+!/app/
+!/web/
+!/demo/
+!/config.yaml
+!/pyproject.toml
+!/uv.lock
+!/.python-version
+!/README.md
+!/사용안내.html
+!/Dockerfile
+!/.dockerignore
+__pycache__/

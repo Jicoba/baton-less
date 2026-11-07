@@ -5,7 +5,7 @@
   · 속도: 데모 자료 청크를 계산하는 속도(초당 청크)
   · 데모 질의: app/embed_eval.py 의 질문 18개(데모 스냅샷 청크 대상, 벡터만)
   · --corpus 폴더(선택): queries.json([{"query","expect"}]) + corpus/<id>.md 로 문서 단위 top-1·top-3·MRR
-    (예: 사례5 Docufinder 의 harness/search-quality — 공공문서 50건·질의 44개. 저장소에 넣지 않고 측정에만 쓴다)
+    (예: 공공문서 50건·질의 44개 검색 품질 회귀셋. 저장소에 넣지 않고 측정에만 쓴다)
 
 사용법:  uv run python scripts/bench_embeddings.py [프로필 ...] [--corpus 폴더]
 """

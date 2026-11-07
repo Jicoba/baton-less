@@ -1,6 +1,7 @@
 """HWP 5.0 바이너리 추출.
 
-한글과컴퓨터가 공개한 'HWP 5.0 문서 파일 형식'을 참고해 직접 구현했다(olefile, BSD).
+본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
+공개 문서의 'HWP 5.0 문서 파일 형식'을 참고해 직접 구현했다(olefile, BSD).
 - OLE 컨테이너의 BodyText/SectionN 스트림을 읽고(압축 시 raw deflate 해제)
 - 레코드 트리를 만든 뒤 문단(PARA_TEXT)과 표(CTRL_HEADER 'tbl ')를 문서 순서대로 펼친다.
 배포용(ViewText)·암호 문서와 HWP 3.0 이하는 지원하지 않는다.

@@ -1,4 +1,4 @@
-"""[3단계] 개인정보 탐지·비식별화(규칙 단위)."""
+"""개인정보 탐지·비식별화(규칙 단위)."""
 from app.pii import Deidentifier, PIIDetector
 
 D = PIIDetector()
@@ -79,8 +79,8 @@ def test_pseudonym_is_consistent():
     assert all("박지훈" not in r["masked"] for r in deid.pseudonym_table)
 
 
-def test_false_positives_found_in_real_work_files():
-    """실제 업무자료 시험에서 나온 오탐 유형(값은 합성): 직위 앞 일반 낱말·회사 이름, 승인번호, 프로그램 판 번호."""
+def test_common_false_positives():
+    """업무 문서에 흔한 오탐 유형(값은 합성): 직위 앞 일반 낱말·회사 이름, 승인번호, 프로그램 판 번호."""
     from app.pii import PIIDetector
 
     det = PIIDetector()

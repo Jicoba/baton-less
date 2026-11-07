@@ -1,5 +1,5 @@
 """관리자 API: 구현 단계 · 자가 점검 · 시스템 상태 · 벡터 다시 만들기 · 데모 다시 불러오기
-· 기술 스택·참고 자료·사례 적용 현황(DB) · 임베딩 모델 고르기(PC 메모리 맞춤). LLM 모델은 app/api/llm.py."""
+· 기술 스택·참고 자료·기능 적용 현황(DB) · 임베딩 모델 고르기(PC 메모리 맞춤). LLM 모델은 app/api/llm.py."""
 from __future__ import annotations
 
 import platform
@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import __version__, auth, catalog, envfile, llm, workspace
+from .. import __version__, auth, catalog, envfile, llm, prepare, workspace
 from ..db import db_info, get_db
 from ..demo import demo_project, load_demo
 from ..embed import EmbeddingError, OnnxEmbedder, active_key, get_embedder, set_active
@@ -36,7 +36,7 @@ def status(db: Session = Depends(get_db)):
     return {"embedding": {"active": emb.key, "status": emb.status()},
             "llm": {"active": key, "label": get_settings().llm.profiles[key].label or key,
                     "name": llm.model_label(f"{key}:{llm.model_name(key)}")},
-            "offline": get_settings().app.offline, "job": job_out(active_job(db, None))}
+            "offline": get_settings().app.offline, "job": job_out(active_job(db, None)), "prepare": prepare.summary()}
 
 
 class AccessIn(BaseModel):
@@ -235,7 +235,7 @@ def delete_model_files(key: str):
     return {"ok": True}
 
 
-# ───────────────────────── 기술 스택 · 참고 자료 · 사례 적용 현황 ─────────────────────────
+# ───────────────────────── 기술 스택 · 참고 자료 · 기능 적용 현황 ─────────────────────────
 
 @router.get("/catalog")
 def catalog_list(db: Session = Depends(get_db)):

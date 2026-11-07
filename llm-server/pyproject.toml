@@ -1,8 +1,9 @@
 [project]
 name = "baton-llm-server"
 version = "0.1.0"
-description = "Baton LLM 서버 — 내 PC(GPU)에 올린 공통기반 모델을 OpenAI 호환 API 로 제공(Ollama 앞단: API 키 · PC 사양 맞춤 모델 · 동시 실행 제한)"
+description = "Baton LLM 서버 — 내 PC(GPU)에 올린 오픈모델을 OpenAI 호환 API 로 제공(Ollama 앞단: API 키 · PC 사양 맞춤 모델 · 동시 실행 제한)"
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "fastapi>=0.115",

@@ -1,10 +1,11 @@
-"""오프라인 꾸러미 만들기: 인터넷이 없는 PC 에서 압축만 풀고 run.bat 으로 켜지는 ZIP 하나를 만든다(run.bat bundle).
+"""배포용 ZIP 만들기(run.bat bundle, 전산 담당자용): 압축만 풀고 run.bat 으로 켜지는, 개인 자료가 없는 ZIP 하나를 만든다.
 
-인터넷이 되는, 옮길 PC 와 같은 종류(Windows 64비트 등)의 PC 에서 실행한다. 꾸러미에 들어가는 것:
-  저장소 파일(git 이 관리하는 것만 — .env · data · test_data · 개인 자료는 들어가지 않는다)
-  offline/tools/    실행 도구 uv
-  offline/python/   파이썬(.python-version)
-  offline/uv-cache/ 패키지(앱 + LLM 서버) — 내장 PostgreSQL 포함
+보통은 필요 없다 — run.bat 을 한 번 실행한 폴더는 그대로 옮겨도 켜진다. 다만 그 폴더에는 올린 자료(data/)와 API 키(.env)가 함께 있으므로,
+여러 사람에게 나눠 줄 때는 이 ZIP 을 쓴다. 인터넷이 되는, 옮길 PC 와 같은 종류(Windows 64비트 등)의 PC 에서 실행한다. 들어가는 것:
+  저장소 파일(git 이 관리하는 것만 — .env · data 는 들어가지 않는다)
+  runtime/tools/    실행 도구 uv
+  runtime/python/   파이썬(.python-version)
+  runtime/uv-cache/ 패키지(앱 + LLM 서버) — 내장 PostgreSQL 포함
   data/models/      검색(임베딩) 모델 · OCR 모델(그리고 --llm 으로 고른 이 PC 모델)
 
 사용법:
@@ -29,18 +30,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GPU_PKG = "onnxruntime-gpu[cuda,cudnn]==1.31.0"
-NEVER = (".env", "data/", "test_data/", "gitignore file/", "기본사항 정리.md", "offline/", "dist/")
-DEV_ONLY = (".claude/", ".trail/", ".codebase-memory/", "llm-server/.codebase-memory/")
+NEVER = ("data/", "llm-server/data/", "runtime/", "dist/")
 
 
 def tracked_files() -> list[str]:
-    """git 이 관리하는 파일과 새 파일(무시 목록 제외). 비밀값·실제 업무자료는 무시 목록이라 여기에 들지 않는다."""
+    """git 이 관리하는 파일과 새 파일(무시 목록 제외). 비밀값·올린 자료는 무시 목록이라 여기에 들지 않는다."""
     out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, capture_output=True, check=True)
     files = [f for f in out.stdout.decode("utf-8").split("\0") if f]
-    bad = [f for f in files if f == ".env" or f.startswith(NEVER[1:])]
+    bad = [f for f in files if f == ".env" or f.startswith(NEVER)]
     if bad:
-        sys.exit(f"꾸러미에 넣으면 안 되는 파일이 저장소 목록에 있습니다: {bad[:5]}")
-    return [f for f in files if not f.startswith(DEV_ONLY)]
+        sys.exit(f"ZIP 에 넣으면 안 되는 파일이 저장소 목록에 있습니다: {bad[:5]}")
+    return files
 
 
 def run(cmd: list[str], cwd: Path, env: dict) -> None:
@@ -70,7 +70,7 @@ def size_mb(path: Path) -> int:
 def main() -> None:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
-    ap = argparse.ArgumentParser(description="오프라인 꾸러미 만들기")
+    ap = argparse.ArgumentParser(description="배포용 ZIP 만들기")
     ap.add_argument("--out", type=Path, default=ROOT / "dist", help="만들 곳(기본 dist/)")
     ap.add_argument("--embed", default="e5-small", help="넣을 임베딩 모델(기본 e5-small — 데모 벡터와 같은 모델)")
     ap.add_argument("--ocr", default="fast", choices=["fast", "accurate", "none"], help="넣을 OCR 모델")
@@ -98,10 +98,10 @@ def main() -> None:
             shutil.copy2(src, dest / rel)
 
     print("2/5 실행 도구 · 파이썬 · 패키지 모으기(몇 분 걸립니다)", flush=True)
-    tools = dest / "offline" / "tools"
+    tools = dest / "runtime" / "tools"
     tools.mkdir(parents=True)
     shutil.copy2(uv, tools / Path(uv).name)
-    env = os.environ | {"UV_CACHE_DIR": str(dest / "offline" / "uv-cache"), "UV_PYTHON_INSTALL_DIR": str(dest / "offline" / "python"),
+    env = os.environ | {"UV_CACHE_DIR": str(dest / "runtime" / "uv-cache"), "UV_PYTHON_INSTALL_DIR": str(dest / "runtime" / "python"),
                         "UV_PYTHON_PREFERENCE": "only-managed", "UV_LINK_MODE": "copy", "UV_NO_PROGRESS": "1"}
     python_version = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
     run([uv, "python", "install", python_version], dest, env)
@@ -121,18 +121,18 @@ def main() -> None:
         run([*baton, "download-llm", key], dest, model_env)
 
     print("4/5 정리", flush=True)
-    # 가상환경은 경로가 박혀 있어 옮길 수 없다 — 받는 쪽에서 꾸러미로 다시 만든다
+    # 가상환경은 경로가 박혀 있어 옮길 수 없다 — 받는 쪽에서 runtime/ 으로 다시 만든다
     for leftover in (dest / ".venv", dest / "llm-server" / ".venv", dest / "data" / "pg"):
         remove_tree(leftover)
-    if args.embed != "e5-small":  # 꾸러미에 든 모델을 쓰게 한다(받는 쪽은 내려받지 못한다)
+    if args.embed != "e5-small":  # ZIP 에 든 모델을 쓰게 한다(받는 쪽은 내려받지 못한다)
         (dest / ".env").write_text(f"EMBED_ACTIVE={args.embed}\n", encoding="utf-8")
-    (dest / "offline" / "bundle.txt").write_text(
+    (dest / "runtime" / "ready.txt").write_text(
         f"built={dt.datetime.now().isoformat(timespec='seconds')}\npython={python_version}\n"
         f"platform={platform.system()} {platform.machine()}\nembed={args.embed}\nocr={args.ocr}\nllm={','.join(args.llm)}\n",
         encoding="utf-8")
 
     total = size_mb(dest)
-    print(f"  폴더 크기 {total:,}MB (패키지 {size_mb(dest / 'offline' / 'uv-cache'):,}MB · 파이썬 {size_mb(dest / 'offline' / 'python'):,}MB"
+    print(f"  폴더 크기 {total:,}MB (패키지 {size_mb(dest / 'runtime' / 'uv-cache'):,}MB · 파이썬 {size_mb(dest / 'runtime' / 'python'):,}MB"
           f" · 모델 {size_mb(dest / 'data' / 'models'):,}MB)", flush=True)
     if args.no_zip:
         print(f"\n완료: {dest}\n이 폴더를 그대로 옮겨 run.bat 을 더블클릭하세요.")

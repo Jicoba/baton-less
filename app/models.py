@@ -210,12 +210,12 @@ class HandoverQuestion(Base):
 
 
 class CatalogItem(Base):
-    """관리자 화면의 기술 스택(stack) · 참고 자료(ref) · 참고 사례 기능 적용 현황(feature).
+    """관리자 화면의 기술 스택(stack) · 참고 자료(ref) · 기능 적용 현황(feature).
 
     기본 목록은 app/catalog.py 가 앱 시작 때 채우고 갱신한다. 화면에서 고치거나 추가한 항목은 source=user 로 남는다.
     """
     __tablename__ = "catalog_items"
-    id: Mapped[str] = mapped_column(String(120), primary_key=True)  # 예: stack.fastapi · ref.kordoc · feat.kordoc.diff
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)  # 예: stack.fastapi · ref.example · feat.example.diff
     kind: Mapped[str] = mapped_column(String(20), index=True)       # stack | ref | feature
     parent: Mapped[str] = mapped_column(String(120), default="")     # feature → 참고 자료 id
     category: Mapped[str] = mapped_column(String(100), default="")

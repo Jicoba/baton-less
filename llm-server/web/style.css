@@ -1,4 +1,4 @@
-/* Baton LLM 서버 상태 화면 — Baton-less 와 같은 디자인 토큰(DESIGN-apple.md). 외부 글꼴·CDN 없음 */
+/* Baton LLM 서버 상태 화면 — Baton-less 와 같은 디자인 토큰. 외부 글꼴·CDN 없음 */
 :root {
   --primary: #0066cc; --primary-focus: #0071e3; --primary-on-dark: #2997ff;
   --ink: #1d1d1f; --ink-80: #333333; --ink-48: #7a7a7a; --muted-dark: #cccccc;

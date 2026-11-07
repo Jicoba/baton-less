@@ -3,9 +3,9 @@
   일반 사용자  APP_ACCESS_CODE 를 정하면 모든 API 에 코드가 필요하다(운영자가 알려 준 사람만 들어온다).
                비어 있으면 코드 없이 쓴다 — 자기 PC 에서 혼자 켠 경우. 같은 망으로 여는 `run.bat lan` 은 코드를 만들어 준다.
   관리자       관리자 화면(/api/admin/*)은 읽기까지 늘 코드가 필요하다. 운영자 전용 — 메뉴에 없고 주소(/admin)로만 들어온다.
-               APP_ADMIN_CODE 를 정하면 그 값, 비우면 내장 코드. 저장소는 심사위원도 받으므로 내장 코드는 해시만 둔다.
+               APP_ADMIN_CODE 를 정하면 그 값, 비우면 내장 코드. 저장소는 접속자도 받을 수 있으므로 내장 코드는 해시만 둔다.
   AI 설정      모델·API 키를 바꾸는 요청(/api/llm · /api/settings/)은 관리자이거나 이 PC 에서 직접 연 브라우저만.
-               자기 PC 주인은 .env 도 고칠 수 있으므로 심사 PC 에서 키를 넣을 때 코드를 묻지 않는다.
+               자기 PC 주인은 .env 도 고칠 수 있으므로 자기 PC 에서 키를 넣을 때 코드를 묻지 않는다.
 
 쿠키는 설치마다 다른 비밀값으로 서명한 코드의 해시다. 코드를 바꾸면 전에 들어온 사람은 다시 넣어야 하고, 쿠키로 코드를 맞혀 볼 수 없다
 (그냥 해시면 틀림 횟수 제한을 거치지 않고 쿠키만 바꿔 가며 시험할 수 있고, 기본 코드의 쿠키는 누구나 계산할 수 있다).
@@ -92,7 +92,7 @@ def can_change_settings(request: Request) -> bool:
 
 def _keys(request: Request) -> list[tuple[str, int]]:
     """틀림을 세는 곳: 사람별(프록시가 붙인 마지막 주소까지) · 주소별. 프록시 뒤에서는 모두의 주소가 같아, 주소로만 세면
-    한 사람의 오타로 심사위원 전원이 막힌다. 전달 헤더는 꾸밀 수 있으므로 주소별 상한을 함께 둔다."""
+    한 사람의 오타로 접속자 전원이 막힌다. 전달 헤더는 꾸밀 수 있으므로 주소별 상한을 함께 둔다."""
     addr = request.client.host if request.client else ""
     hop = (request.headers.get("x-forwarded-for") or "").rsplit(",", 1)[-1].strip()
     return [(f"{addr}|{hop}", MAX_FAILS), (addr, MAX_FAILS_ADDR)]

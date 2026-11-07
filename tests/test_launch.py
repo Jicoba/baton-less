@@ -1,4 +1,4 @@
-"""실행: 포트를 쓰고 있으면 비어 있는 번호로 옮기고 알린다 · LLM 서버 번호 따라가기 · 같은 망 코드 · 오프라인 꾸러미 목록."""
+"""실행: 포트를 쓰고 있으면 비어 있는 번호로 옮기고 알린다 · LLM 서버 번호 따라가기 · 같은 망 코드 · 배포용 ZIP 목록 · 실행 파일 규칙."""
 import logging
 import socket
 import subprocess
@@ -101,20 +101,28 @@ def test_bundle_never_takes_private_files():
     files = bundle.tracked_files()
     assert {"run.bat", "uv.lock", "scripts/launcher_messages.txt"} <= set(files)
     for f in files:
-        assert f != ".env" and not f.startswith(("data/", "test_data/", "gitignore file/", "offline/", "dist/", ".trail/", ".claude/"))
+        assert f != ".env" and not f.startswith(("data/", "llm-server/data/", "runtime/", "dist/"))
 
 
-@pytest.mark.parametrize("name", ["run.bat", "stop.bat", "run-llm.bat", "llm-server/run.bat"])
-def test_batch_files_stay_crlf_and_utf8_first(name):
-    """LF 면 cmd 가 줄을 잘못 읽는 일이 있고, 한글을 찍기 전에 코드 페이지를 맞춰야 한다."""
+BATCH_FILES = ["run.bat", "stop.bat", "llm-server/run.bat"]
+
+
+@pytest.mark.parametrize("name", [*BATCH_FILES, "scripts/use_runtime.bat"])
+def test_batch_files_stay_crlf(name):
+    """LF 면 cmd 가 줄을 잘못 읽는 일이 있다."""
     raw = (ROOT_DIR / name).read_bytes()
     assert b"\r\n" in raw and not raw.replace(b"\r\n", b"").count(b"\n")
-    assert raw.decode("utf-8").splitlines()[1].startswith("chcp 65001")
 
 
-@pytest.mark.parametrize("name", ["run.bat", "stop.bat", "run-llm.bat", "llm-server/run.bat"])
+@pytest.mark.parametrize("name", BATCH_FILES)
+def test_batch_files_set_utf8_first(name):
+    """한글을 찍기 전에 코드 페이지를 맞춰야 한다."""
+    assert (ROOT_DIR / name).read_bytes().decode("utf-8").splitlines()[1].startswith("chcp 65001")
+
+
+@pytest.mark.parametrize("name", [*BATCH_FILES, "scripts/use_runtime.bat"])
 def test_batch_bodies_stay_ascii(name):
-    """cmd 는 UTF-8 배치를 읽다가 여러 바이트 글자 중간에서 줄을 잘라 나머지를 명령으로 실행한다(실측) — 한글은 메시지 파일에 둔다.
+    """cmd 는 UTF-8 배치를 읽다가 여러 바이트 글자 중간에서 줄을 잘라 나머지를 명령으로 실행한다 — 한글은 메시지 파일에 둔다.
     run.bat 맨 앞의 '압축 풀기' 안내만 예외: 압축을 안 풀고 열면 메시지 파일이 없고, 파일 앞쪽이라 잘릴 일이 없다."""
     raw = (ROOT_DIR / name).read_bytes()
     if name == "run.bat":
@@ -123,7 +131,7 @@ def test_batch_bodies_stay_ascii(name):
     assert raw.isascii(), [ln for ln in raw.splitlines() if not ln.isascii()][0].decode("utf-8")
 
 
-@pytest.mark.parametrize("name", ["run.bat", "stop.bat", "llm-server/run.bat"])
+@pytest.mark.parametrize("name", BATCH_FILES)
 def test_batch_labels_and_messages_exist(name):
     """goto 대상과 찍는 안내가 모두 있어야 한다(없으면 그 경로에서 창이 그냥 닫히거나 말없이 넘어간다)."""
     import re
@@ -139,7 +147,7 @@ def test_batch_labels_and_messages_exist(name):
 
 
 def test_uv_lock_is_current():
-    """꾸러미·오프라인 실행은 --frozen 이라 잠금 파일이 pyproject 와 맞아야 한다."""
+    """run.bat 은 UV_FROZEN 으로 패키지를 맞추므로 잠금 파일이 pyproject 와 맞아야 한다."""
     r = subprocess.run(["uv", "lock", "--check", "--offline"], cwd=ROOT_DIR, capture_output=True, text=True, encoding="utf-8")
     if "offline" in (r.stderr or "").lower() and r.returncode != 0:
         pytest.skip("이 PC 캐시에 메타데이터가 없어 오프라인으로 확인할 수 없음")

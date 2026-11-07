@@ -39,12 +39,14 @@ class AppSection(BaseModel):
     notice: str = ""          # 화면 위에 띄울 안내(예: 웹 체험판 한도)
     load_demo: bool = True
     offline: bool = False  # 외부 통신 차단(모델 내려받기·외부 API 사용 안 함, 폐쇄망용)
+    prepare_models: bool = True  # run.bat · run.sh 로 켜면 모델을 이 폴더에 미리 받아 둔다(app/prepare.py)
     max_upload_mb: int = 300
     max_file_mb: int = 50
     max_files: int = 0        # 프로젝트 하나에 올릴 수 있는 파일 수(0: 제한 없음)
     max_project_mb: int = 2048  # 프로젝트 하나에 저장할 원본 총량(MB, 0: 제한 없음) — 수백 GB 폴더로 DB·디스크가 차지 않게
     max_projects: int = 0     # 만들 수 있는 프로젝트 수(데모 제외, 0: 제한 없음)
-    show_dev_admin: bool = False  # 관리자 화면에 개발 관리 탭(구현 단계·사례 적용·기술 스택·참고 자료)을 보임(개발 PC 용)
+    show_dev_admin: bool = False  # 관리자 화면에 개발 관리 탭을 보임(dev_docs_dir 와 함께)
+    dev_docs_dir: str = ""        # 개발 관리 자료 폴더(roadmap.yaml · catalog_seed.json, 비우면 없음)
     isolate_projects: str = "auto"  # 브라우저별 작업공간: auto(접근 코드가 있으면 켬, run.bat lan 은 끔) | true | false (app/workspace.py)
     project_ttl_days: int = 0       # 작업공간 프로젝트 보관 기간(일, 0: 지우지 않음) — 웹 체험판용
 
@@ -58,7 +60,7 @@ class EmbeddingInfo(BaseModel):
     summary: str = ""
     korean: bool = False      # 한국어 특화 모델
     min_ram_gb: int = 8       # 권장 PC 메모리(GB): 8 | 16 | 32
-    ram_mb: int = 0           # 모델을 불러 계산할 때 더 쓰는 메모리(개발 PC 실측 기반 추정)
+    ram_mb: int = 0           # 모델을 불러 계산할 때 더 쓰는 메모리(측정 PC 실측 기반 추정)
     download_mb: int = 0      # 처음 쓸 때 내려받는 크기
     quality: int = 0          # 검색 품질(상대 1~5)
     speed: int = 0            # 계산 속도(상대 1~5)
@@ -66,7 +68,7 @@ class EmbeddingInfo(BaseModel):
     url: str = ""
     pros: list[str] = Field(default_factory=list)
     cons: list[str] = Field(default_factory=list)
-    bench: dict[str, Any] = Field(default_factory=dict)  # 개발 PC 실측(scripts/bench_embeddings.py)
+    bench: dict[str, Any] = Field(default_factory=dict)  # 측정 PC 실측(scripts/bench_embeddings.py)
 
 
 class EmbeddingProfile(BaseModel):
@@ -128,9 +130,9 @@ class LLMInfo(BaseModel):
     params: str = ""          # 매개변수 수(예: 1B)
     korean: bool = False
     min_ram_gb: int = 0       # 이 PC 에서 직접 돌릴 때 권장 메모리(GB)
-    ram_mb: int = 0           # 불러올 때 더 쓰는 메모리(개발 PC 실측)
+    ram_mb: int = 0           # 불러올 때 더 쓰는 메모리(측정 PC 실측)
     download_mb: int = 0
-    speed: str = ""           # 개발 PC 실측 생성 속도 등
+    speed: str = ""           # 측정 PC 실측 생성 속도 등
     license: str = ""
     url: str = ""
     pros: list[str] = Field(default_factory=list)
@@ -212,6 +214,7 @@ class LLMSection(BaseModel):
     timeout_sec: int = 300
     calls_per_hour: int = 0     # 외부 API 시간당 호출 상한(0: 제한 없음, 공개 URL 운영 때 비용 보호)
     local_device: str = "auto"  # 이 PC 모델 실행 장치: auto(GPU 판 런타임이 있으면 CUDA, 없으면 CPU) | cpu | cuda
+    prepare: list[str] = Field(default_factory=list)  # 처음 실행 때 미리 받아 둘 이 PC 모델(app/prepare.py)
     tasks: dict[str, str] = Field(default_factory=dict)  # 기능별 모델(draft·review·qa·manual·…, 비우면 active)
     response_cache_hours: int = 72  # 상용 API 응답 저장 시간(같은 요청을 다시 보내지 않는다, 0: 끔 — app/llm/cache.py)
     profiles: dict[str, LLMProfile]

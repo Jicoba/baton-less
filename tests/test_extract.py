@@ -1,4 +1,4 @@
-"""[1단계] 형식별 추출기."""
+"""형식별 추출기."""
 from pathlib import Path
 
 from app.extract import extract

@@ -1,7 +1,7 @@
 """이 PC 진단: CPU·메모리·GPU·디스크를 보고 검색 모델·OCR·AI 연결을 권한다.
 
-저장소에는 모델이 없고, 첫 실행 때 기본 검색 모델(e5-small, 130MB) 하나만 받는다. 나머지는 이 진단을 보고
-사용자가 고를 때만 받는다(무거운 것을 미리 다 받지 않는다). 화면: [AI 설정 → 이 PC 진단].
+저장소에는 모델이 없고, run.bat 으로 처음 켜면 기본 모델을 이 폴더에 받는다(app/prepare.py). 나머지는 이 진단을 보고
+사용자가 고를 때 받는다. 화면: [AI 설정 → 이 PC 진단].
 """
 from __future__ import annotations
 
@@ -86,6 +86,8 @@ def _ai_pick(tier: str) -> tuple[str, str]:
 
 
 def diagnose() -> dict:
+    from . import prepare
+
     s = get_settings()
     mem, g = memory(), gpu()
     rt = runtime_info()
@@ -119,5 +121,5 @@ def diagnose() -> dict:
         "tier": tier, "tier_label": TIERS[tier][0], "tier_note": TIERS[tier][1],
         "cpu": {"name": cpu_name(), **mem["cpu"]}, "memory": {k: mem[k] for k in ("total_gb", "available_gb", "pc_class")},
         "gpu": g, "gpu_runtime": bool(rt.get("gpu_runtime")), "disk_free_gb": free_gb, "os": platform.platform(terse=True),
-        "recommendations": recs, "models": models_on_disk(), "ocr": o, "offline": s.app.offline,
+        "recommendations": recs, "models": models_on_disk(), "ocr": o, "offline": s.app.offline, "run": prepare.run_status(),
     }

@@ -261,7 +261,7 @@ def test_invented_facts_never_reach_the_flagship(project, fake_models):
 
 
 def test_writer_sees_only_its_own_section(project, fake_models):
-    """다른 묶음의 사실이 섞이면 출처 일치가 떨어진다(측정 — docs/11)."""
+    """다른 묶음의 사실이 섞이면 출처 일치가 떨어진다(측정)."""
     _, writes = fake_models
     _run(project)
     for title, system, message in writes:

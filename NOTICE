@@ -1,0 +1,12 @@
+Baton-less
+Copyright 2026 Baton-less contributors
+
+이 프로젝트는 Apache License 2.0 으로 배포합니다(LICENSE 파일).
+
+본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
+
+저장소에 함께 들어 있지 않고 실행 때 내려받는 것
+  패키지: 각 패키지의 라이선스를 따릅니다(README 의 '라이선스' 참고).
+  AI 모델: 이 프로젝트의 라이선스가 적용되지 않으며, 각 모델의 이용약관을 따릅니다.
+    Gemma 3 — Gemma Terms of Use
+    EXAONE 3.5 — EXAONE AI Model License 1.1 - NC(비상업)

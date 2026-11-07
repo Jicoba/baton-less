@@ -221,11 +221,11 @@ export async function renderCatalog(box, view, { goTab }) {
       let fields;
       if (kind === "feature") {
         fields = html`
-          ${isNew ? select("참고 사례", "f-parent", cat.refs.map((r) => [r.id, r.title]), "ref.kordoc") : ""}
+          ${isNew ? select("참고 사례", "f-parent", cat.refs.map((r) => [r.id, r.title]), cat.refs[0]?.id || "") : ""}
           ${field("기능 이름", "f-title", item?.title)}
           ${field("이 프로젝트에 적용하는 방식", "f-how", d.how, { area: true })}
           ${select("상태", "f-status", ORDER.map((k) => [k, statusLabel(k)]), item?.status || "todo")}
-          ${field("구현 단계 ID", "f-roadmap", d.roadmap, { hint: "예: S2-7 (docs/roadmap.yaml)" })}
+          ${field("구현 단계 ID", "f-roadmap", d.roadmap, { hint: "단계표의 항목 번호" })}
           ${field("개선점(더 나은 기술)", "f-better", d.better)}
           ${field("메모", "f-note", d.note)}`;
       } else if (kind === "stack") {

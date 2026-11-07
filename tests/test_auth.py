@@ -45,7 +45,7 @@ def test_admin_login_and_logout(anon):
 
 
 def test_builtin_code_when_env_is_empty(anon, monkeypatch):
-    """APP_ADMIN_CODE 가 비어도 열리지 않고 내장 코드만 받는다(옛 기본값 admin 은 안 된다)."""
+    """APP_ADMIN_CODE 가 비어도 열리지 않고 내장 코드만 받는다(admin 같은 값은 안 된다)."""
     monkeypatch.setattr(get_settings().app, "admin_code", "")
     monkeypatch.setattr(auth, "ADMIN_DIGEST", auth._digest("합성-운영자코드"))
     assert anon.get("/api/admin/system").status_code == 403
@@ -69,7 +69,7 @@ def test_admin_screen_opens_only_by_address(anon):
 
 def test_status_bar_works_without_admin(anon):
     s = anon.get("/api/status").json()
-    assert set(s) == {"embedding", "llm", "offline", "job"}  # 시스템 정보(DB·경로 등)는 주지 않는다
+    assert set(s) == {"embedding", "llm", "offline", "job", "prepare"}  # 시스템 정보(DB·경로 등)는 주지 않는다
 
 
 def test_guessing_codes_gets_locked(anon):
@@ -94,7 +94,7 @@ def test_access_code_blocks_everything_until_entered(anon, here, access_code):
 
 
 def test_same_pc_owner_changes_ai_settings_without_code(anon, here):
-    """심사 PC 에서 API 키를 넣을 때 코드를 묻지 않는다. 다른 PC 는 관리자여야 한다."""
+    """자기 PC 에서 API 키를 넣을 때 코드를 묻지 않는다. 다른 PC 는 관리자여야 한다."""
     assert here.get("/api/settings/ai").json()["can_edit"] is True
     assert anon.get("/api/settings/ai").json()["can_edit"] is False
     assert anon.post("/api/llm/active", json={"key": "none"}).status_code == 403
@@ -155,11 +155,11 @@ def test_one_person_behind_a_proxy_does_not_lock_out_everyone(client):
     """프록시 뒤에서는 주소가 모두 같다 — 한 사람의 오타로 다른 사람까지 막히지 않는다. 그래도 주소별 상한은 있다."""
     auth._fails.clear()
     typo = TestClient(app, headers={"x-forwarded-for": "198.51.100.1"})
-    judge = TestClient(app, headers={"x-forwarded-for": "198.51.100.2"})
+    visitor = TestClient(app, headers={"x-forwarded-for": "198.51.100.2"})
     for _ in range(auth.MAX_FAILS):
         assert typo.post("/api/session/admin", json={"code": "틀림"}).status_code == 401
     assert typo.post("/api/session/admin", json={"code": "admin"}).status_code == 429
-    assert judge.post("/api/session/admin", json={"code": "admin"}).status_code == 200
+    assert visitor.post("/api/session/admin", json={"code": "admin"}).status_code == 200
     auth._fails.clear()
     for i in range(auth.MAX_FAILS_ADDR):  # 전달 헤더를 바꿔 가며 시험해도
         TestClient(app, headers={"x-forwarded-for": f"203.0.113.{i}"}).post("/api/session/admin", json={"code": "틀림"})

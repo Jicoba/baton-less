@@ -1,4 +1,4 @@
-"""관리자 화면: 구현 단계표(docs/roadmap.yaml)와 자가 점검.
+"""관리자 화면: 자가 점검과 구현 단계표(DEV_DOCS_DIR/roadmap.yaml — 있을 때만).
 
 자가 점검은 실제 기능을 작게 돌려 본다(모의데이터 추출, 검색, 개인정보 탐지 등).
 결과: ok(통과) | warn(동작하지만 확인 필요) | fail(실패) | skip(점검할 수 없음)
@@ -9,6 +9,7 @@ import io
 import time
 import zipfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 import yaml
@@ -25,11 +26,16 @@ from .pii import Deidentifier, PIIDetector
 from .search import search
 from .settings import ROOT_DIR, get_settings
 
-ROADMAP = ROOT_DIR / "docs" / "roadmap.yaml"
+
+
+def roadmap_path() -> Path | None:
+    folder = get_settings().app.dev_docs_dir
+    return ROOT_DIR / folder / "roadmap.yaml" if folder else None
 
 
 def load_roadmap() -> dict:
-    data = yaml.safe_load(ROADMAP.read_text(encoding="utf-8")) if ROADMAP.exists() else {"stages": []}
+    path = roadmap_path()
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) if path and path.exists() else {"stages": []}
     total = done = 0
     counts = {"done": 0, "doing": 0, "ready": 0, "todo": 0}
     for stage in data.get("stages", []):
@@ -366,7 +372,7 @@ def check_handover(db: Session) -> CheckResult:
 
 
 def check_dates(db: Session) -> CheckResult:
-    """날짜처럼 보이는 표현과 진짜 일정을 가른다(사용자가 겪은 오탐 포함)."""
+    """날짜처럼 보이는 표현과 진짜 일정을 가른다."""
     from .handover.dates import find_dates
 
     tasks = lambda t: [d for d in find_dates(t) if d.month and not d.is_doc_date]  # noqa: E731

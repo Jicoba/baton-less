@@ -6,7 +6,7 @@
 #  · 비밀값(DB 주소·API 키·관리자 코드)은 Secret Manager 에 넣는다. 저장소·이 파일에 적지 않는다.
 #  · 사용(Git Bash · macOS · Linux):
 #      PROJECT_ID=내프로젝트 DATABASE_URL='postgresql://…' ANTHROPIC_API_KEY='sk-ant-…' APP_ADMIN_CODE='…' \
-#      APP_ACCESS_CODE='심사위원에게 알릴 코드' sh deploy/cloudrun.sh
+#      APP_ACCESS_CODE='접속자에게 알릴 코드' sh deploy/cloudrun.sh
 #    ChatGPT 를 쓰려면 ANTHROPIC_API_KEY 대신 OPENAI_API_KEY 와 LLM_ACTIVE=openai.
 #  · 한도(웹 체험판): 프로젝트 30개 · 프로젝트당 파일 200개 · 한 번에 100MB · 외부 API 시간당 100회 · 보관 7일. 아래 값으로 바꾼다.
 #  · 접근 코드가 있으면 브라우저마다 작업공간을 나눈다(ISOLATE_PROJECTS=auto) — 다른 접속자의 자료가 보이지 않고 데모는 사본.

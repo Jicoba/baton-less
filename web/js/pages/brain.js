@@ -1,5 +1,5 @@
 // Brain(지식 그래프) 화면: 왼쪽 탐색·필터 · 가운데 그래프 · 오른쪽 상세. 기존 API 만 읽는다(저장하는 것은 브라우저의 노드 위치뿐).
-// 주소: #/brain(전체 프로젝트) · #/p/{id}/brain(한 프로젝트) · ?node=d:3(고른 노드). 설계·매핑: docs/09_지식그래프_구현기록.md
+// 주소: #/brain(전체 프로젝트) · #/p/{id}/brain(한 프로젝트) · ?node=d:3(고른 노드).
 import { api } from "../api.js";
 import { $, debounce, fmtDate, fmtNum, html, icon, mount, toast } from "../ui.js";
 import { createCanvas } from "./brain_canvas.js";

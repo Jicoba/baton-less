@@ -1,4 +1,4 @@
-"""참고 사례에서 가져온 기능: 마크다운 변환 · 문서 비교 · 검색 연산자 · PDF/HWPX 비식별본 · 관리자 목록(DB) · 임베딩 모델 고르기."""
+"""마크다운 변환 · 문서 비교 · 검색 연산자 · PDF/HWPX 비식별본 · 관리자 목록(DB) · 임베딩 모델 고르기."""
 import io
 import zipfile
 
@@ -132,25 +132,27 @@ def test_pdf_deidentified_and_inline(client, docs):
 
 def test_catalog_api(client):
     cat = client.get("/api/admin/catalog").json()
-    assert len(cat["stack"]) > 20 and len(cat["refs"]) > 10 and cat["summary"]["counts"]["done"] > 5
-    kordoc = [f for f in cat["features"] if f["parent"] == "ref.kordoc"]
-    assert kordoc and {f["status"] for f in kordoc} <= set(cat["feature_status"])
+    assert len(cat["stack"]) > 20 and cat["flow"]
     stack = {s["id"]: s for s in cat["stack"]}
     assert stack["stack.fastapi"]["version"]  # 설치된 버전을 읽어 보여 준다
-    fid = kordoc[0]["id"]
-    changed = client.patch(f"/api/admin/catalog/{fid}", json={"status": "doing", "data": {"note": "시험"}}).json()
-    assert changed["status"] == "doing" and changed["source"] == "user" and changed["data"]["note"] == "시험"
-    assert client.patch(f"/api/admin/catalog/{fid}", json={"status": "모름"}).status_code == 400
-    reset = client.post(f"/api/admin/catalog/{fid}/reset").json()
-    assert reset["source"] == "seed" and reset["status"] == kordoc[0]["status"]
-    new = client.post("/api/admin/catalog", json={"kind": "feature", "parent": "ref.kordoc", "title": "시험 기능",
+    sid = "stack.fastapi"
+    changed = client.patch(f"/api/admin/catalog/{sid}", json={"status": "planned"}).json()
+    assert changed["status"] == "planned" and changed["source"] == "user"
+    assert client.patch(f"/api/admin/catalog/{sid}", json={"status": "모름"}).status_code == 400
+    reset = client.post(f"/api/admin/catalog/{sid}/reset").json()
+    assert reset["source"] == "seed" and reset["status"] == stack[sid]["status"]
+    assert client.delete(f"/api/admin/catalog/{sid}").status_code == 400  # 기본 항목은 지우지 않는다
+    ref = client.post("/api/admin/catalog", json={"kind": "ref", "category": "오픈소스·도구", "title": "시험 자료"}).json()
+    new = client.post("/api/admin/catalog", json={"kind": "feature", "parent": ref["id"], "title": "시험 기능",
                                                  "data": {"how": "설명", "x": {"중첩": "무시"}}}).json()
     assert new["status"] == "todo" and new["data"] == {"how": "설명"}
-    assert client.delete(f"/api/admin/catalog/{new['id']}").json()["ok"]
-    assert client.delete(f"/api/admin/catalog/{fid}").status_code == 400  # 기본 항목은 지우지 않는다
+    changed = client.patch(f"/api/admin/catalog/{new['id']}", json={"status": "doing", "data": {"note": "시험"}}).json()
+    assert changed["status"] == "doing" and changed["data"]["note"] == "시험"
     assert client.post("/api/admin/catalog", json={"kind": "feature", "parent": "ref.없음", "title": "x"}).status_code == 400
-    bad_url = client.patch("/api/admin/catalog/ref.kordoc", json={"data": {"url": "javascript:alert(1)"}})
+    bad_url = client.patch(f"/api/admin/catalog/{ref['id']}", json={"data": {"url": "javascript:alert(1)"}})
     assert bad_url.status_code == 400  # 링크로 그리는 주소는 http(s) 만
+    assert client.delete(f"/api/admin/catalog/{new['id']}").json()["ok"]
+    assert client.delete(f"/api/admin/catalog/{ref['id']}").json()["ok"]
 
 
 def test_embedding_catalog_and_switch(client):

@@ -1,14 +1,14 @@
-"""공통기반 오픈모델(Gemma · EXAONE)을 이 PC 에서 직접 실행 — ONNX Runtime + tokenizers (CPU, 별도 설치 없음).
+"""오픈모델(Gemma · EXAONE)을 이 PC 에서 직접 실행 — ONNX Runtime + tokenizers (CPU, 별도 설치 없음).
 
 - Ollama 같은 프로그램을 따로 설치하지 않는다. 임베딩과 같은 파이썬 라이브러리(onnxruntime · tokenizers)로 돌린다.
 - 모델 파일은 처음 쓸 때 Hugging Face 에서 data/models/llm/<프로필>/ 로 자동으로 내려받는다(커밋 고정, app/hf.py).
-  인터넷이 막힌 PC 는 같은 파일을 그 폴더에 넣으면 된다(구동안내서).
+  인터넷이 막힌 PC 는 같은 파일을 그 폴더에 넣으면 된다.
 - onnx-community 가 transformers.js 형식으로 내보낸 디코더 ONNX 를 KV 캐시와 함께 한 토큰씩 돌린다(PyTorch 불필요).
 - 대화 형식(chat_format)은 모델 계열별로 이 파일에 둔다: gemma · exaone · chatml.
 - CPU 메모리와 속도를 지키려고 입력+출력 토큰을 max_context 로 제한한다. 넘치면 잘라 쓰지 않고 알린다.
 - GPU(NVIDIA)가 있는 PC 는 GPU 판 런타임을 덧씌워 실행하면(`uv run --with "onnxruntime-gpu[cuda,cudnn]" baton`)
   CUDA 로 돌린다. KV 캐시를 GPU 메모리에 둔 채 한 토큰씩 생성하고(IOBinding), 문맥은 max_context_gpu 까지 쓴다.
-  개발 PC(RTX 4070 Ti SUPER) 실측: EXAONE 2.4B 생성 초당 약 84토큰 · 입력 읽기 초당 약 2,600토큰(CPU 의 7배·30배).
+  측정 PC(RTX 4070 Ti SUPER) 실측: EXAONE 2.4B 생성 초당 약 84토큰 · 입력 읽기 초당 약 2,600토큰(CPU 의 7배·30배).
 """
 from __future__ import annotations
 

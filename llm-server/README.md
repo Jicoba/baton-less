@@ -1,6 +1,6 @@
 # Baton LLM 서버 — 내 PC 의 모델을 API 로
 
-GPU 가 있는 내 PC(또는 기관 GPU 서버)에 **공통기반 오픈모델**을 올려 두고, 다른 PC·웹 체험판의 Baton-less 가
+GPU 가 있는 내 PC(또는 기관 GPU 서버)에 **오픈모델**을 올려 두고, 다른 PC·웹 체험판의 Baton-less 가
 **OpenAI 호환 API** 로 쓰게 하는 작은 서버입니다. 엔진은 [Ollama](https://ollama.com)(양자화 GGUF·GPU 자동 분배)를 쓰고,
 이 서버는 그 앞에서 다음을 맡습니다.
 
@@ -33,7 +33,7 @@ GPU 가 있는 내 PC(또는 기관 GPU 서버)에 **공통기반 오픈모델**
 
 1. **Ollama 설치**: <https://ollama.com/download> (Windows: `winget install Ollama.Ollama`).
    C: 여유가 적으면 먼저 모델 저장 위치를 다른 드라이브로: `setx OLLAMA_MODELS D:\ollama\models` 후 Ollama 를 다시 켭니다.
-2. **`run.bat` 더블클릭**(macOS·Linux: `sh run.sh`) → uv 로 파이썬·패키지를 준비하고 서버를 켭니다 → <http://127.0.0.1:8100>
+2. 이 폴더의 **`run.bat` 더블클릭**(macOS·Linux: `sh run.sh`) → 파이썬·패키지를 준비하고 서버를 켭니다(맨 위 폴더의 `run.bat` 을 한 번 실행했다면 인터넷 없이 켜집니다) → <http://127.0.0.1:8100>
 3. 상태 화면에서 모델 **[받기]**. 또는 `ollama pull exaone3.5:7.8b`
    - 받은 모델은 `OLLAMA_MODELS` 폴더에 남아 다음부터는 받지 않습니다(인터넷 없이도 씀). 지우려면 상태 화면 [지우기].
    - **[불러오기]는 꼭 하지 않아도 됩니다.** 요청이 오면 Ollama 가 알아서 불러옵니다(첫 요청만 몇~수십 초 더 걸림). 미리 불러 두면 첫 응답이 빠르고,
@@ -42,7 +42,7 @@ GPU 가 있는 내 PC(또는 기관 GPU 서버)에 **공통기반 오픈모델**
      답을 만드는 일은 `MAX_CONCURRENT`(기본 1) 개씩 차례로 합니다.
 4. Baton-less 화면 **AI 설정 → LLM 서버**에서 고릅니다.
    - 같은 PC: **[이 PC · LLM 서버]**(`http://127.0.0.1:8100/v1`, 키 없이)
-   - 다른 PC 가 이 PC 를 서버로 쓸 때: 이 PC 에서 **`run-llm.bat lan`**(저장소 맨 위, 이 폴더의 `run.bat lan` 과 같음) → 창에 나온 주소(`http://내부IP:8100/v1`)와 키를 그 PC 의 **[다른 PC · LLM 서버]** 에.
+   - 다른 PC 가 이 PC 를 서버로 쓸 때: 이 PC 에서 **이 폴더의 `run.bat lan`** → 창에 나온 주소(`http://내부IP:8100/v1`)와 키를 그 PC 의 **[다른 PC · LLM 서버]** 에.
      그 PC 의 Baton-less 는 상용 API 처럼 개인정보를 가명처리해 보냅니다.
 
 Baton-less 의 [서버 모델 불러오기] 목록은 `/v1/models` 로, **이 서버에 받아 두었고 이 서버 PC 사양으로 돌 수 있는 모델만** 보입니다.

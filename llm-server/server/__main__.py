@@ -185,7 +185,7 @@ def status(port: int) -> int:
         print(f"  ○ LLM 서버가 응답하지 않습니다. 포트 {port} 를 쓰는 프로그램: {other.name()} (PID {other.pid})")
         print("    멈춘 LLM 서버라면: uv run baton-llm stop --force")
     else:
-        print(f"  ○ 실행 중이 아닙니다(포트 {port}).  켜기: run-llm.bat 또는 uv run baton-llm")
+        print(f"  ○ 실행 중이 아닙니다(포트 {port}).  켜기: llm-server 폴더의 run.bat 또는 uv run baton-llm")
     return 3
 
 
@@ -241,7 +241,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--host", default=None, help="받을 주소(기본 127.0.0.1, 같은 망·터널 공개는 0.0.0.0)")
     p.add_argument("--port", type=int, default=None)
     p.add_argument("--force", action="store_true", help="stop: 응답이 없으면 그 포트의 프로세스를 강제로 끈다")
-    p.add_argument("--open", action="store_true", help="준비되면 상태 화면을 브라우저로 연다(run.bat · run-llm.bat 이 씀)")
+    p.add_argument("--open", action="store_true", help="준비되면 상태 화면을 브라우저로 연다(run.bat 이 씀)")
     a = p.parse_args(argv)
     if a.command == "new-key":
         new_key()
@@ -275,7 +275,7 @@ def main(argv: list[str] | None = None) -> None:
             break
     else:
         free = next((p for p in range(wanted + 1, wanted + 100) if not _port_busy(s.host, p)), "번호")
-        print(f"포트 {wanted} 을(를) 다른 프로그램{_who_uses(wanted)}이 쓰고 있어 켤 수 없습니다.  비어 있는 포트로 켜려면: run-llm.bat --port {free}")
+        print(f"포트 {wanted} 을(를) 다른 프로그램{_who_uses(wanted)}이 쓰고 있어 켤 수 없습니다.  비어 있는 포트로 켜려면: run.bat --port {free}")
         sys.exit(1)
     if port != wanted:
         print(f"[안내] 포트 {wanted} 은(는) 다른 프로그램{_who_uses(wanted)}이 쓰고 있어 {port} 번으로 켭니다."

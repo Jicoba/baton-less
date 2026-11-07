@@ -3,6 +3,7 @@ name = "baton-less"
 version = "0.2.0"
 description = "공공기관 업무 인수인계 도우미 — 자료 폴더 투입·추출·벡터 검색·개인정보 비식별화·문서 비교·내보내기"
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     # 웹·API
@@ -36,7 +37,7 @@ dependencies = [
     "onnxruntime>=1.19",
     "tokenizers>=0.20",
     "psutil>=6.0",        # PC 메모리 확인(임베딩 모델 추천)·모델 메모리 실측
-    # LLM: Claude(공식 SDK). ChatGPT·OpenAI 호환 서버는 httpx, 이 PC 의 공통기반 모델은 위 onnxruntime·tokenizers 로 돈다.
+    # LLM: Claude(공식 SDK). ChatGPT·OpenAI 호환 서버는 httpx, 이 PC 의 오픈모델은 위 onnxruntime·tokenizers 로 돈다.
     "anthropic>=2.1",
 ]
 
@@ -62,4 +63,4 @@ addopts = "-q"
 
 [tool.uv]
 link-mode = "copy"   # uv 캐시와 프로젝트가 다른 드라이브에 있어도 경고 없이 설치
-exclude-newer = "2026-10-23T00:00:00Z"  # 이 날짜 뒤에 올라온 패키지 버전은 쓰지 않는다(공급망 공격 대비·제출 전 동결). 의존성을 올릴 때 함께 고친다
+exclude-newer = "2026-10-23T00:00:00Z"  # 이 날짜 뒤에 올라온 패키지 버전은 쓰지 않는다(공급망 공격 대비). 의존성을 올릴 때 함께 고친다

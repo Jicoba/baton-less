@@ -108,10 +108,10 @@ def test_mypc_server_models_and_choice(client, monkeypatch, clean):
               {"id": "gemma4:12b-it-qat", "object": "model", "fit": "gpu", "family": "Gemma"}]
     _fake_server(monkeypatch, models, seen)
     monkeypatch.setenv("BATON_LLM_API_KEY", "bl-test-key")
-    monkeypatch.setattr("app.envfile.set_value", lambda *a, **k: None)  # 개발 PC 의 .env 를 건드리지 않는다
+    monkeypatch.setattr("app.envfile.set_value", lambda *a, **k: None)  # 이 PC 의 .env 를 건드리지 않는다
     prof = get_settings().llm.profiles["mypc"]
     before = (prof.base_url, prof.model)
-    llm.update_profile("mypc", base_url="http://127.0.0.1:8100/v1", model="exaone3.5:7.8b")  # 개발 PC .env 의 BATON_LLM_* 와 무관하게
+    llm.update_profile("mypc", base_url="http://127.0.0.1:8100/v1", model="exaone3.5:7.8b")  # 이 PC .env 의 BATON_LLM_* 와 무관하게
     try:
         r = client.get("/api/settings/ai/remote-models").json()
         assert [m["id"] for m in r["models"]] == ["exaone3.5:7.8b", "gemma4:12b-it-qat"] and r["models"][0]["fit"] == "gpu"

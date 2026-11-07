@@ -156,7 +156,7 @@ def test_lan_command_makes_key_and_listens_on_network(monkeypatch, tmp_path, cap
     from server.config import get_settings
 
     ran: dict = {}
-    monkeypatch.setattr(cli, "ROOT", tmp_path)  # 개발 PC 의 llm-server/.env 를 건드리지 않는다
+    monkeypatch.setattr(cli, "ROOT", tmp_path)  # 이 PC 의 llm-server/.env 를 건드리지 않는다
     class FakeServer:  # 실제로 포트를 열지 않는다
         def __init__(self, config):
             ran.update(host=config.host)
@@ -165,7 +165,7 @@ def test_lan_command_makes_key_and_listens_on_network(monkeypatch, tmp_path, cap
             pass
 
     monkeypatch.setattr(uvicorn, "Server", FakeServer)
-    monkeypatch.setattr(cli, "_health", lambda port: None)  # 개발 PC 에 서버가 켜져 있어도 새로 켜는 흐름을 시험
+    monkeypatch.setattr(cli, "_health", lambda port: None)  # 이 PC 에 서버가 켜져 있어도 새로 켜는 흐름을 시험
     monkeypatch.setattr(cli, "_token_file", lambda port: tmp_path / "stop.token")
     monkeypatch.setenv("LLM_SERVER_API_KEYS", "")
     monkeypatch.setenv("LLM_SERVER_HOST", "127.0.0.1")

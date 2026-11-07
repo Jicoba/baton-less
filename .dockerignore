@@ -1,14 +1,13 @@
-.git
-gitignore file
-기본사항 정리.md
-.env
-.venv
-data
-test_data
-tests
-scripts
+# 이미지에 필요한 것만 보낸다(나머지는 빌드에 보내지 않음)
+*
+!app
+!web
+!demo
+!config.yaml
+!pyproject.toml
+!uv.lock
+!.python-version
+!README.md
+!사용안내.html
 **/__pycache__
 **/.pytest_cache
-*.log
-offline
-dist

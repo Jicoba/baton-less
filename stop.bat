@@ -4,8 +4,8 @@ title Baton-less stop
 cd /d "%~dp0"
 rem Stops a running Baton-less (data stays), wherever its port moved to. Closing the window does the same.
 set "MSG=%~dp0scripts\launcher_messages.txt"
+call "%~dp0scripts\use_runtime.bat"
 if exist ".venv\Scripts\baton.exe" goto direct
-set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 uv run --no-sync baton %* stop
 goto done
 :direct

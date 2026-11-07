@@ -21,6 +21,7 @@ os.environ["MODELS_DIR"] = os.environ.get("TEST_MODELS_DIR", "")  # 받아 둔 �
 os.environ["LLM_ACTIVE"] = "none"
 os.environ["OCR_ENGINE"] = os.environ.get("TEST_OCR_ENGINE", "off")  # 켜면 모델을 받으러 감
 os.environ["LLM_CALLS_PER_HOUR"] = "0"
+os.environ["DEV_DOCS_DIR"] = ""
 
 MOCK = Path(__file__).resolve().parents[1] / "demo" / "mock_data"
 

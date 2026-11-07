@@ -29,29 +29,17 @@ goto args
 :args_done
 
 call :say start
-set "PATH=%USERPROFILE%\.local\bin;%PATH%"
+call "%~dp0scripts\use_runtime.bat"
 
-rem A half-finished first install leaves a .venv that uv refuses to use
-if exist ".venv\" if not exist ".venv\Scripts\python.exe" rmdir /s /q ".venv"
+rem A package has very long file names: warn before a deep folder hits the Windows path limit
+set "HERE=%~dp0"
+if not "%HERE:~80,1%"=="" call :say path_long
 
 rem Proxy entered on an earlier run
 if not exist "data\proxy.txt" goto no_saved_proxy
 set /p "HTTPS_PROXY="<"data\proxy.txt"
 set "HTTP_PROXY=%HTTPS_PROXY%"
 :no_saved_proxy
-
-rem Offline bundle: tool, python and packages live inside this folder
-set "BUNDLE="
-if not exist "offline\bundle.txt" goto no_bundle
-set "BUNDLE=1"
-set "PATH=%~dp0offline\tools;%PATH%"
-set "UV_CACHE_DIR=%~dp0offline\uv-cache"
-set "UV_PYTHON_INSTALL_DIR=%~dp0offline\python"
-set "UV_PYTHON_PREFERENCE=only-managed"
-set "UV_PYTHON_DOWNLOADS=never"
-set "UV_OFFLINE=1"
-set "UV_FROZEN=1"
-:no_bundle
 
 :check_net
 if not "%NET%"=="auto" goto net_known
@@ -71,43 +59,50 @@ if "%APP_ONLINE%"=="1" goto app_net_known
 call :reachable https://huggingface.co/ && set "APP_ONLINE=1"
 :app_net_known
 
-if defined BUNDLE goto install_bundle
-if exist ".venv\Scripts\python.exe" goto install_ready
-if "%NET%"=="1" goto install_online
+if exist "runtime\ready.txt" goto from_folder
+if "%NET%"=="1" goto prepare
+if exist ".venv\Scripts\python.exe" goto run_direct
 goto ask_offline
 
-:install_bundle
-if not exist ".venv\Scripts\python.exe" call :say install_bundle
-uv sync
-if errorlevel 1 goto failed
-goto installed
-
-:install_ready
-if not "%NET%"=="0" goto install_online
+:from_folder
+rem Everything is in this folder already: no internet needed, whatever this PC can reach
 set "UV_OFFLINE=1"
-set "UV_FROZEN=1"
-where uv >nul 2>nul || goto run_direct
-uv sync >nul 2>nul || goto run_direct
-goto installed
+set "UV_PYTHON_DOWNLOADS=never"
+if not exist ".venv\Scripts\python.exe" call :say install_folder
+uv sync -q
+if not errorlevel 1 goto installed
+rem The package list changed since this folder was prepared (a newer version of the project)
+set "UV_OFFLINE="
+set "UV_PYTHON_DOWNLOADS="
+if "%NET%"=="1" goto prepare
+if exist ".venv\Scripts\baton.exe" goto run_direct
+goto failed
 
-:install_online
-if not exist ".venv\Scripts\python.exe" call :say install_online
-where uv >nul 2>nul || call :install_uv
+:prepare
+if not exist "runtime\ready.txt" call :say install_online
+call :get_uv
 where uv >nul 2>nul || goto ask_offline
 rem TLS-inspecting proxies fail the download: try once more with the Windows certificates
 uv sync
-if not errorlevel 1 goto installed
+if not errorlevel 1 goto prepared
 call :say retry_certs
 set "UV_SYSTEM_CERTS=true"
 uv sync
 if errorlevel 1 goto failed
+:prepared
+rem The LLM server's packages too, so it also works in the copied folder
+set "DROP_LLM_VENV=1"
+if exist "llm-server\.venv\" set "DROP_LLM_VENV="
+uv --directory llm-server sync -q
+if defined DROP_LLM_VENV rmdir /s /q "\\?\%CD%\llm-server\.venv" 2>nul
+>"runtime\ready.txt" echo ready
 
 :installed
-if "%APP_ONLINE%"=="1" goto app_mode_set
-set "OFFLINE=true"
-call :say offline_mode
-:app_mode_set
+>".venv\baton_home.txt" echo "%CD%"
+if "%NET%"=="1" set "UV_OFFLINE="
+call :app_mode
 
+set "BATON_DEVICE=%DEVICE%"
 if "%DEVICE%"=="auto" (
   set "DEVICE=cpu"
   nvidia-smi -L >nul 2>nul && set "DEVICE=gpu"
@@ -115,19 +110,17 @@ if "%DEVICE%"=="auto" (
 set "WITH="
 if not "%DEVICE%"=="gpu" goto run
 call :say gpu_on
-if "%NET%"=="1" if not defined BUNDLE call :say gpu_download
-echo.
-uv run --with "%GPU_PKG%" python -c "import onnxruntime" >nul 2>nul && set WITH=--with "%GPU_PKG%"
-if not defined WITH call :say gpu_fail
+uv run --no-sync --with "%GPU_PKG%" python -c "import onnxruntime" >nul 2>nul && set WITH=--with "%GPU_PKG%"
+if not defined WITH set "BATON_GPU=failed"
 
 :run
-uv run %WITH% baton --open %HOST_ARGS% %EXTRA%
+uv run --no-sync %WITH% baton --open %HOST_ARGS% %EXTRA%
 if not errorlevel 1 exit /b
 goto failed
 
 :run_direct
 rem No uv, or packages cannot be synced: start what is already installed
-if "%APP_ONLINE%"=="0" set "OFFLINE=true"
+call :app_mode
 ".venv\Scripts\baton.exe" --open %HOST_ARGS% %EXTRA%
 if not errorlevel 1 exit /b
 
@@ -138,9 +131,8 @@ exit /b 1
 
 :ask_offline
 call :say ask
-choice /c 1234 /n
-if errorlevel 4 exit /b 1
-if errorlevel 3 goto offline_help
+choice /c 123 /n
+if errorlevel 3 exit /b 1
 if errorlevel 2 goto retry_net
 call :say proxy
 set "PROXY="
@@ -154,20 +146,28 @@ if not exist "data" mkdir "data"
 set "NET=auto"
 goto check_net
 
-:offline_help
-call :say offline_help
-call :say close
-pause >nul
-exit /b 1
-
 :bundle
-set "PATH=%USERPROFILE%\.local\bin;%PATH%"
-where uv >nul 2>nul || call :install_uv
+call "%~dp0scripts\use_runtime.bat"
+call :get_uv
 where uv >nul 2>nul || goto failed
 uv run python scripts\make_offline_bundle.py %2 %3 %4 %5 %6 %7 %8 %9
 call :say close
 pause >nul
 exit /b
+
+:app_mode
+rem Tells the app what the launcher found: it shows this in the window and on the screen
+set "OFFLINE=true"
+set "BATON_NET=forced"
+if defined FORCE_OFFLINE exit /b 0
+set "OFFLINE="
+set "BATON_NET=ok"
+if "%NET%"=="1" exit /b 0
+set "BATON_NET=partial"
+if "%APP_ONLINE%"=="1" exit /b 0
+set "OFFLINE=true"
+set "BATON_NET=blocked"
+exit /b 0
 
 :say
 for /f "usebackq tokens=1* delims=|" %%a in ("%MSG%") do if "%%a"=="%~1" echo(%%b
@@ -177,9 +177,23 @@ exit /b 0
 curl.exe -s -m 4 --ssl-no-revoke -o NUL -I "%~1"
 exit /b %errorlevel%
 
-:install_uv
+:get_uv
+if exist "runtime\tools\uv.exe" exit /b 0
+if not exist "runtime\tools" mkdir "runtime\tools"
+rem Already on this PC: keep a copy so the folder works alone (a launcher stub would not run from here, so test it)
+for /f "delims=" %%p in ('where uv 2^>nul') do (
+  copy /y "%%p" "runtime\tools\uv.exe" >nul 2>nul
+  goto check_uv_copy
+)
+goto download_uv
+:check_uv_copy
+if not exist "runtime\tools\uv.exe" goto download_uv
+"runtime\tools\uv.exe" --version >nul 2>nul && exit /b 0
+del /q "runtime\tools\uv.exe" 2>nul
+:download_uv
 call :say uv_install
 set "UV_ZIP=%TEMP%\uv-0.13.4.zip"
-curl.exe -fsSL -o "%UV_ZIP%" https://releases.astral.sh/github/uv/releases/download/0.13.4/uv-x86_64-pc-windows-msvc.zip && mkdir "%USERPROFILE%\.local\bin" 2>nul & tar -xf "%UV_ZIP%" -C "%USERPROFILE%\.local\bin" 2>nul && exit /b
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$f = Join-Path $env:TEMP 'uv-install.ps1'; Invoke-WebRequest -UseBasicParsing 'https://astral.sh/uv/0.13.4/install.ps1' -OutFile $f; & $f"
-exit /b
+curl.exe -fsSL -o "%UV_ZIP%" https://releases.astral.sh/github/uv/releases/download/0.13.4/uv-x86_64-pc-windows-msvc.zip && tar -xf "%UV_ZIP%" -C "runtime\tools" 2>nul
+if exist "runtime\tools\uv.exe" exit /b 0
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$env:UV_UNMANAGED_INSTALL = (Resolve-Path 'runtime\tools').Path; $f = Join-Path $env:TEMP 'uv-install.ps1'; Invoke-WebRequest -UseBasicParsing 'https://astral.sh/uv/0.13.4/install.ps1' -OutFile $f; & $f"
+exit /b 0

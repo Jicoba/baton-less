@@ -76,7 +76,7 @@ export async function renderModels(box, { refreshNav }) {
     const m = p.measure || {};
     const e = p.eval || {};
     const downloaded = p.kind === "local" ? (p.downloaded ? `${mb(p.disk_mb)} 받아 둠` : `${mb(p.info.download_mb)} 내려받기`) : "-";
-    const speed = m.rate ? `초당 ${m.rate}청크(이 PC)` : p.info.bench?.rate ? `초당 ${p.info.bench.rate}청크(개발 PC)` : "-";
+    const speed = m.rate ? `초당 ${m.rate}청크(이 PC)` : p.info.bench?.rate ? `초당 ${p.info.bench.rate}청크(측정 PC)` : "-";
     const ram = p.kind === "local" ? html`+${mb(p.info.ram_mb)}${m.load_mb ? html`<span class="tiny faint"> · 이 PC 불러올 때 +${mb(m.load_mb)}</span>` : ""}`
       : p.kind === "server" ? "Ollama 가 사용" : "거의 없음";
     return html`
@@ -125,8 +125,8 @@ export async function renderModels(box, { refreshNav }) {
       <div class="card" style="margin-bottom:16px">
         <div class="card-head"><h2>검색 품질 시험(이 PC)</h2>
           <div class="right"><button class="btn sm" id="run-eval" ${active?.kind === "none" ? "disabled" : ""}>지금 모델로 시험</button></div></div>
-        <p class="small muted">데모 자료에 사람이 칠 법한 질문 18개를 던져, 정답이 들어 있는 내용이 1위·3위 안에 나오는지 셉니다(사례5 Docufinder 의 품질 회귀셋 방식).
-          모델을 바꿔 가며 시험하면 아래에 함께 남습니다. 카드의 막대는 ${cat.bench_note || "개발 PC"} 기준입니다.</p>
+        <p class="small muted">데모 자료에 사람이 칠 법한 질문 18개를 던져, 정답이 들어 있는 내용이 1위·3위 안에 나오는지 셉니다.
+          모델을 바꿔 가며 시험하면 아래에 함께 남습니다. 카드의 막대는 ${cat.bench_note || "측정 PC"} 기준입니다.</p>
         ${tried.length ? html`<div class="table-wrap" style="margin-top:10px"><table class="tbl">
           <thead><tr><th>모델</th><th class="num">1위 적중</th><th class="num">3위 안</th><th class="num">MRR</th><th>시험한 때</th></tr></thead>
           <tbody>${tried.map((p) => html`<tr><td>${p.label}${p.active ? html` <span class="badge ok">지금</span>` : ""}</td>

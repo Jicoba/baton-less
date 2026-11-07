@@ -3,8 +3,8 @@
   uv run baton                       웹 앱 실행 (http://127.0.0.1:8000)
   uv run baton --host 0.0.0.0        같은 망의 다른 PC 에서도 접속
   uv run baton --open                준비되면 브라우저로 열기(run.bat · run.sh 가 씀)
-  uv run baton download-model        임베딩 모델 미리 내려받기(인터넷이 되는 곳에서 한 번)
-  uv run baton download-llm gemma3-1b  이 PC 에서 돌릴 LLM(공통기반 모델) 미리 내려받기
+  uv run baton download-model        임베딩 모델 미리 내려받기(run.bat 으로 켜면 저절로 받음)
+  uv run baton download-llm gemma3-1b  이 PC 에서 돌릴 LLM(오픈모델) 미리 내려받기
   uv run baton ask "질문" [--profile claude]  LLM 연결 시험(설정한 모델에 바로 묻기)
   uv run baton reset                 내장 DB 를 지우고 처음 상태로(데모는 다시 불러옴)
   uv run baton status                실행 중인지(주소·PID·켠 시각) 확인
@@ -418,11 +418,23 @@ def _open_when_ready(url: str) -> None:
                           "  브라우저가 안 열리면 위 주소를 Chrome·Edge 주소창에 넣으세요.\n"
                           "  이 창은 쓰는 동안 켜 두고, 다 쓰면 그냥 닫으세요(X). 자료는 남아 있습니다.\n", flush=True)
                     webbrowser.open(url)
+                    _after_ready()
                     return
             except httpx.HTTPError:
                 pass
             time.sleep(1)
     threading.Thread(target=wait, daemon=True).start()
+
+
+def _after_ready() -> None:
+    """창에 지금 실행 상태를 알리고, 빠진 모델을 뒤에서 받기 시작한다."""
+    from . import prepare
+
+    try:
+        prepare.print_status()
+        prepare.start()
+    except Exception:  # noqa: BLE001 — 안내·미리 받기가 실패해도 앱은 그대로 쓴다
+        logging.getLogger(__name__).warning("실행 상태를 만들지 못했습니다", exc_info=True)
 
 
 def download_model(args) -> None:

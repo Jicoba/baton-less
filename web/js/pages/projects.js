@@ -12,7 +12,7 @@ export async function render(main) {
   mount(main, html`
     <section class="bento" style="margin-bottom:24px">
       <div class="tile dark span-8 hero-card">
-        <div class="small muted">2026 공공 AI 대전환 챌린지 · 업무바통(인수인계)</div>
+        <div class="small muted">업무 인수인계 도우미</div>
         <h1>인수인계, 출처와 함께.</h1>
         <p class="lead muted">전임자의 업무 폴더를 통째로 올리면 모든 항목에 출처가 붙은 인수인계서 초안이 나옵니다.
           전임자가 확인·승인하고, 후임자는 달력·질의응답·매뉴얼로 이어받습니다.</p>
@@ -32,10 +32,13 @@ export async function render(main) {
       <button class="btn sm" id="import-pkg" title="받은 파일 이름이 .baton.zip 으로 끝나면 이 버튼입니다 — 원본·인수인계서(판 기록)·질의응답·질문함을 그대로 가져옵니다">전임자에게 받은 파일 열기</button>
       <input type="file" id="import-file" accept=".zip" hidden></div>
     <div id="import-job"></div>
-    <div class="project-grid" style="margin-bottom:24px">${projects.map(card)}
-      <button class="card new-card" id="new-project2"><span class="plus">+</span><b>새 프로젝트</b><span class="small muted">업무 폴더 하나 = 프로젝트 하나</span></button></div>
-    ${roles()}
+    <div class="home-split">
+      <div class="project-grid" style="margin-bottom:24px">${projects.map(card)}
+        <button class="card new-card" id="new-project2"><span class="plus">+</span><b>새 프로젝트</b><span class="small muted">업무 폴더 하나 = 프로젝트 하나</span></button></div>
+      ${roles()}
+    </div>
     ${demo ? tour(demo) : ""}
+    <p class="tiny faint" style="margin-top:20px">본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.</p>
   `);
   main.querySelectorAll("[data-pid]").forEach((el) => {
     const p = projects.find((x) => String(x.id) === el.dataset.pid);

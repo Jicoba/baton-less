@@ -10,12 +10,12 @@ import { $, $$, fmtNum, html, icon, mount, progressBar, toast } from "../ui.js";
 const MODES = [
   ["none", "off", "AI 없이", "규칙 기능만 씁니다. 모델·키·인터넷이 없어도 규칙 초안·검색·달력·개인정보는 그대로 동작하고, AI 기능은 '제한'으로 막습니다."],
   ["api", "cloud", "외부 LLM API", "Claude · ChatGPT · Gemini 같은 AI 회사의 API 에 연결합니다. API 키와 인터넷이 필요하고, 보내는 글의 개인정보는 가명으로 바꿉니다."],
-  ["server", "server", "LLM 서버", "공통기반 오픈모델(EXAONE · Gemma · Qwen …)을 직접 돌려 씁니다. 이 PC 에서 돌리거나 다른 PC 의 LLM 서버에 연결합니다. 사용료가 없습니다."],
+  ["server", "server", "LLM 서버", "오픈모델(EXAONE · Gemma · Qwen …)을 직접 돌려 씁니다. 이 PC 에서 돌리거나 다른 PC 의 LLM 서버에 연결합니다. 사용료가 없습니다."],
 ];
 // LLM 서버 — 모델이 도는 곳
 const WHERE = [
   ["builtin", "이 PC · 바로 실행", "설치 없이 앱이 작은 모델(Gemma 3 1B · EXAONE 3.5 2.4B)을 직접 돌립니다. GPU 가 없어도 됩니다."],
-  ["here", "이 PC · LLM 서버", "run-llm.bat 을 더블클릭해 켜 두면 Ollama 로 더 큰 모델(7B 이상)을 돌립니다. GPU 권장."],
+  ["here", "이 PC · LLM 서버", "llm-server 폴더의 run.bat 을 더블클릭해 켜 두면 Ollama 로 더 큰 모델(7B 이상)을 돌립니다. GPU 권장."],
   ["remote", "다른 PC · LLM 서버", "GPU 가 있는 다른 PC·기관 서버의 주소와 키를 넣습니다. 개인정보는 가명으로 바꿔 보냅니다."],
 ];
 const MARK = { claude: "C", openai: "G", gemini: "◆" };
@@ -95,6 +95,9 @@ export async function render(main) {
     return html`<div class="card" style="margin-bottom:28px">
       <div class="card-head"><h2>이 PC 진단</h2><span class="badge ${d.tier === "gpu" ? "ok" : d.tier === "standard" ? "info" : "muted"}">${d.tier_label}</span>
         <span class="spacer"></span><span class="small muted">${d.tier_note}</span></div>
+      ${d.run && d.run.length ? html`<div class="run-status" aria-label="지금 실행 상태">
+        ${d.run.map((r) => html`<div class="run-row"><span class="dot ${r.ok ? "ok" : "warn"}"></span><b>${r.label}</b><span>${r.text}</span></div>`)}
+      </div>` : ""}
       <div class="stats">
         <div class="stat"><div class="label">CPU</div><div class="value">${d.cpu.logical}<small>스레드</small></div><div class="detail">${d.cpu.name}</div></div>
         <div class="stat"><div class="label">메모리</div><div class="value">${d.memory.total_gb}<small>GB</small></div><div class="detail">지금 여유 ${d.memory.available_gb}GB</div></div>
@@ -181,7 +184,7 @@ export async function render(main) {
   function noneBody() {
     const active = kindOf(st.active) === "none";
     return html`<div class="card"><div class="row"><div style="flex:1;min-width:240px"><h3>AI 없이 쓰기</h3>
-      <p class="small muted" style="margin-top:6px">심사·시연용 PC 에 모델이나 키가 없을 때도 모든 화면이 열립니다. AI 기능(${st.capabilities.blocked.join(" · ") || "없음"})은 '제한'으로 표시되고 버튼이 잠깁니다.</p></div>
+      <p class="small muted" style="margin-top:6px">모델이나 키가 없어도 모든 화면이 열립니다. AI 기능(${st.capabilities.blocked.join(" · ") || "없음"})은 '제한'으로 표시되고 버튼이 잠깁니다.</p></div>
       ${active ? html`<span class="badge ok">지금 사용</span>` : html`<button class="btn primary" data-use="none" ${st.can_edit ? "" : "disabled"}>AI 없이 쓰기</button>`}</div></div>`;
   }
 
@@ -238,14 +241,14 @@ export async function render(main) {
     return html`
       <div class="card provider ${p.active ? "active" : ""}">
         <div class="ph"><span class="mark-ico">${icon("server")}</span><div style="flex:1;min-width:0"><h3>${here ? "이 PC 의 LLM 서버" : "다른 PC 의 LLM 서버"}</h3>
-          <div class="tiny muted"><code>run-llm.bat</code> 으로 켠 서버가 Ollama 위에서 OpenAI 호환 API(/v1)를 제공합니다.${saved ? html` 지금 모델: <code>${p.model}</code>` : ""}</div></div>
+          <div class="tiny muted"><code>llm-server\run.bat</code> 으로 켠 서버가 Ollama 위에서 OpenAI 호환 API(/v1)를 제공합니다.${saved ? html` 지금 모델: <code>${p.model}</code>` : ""}</div></div>
           ${saved ? useBtn(p) : ""}</div>
         ${saved ? "" : html`<div class="notice small">${here
           ? html`저장된 서버 주소가 다른 PC(<code>${p.base_url}</code>)입니다. <button class="btn sm primary" id="srv-here" ${st.can_edit ? "" : "disabled"}>이 PC 의 서버로 바꾸기</button>`
           : "아래에 서버 PC 의 주소를 넣고 [저장]하세요. 저장하면 이 PC 의 서버 대신 그 서버를 씁니다."}</div>`}
         <div class="small muted">${here
-          ? html`GPU·RAM 이 넉넉한 이 PC 에서 <code>run-llm.bat</code> 을 더블클릭해 따로 켜 두세요. 주소는 <code>${SAME_PC_URL}</code>, API 키 없이 연결됩니다.`
-          : html`서버 PC 에서 <code>run-llm.bat lan</code> 으로 켜면 창에 주소(<code>http://내부IP:8100/v1</code>)와 API 키를 알려 줍니다. 같은 망 밖이면 터널 주소(<code>https://…/v1</code>)를 넣습니다.`}</div>
+          ? html`GPU·RAM 이 넉넉한 이 PC 에서 <code>llm-server\run.bat</code> 을 더블클릭해 따로 켜 두세요. 주소는 <code>${SAME_PC_URL}</code>, API 키 없이 연결됩니다.`
+          : html`서버 PC 에서 <code>llm-server\run.bat lan</code> 으로 켜면 창에 주소(<code>http://내부IP:8100/v1</code>)와 API 키를 알려 줍니다. 같은 망 밖이면 터널 주소(<code>https://…/v1</code>)를 넣습니다.`}</div>
         <div class="grid-2" style="gap:14px">
           <div class="field"><label for="srv-url">서버 주소</label>
             <div class="row"><input class="input" id="srv-url" value="${here || !p.same_pc ? p.base_url : ""}" placeholder="http://192.168.0.10:8100/v1" style="flex:1;min-width:180px" ${st.can_edit && !here ? "" : "disabled"}>

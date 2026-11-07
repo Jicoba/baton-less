@@ -1,9 +1,9 @@
-"""[6단계] LLM 연결 계층 — 설정만 바꿔 상용 API(Claude·ChatGPT)와 공통기반 오픈모델(Gemma·EXAONE)을 갈아 끼운다.
+"""LLM 연결 계층 — 설정만 바꿔 상용 API(Claude·ChatGPT)와 오픈모델(Gemma·EXAONE)을 갈아 끼운다.
 
   base.py           공통 인터페이스(generate) · 오류 · JSON 해석
   claude.py         Claude (Anthropic API, 공식 SDK)
   openai_compat.py  ChatGPT (OpenAI API) · Gemini(OpenAI 호환 엔드포인트) · 내 PC LLM 서버(llm-server/) · Ollama · vLLM
-  local.py          공통기반 모델을 이 PC 에서 직접 실행(ONNX Runtime — 별도 설치 없이 모델 파일만 자동으로 받음)
+  local.py          오픈모델을 이 PC 에서 직접 실행(ONNX Runtime — 별도 설치 없이 모델 파일만 자동으로 받음)
   capabilities.py   AI 기능을 지금 쓸 수 있는지(키·서버 응답·모델 파일) — 없으면 화면이 그 기능을 '제한'으로 막는다
 
 업무 코드는 generate() 만 부른다. 여기서
