@@ -12,7 +12,7 @@ app:
   data_dir: ${DATA_DIR:-./data}            # 내장 DB·임베딩 모델 보관 위치(지우면 초기화)
   models_dir: ${MODELS_DIR:-}              # 임베딩·LLM 모델 파일 위치(비우면 data_dir/models). 폐쇄망은 여기에 미리 넣기
   access_code: ${APP_ACCESS_CODE:-}        # 일반 사용자 코드: 정하면 운영자가 알려 준 사람만 들어옴(비우면 코드 없이 — 내 PC 에서 혼자 쓸 때)
-  admin_code: ${APP_ADMIN_CODE:-admin}     # 관리자 화면에 들어가는 코드(공개 서버·같은 망으로 열면 바꾸세요. 관리자 화면 [시스템]에서도 바꿈)
+  admin_code: ${APP_ADMIN_CODE:-}          # 관리자 화면(운영자 전용, 주소 /admin) 코드. 비우면 내장 코드
   notice: ${APP_NOTICE:-}                  # 화면 위 안내 글(예: 웹 체험판 한도·자료 보관 기간)
   load_demo: ${LOAD_DEMO:-true}            # 첫 실행 때 데모 프로젝트(합성 모의데이터)를 불러옴
   offline: ${OFFLINE:-false}               # true: 외부 통신 차단(모델 내려받기·외부 API 안 씀, 폐쇄망용)

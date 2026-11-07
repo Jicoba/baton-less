@@ -1,7 +1,7 @@
 """AI 설정 API: 어떤 AI 를 쓸지(규칙만 · 외부 LLM API · LLM 서버 — 이 PC 바로 실행 · 이 PC/다른 PC 서버) 고르고, API 키를 넣는다.
 
 - 키는 .env 에만 저장하고(app/envfile.py) 화면에는 '설정됨 · 끝 4자리'만 돌려준다.
-- 관리자 코드(APP_ADMIN_CODE)를 정한 공개 서버에서는 관리자만 바꾼다(app/main.py 의 관리자 확인).
+- 이 PC 브라우저가 아니면 관리자만 바꾼다(app/main.py 의 관리자 확인).
 """
 from __future__ import annotations
 
@@ -120,7 +120,7 @@ def _state(request: Request) -> dict:
     tasks = [{"key": t, "label": label, "profile": llm.task_key(t), "source": llm.task_source(t),
               "config": (s.llm.tasks or {}).get(t) or ""} for t, label in llm.TASKS.items()]
     return {"active": llm.active_key(), "config_default": s.llm.active, "profiles": profiles, "keys": keys, "tasks": tasks,
-            "can_edit": can_change_settings(request), "admin_required": bool(s.app.admin_code), "offline": s.app.offline,
+            "can_edit": can_change_settings(request), "offline": s.app.offline,
             "env_path": str(envfile.ENV_PATH), "runtime": runtime_info(), "memory": mem,
             "calls_per_hour": s.llm.calls_per_hour, "capabilities": capabilities.capabilities(),
             "server_profile": SERVER_PROFILE}

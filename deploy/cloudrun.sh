@@ -30,9 +30,6 @@ secret() {  # 이름 값 — 없으면 만들고 있으면 새 판을 더한다
   fi
   SECRETS="${SECRETS:+$SECRETS,}$3=$1:latest"
 }
-if [ -z "${APP_ADMIN_CODE:-}" ] || [ "${APP_ADMIN_CODE:-}" = "admin" ]; then
-  echo "[주의] 관리자 코드가 기본값(admin)입니다. 공개 주소에서는 누구나 관리자 화면에 들어올 수 있으니 APP_ADMIN_CODE 를 정하세요." >&2
-fi
 SECRETS=""
 secret baton-database-url "$DATABASE_URL" DATABASE_URL
 secret baton-anthropic-key "${ANTHROPIC_API_KEY:-}" ANTHROPIC_API_KEY

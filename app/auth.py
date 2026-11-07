@@ -2,7 +2,8 @@
 
   일반 사용자  APP_ACCESS_CODE 를 정하면 모든 API 에 코드가 필요하다(운영자가 알려 준 사람만 들어온다).
                비어 있으면 코드 없이 쓴다 — 자기 PC 에서 혼자 켠 경우. 같은 망으로 여는 `run.bat lan` 은 코드를 만들어 준다.
-  관리자       관리자 화면(/api/admin/*)은 읽기까지 늘 코드가 필요하다(APP_ADMIN_CODE, 기본 admin — 공개 서버는 바꾼다).
+  관리자       관리자 화면(/api/admin/*)은 읽기까지 늘 코드가 필요하다. 운영자 전용 — 메뉴에 없고 주소(/admin)로만 들어온다.
+               APP_ADMIN_CODE 를 정하면 그 값, 비우면 내장 코드. 저장소는 심사위원도 받으므로 내장 코드는 해시만 둔다.
   AI 설정      모델·API 키를 바꾸는 요청(/api/llm · /api/settings/)은 관리자이거나 이 PC 에서 직접 연 브라우저만.
                자기 PC 주인은 .env 도 고칠 수 있으므로 심사 PC 에서 키를 넣을 때 코드를 묻지 않는다.
 
@@ -23,7 +24,8 @@ from .settings import get_settings
 
 COOKIE = "baton_access"
 ADMIN_COOKIE = "baton_admin"
-DEFAULT_ADMIN_CODE = "admin"
+_ADMIN_SALT = bytes.fromhex("7dca0d2314d4c951828146c2232e0d41")
+ADMIN_DIGEST = "cda27d39df46bfe4baaa5e60d305efcd58c79874015ba90fc2eaf4236a9fdd5e15d976b1f91e835099c36c88ee585a29703020f9fc3bf9345248e4ce98a7c14e"
 _LOOPBACK = {"127.0.0.1", "::1"}
 _LOOPBACK_NAMES = {"127.0.0.1", "::1", "localhost"}
 MAX_FAILS = 5     # 한 사람이 코드를 이만큼 틀리면
@@ -52,6 +54,20 @@ def code_matches(given: str, code: str) -> bool:
     return hmac.compare_digest(given.encode(), code.encode())
 
 
+def _digest(code: str) -> str:
+    return hashlib.scrypt(code.encode(), salt=_ADMIN_SALT, n=2**15, r=8, p=1, maxmem=64 * 1024 * 1024).hex()
+
+
+def admin_code_ok(given: str) -> bool:
+    """넣은 코드가 맞는가: APP_ADMIN_CODE 를 정했으면 그 값, 아니면 내장 코드."""
+    code = get_settings().app.admin_code
+    return code_matches(given, code) if code else hmac.compare_digest(_digest(given), ADMIN_DIGEST)
+
+
+def admin_token() -> str:
+    return token(get_settings().app.admin_code or ADMIN_DIGEST, "admin")
+
+
 def same_pc(request: Request) -> bool:
     """이 PC 의 브라우저가 127.0.0.1 로 직접 연 요청인가. 터널·프록시를 거치면 주소(Host)가 달라 여기에 들지 않는다."""
     client = request.client.host if request.client else ""
@@ -66,8 +82,7 @@ def has_access(request: Request) -> bool:
 
 
 def is_admin(request: Request) -> bool:
-    code = get_settings().app.admin_code
-    return not code or request.cookies.get(ADMIN_COOKIE) == token(code, "admin")
+    return request.cookies.get(ADMIN_COOKIE) == admin_token()
 
 
 def can_change_settings(request: Request) -> bool:

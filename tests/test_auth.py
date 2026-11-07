@@ -1,4 +1,6 @@
 """누가 들어올 수 있는지: 관리자 화면은 늘 코드 · 일반 사용자는 코드를 정하면 코드 · AI 설정은 관리자 또는 이 PC 브라우저."""
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -40,6 +42,29 @@ def test_admin_login_and_logout(anon):
     assert anon.get("/api/admin/system").status_code == 200 and anon.get("/api/session").json()["admin"] is True
     assert anon.delete("/api/session/admin").status_code == 200
     assert anon.get("/api/admin/system").status_code == 403
+
+
+def test_builtin_code_when_env_is_empty(anon, monkeypatch):
+    """APP_ADMIN_CODE 가 비어도 열리지 않고 내장 코드만 받는다(옛 기본값 admin 은 안 된다)."""
+    monkeypatch.setattr(get_settings().app, "admin_code", "")
+    monkeypatch.setattr(auth, "ADMIN_DIGEST", auth._digest("합성-운영자코드"))
+    assert anon.get("/api/admin/system").status_code == 403
+    for wrong in ("", "admin"):
+        assert anon.post("/api/session/admin", json={"code": wrong}).status_code == 401
+    assert anon.get("/api/admin/system").status_code == 403
+    assert anon.post("/api/session/admin", json={"code": "합성-운영자코드"}).status_code == 200
+    assert anon.get("/api/admin/system").status_code == 200
+
+
+def test_admin_screen_opens_only_by_address(anon):
+    """일반 사용자 화면에는 들어가는 길이 없고, 주소 /admin 으로만 들어간다."""
+    r = anon.get("/admin", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/#/admin"
+    web = Path(__file__).parents[1] / "web" / "js"
+    shell = (web / "app.js").read_text(encoding="utf-8")
+    assert 'sideLink("/admin"' not in shell and 'href="#/admin' not in shell
+    assert "관리자" not in (web / "pages" / "settings.js").read_text(encoding="utf-8")
+    assert "관리자" not in (Path(__file__).parents[1] / "사용안내.html").read_text(encoding="utf-8")
 
 
 def test_status_bar_works_without_admin(anon):
@@ -107,10 +132,10 @@ def test_change_codes_from_admin_screen(client, monkeypatch, tmp_path):
     auth._fails.clear()
     me = TestClient(app)
     me.post("/api/session/admin", json={"code": "admin"})
-    assert me.get("/api/admin/access").json() == {"access_code": "", "admin_is_default": True}
+    assert me.get("/api/admin/access").json() == {"access_code": ""}
     assert me.put("/api/admin/access", json={"admin_code": "abc"}).status_code == 400
     assert me.put("/api/admin/access", json={"admin_code": "새코드1234", "access_code": "모두의코드"}).status_code == 200
-    assert me.get("/api/admin/access").json() == {"access_code": "모두의코드", "admin_is_default": False}
+    assert me.get("/api/admin/access").json() == {"access_code": "모두의코드"}
     other = TestClient(app)
     assert other.get("/api/projects").status_code == 401
     assert "APP_ACCESS_CODE=모두의코드" in envfile.ENV_PATH.read_text(encoding="utf-8")

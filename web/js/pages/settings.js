@@ -72,9 +72,7 @@ export async function render(main) {
         <div class="small muted" style="margin-top:16px">이 PC 메모리 ${st.memory.total_gb}GB · CPU ${st.memory.cpu.logical}스레드 · ${st.runtime.gpu ? "GPU(CUDA) 런타임" : "GPU 런타임 없음"}${st.offline ? " · 오프라인 모드(외부 API 꺼짐)" : ""}</div>
       </section>
       ${st.can_edit ? "" : html`<div class="notice warn" style="margin-bottom:20px">
-        이 서버에서는 관리자만 AI 와 API 키를 바꿀 수 있습니다. 화면마다 'AI 고르기'에서 준비된 모델을 골라 쓰세요.
-        <form id="admin-form" class="row" style="margin-top:8px"><input class="input" id="admin-code" type="password" placeholder="관리자 코드" style="max-width:220px">
-          <button class="btn sm">관리자로 들어가기</button></form></div>`}
+        이 서버에서는 AI 와 API 키를 바꿀 수 없습니다(서버 PC 의 브라우저에서 바꿉니다). 화면마다 'AI 고르기'에서 준비된 모델을 골라 쓰세요.</div>`}
       <div id="diag">${diagCard()}</div>
       <h2 class="section-title">연결 방식</h2>
       <p class="small muted" style="margin:-8px 0 14px">방식을 누르면 아래에 고를 수 있는 모델이 나옵니다. 모델의 [이 AI 쓰기]를 눌러야 실제로 바뀝니다.</p>
@@ -85,8 +83,7 @@ export async function render(main) {
       <div id="mode-body" style="margin-top:20px">${mode === "none" ? noneBody() : mode === "server" ? llmServerBody() : apiBody()}</div>
       ${testCard()}
       ${tasksCard()}
-      <p class="tiny faint" style="margin-top:20px">자세한 설정(폴백 모델 · 호출 기록 · 외부 API 시간당 상한)은 관리자 화면 [LLM 모델]에서 봅니다.
-        설정 파일로 정하려면 <code>.env</code> 의 <code>LLM_ACTIVE</code>(none · 외부 API: claude · openai · gemini · LLM 서버: mypc · gemma3-1b · exaone3.5-2.4b)를 고칩니다.</p>`);
+      <p class="tiny faint" style="margin-top:20px">설정 파일로 정하려면 <code>.env</code> 의 <code>LLM_ACTIVE</code>(none · 외부 API: claude · openai · gemini · LLM 서버: mypc · gemma3-1b · exaone3.5-2.4b)를 고칩니다.</p>`);
     bind();
     bindDiag();
   }
@@ -118,7 +115,7 @@ export async function render(main) {
           : st.can_edit && !o.offline ? html`<button class="btn sm" data-ocr-get="${k}" ${ocrBusy ? "disabled" : ""}>${ocrBusy === k ? "받는 중…" : "받기"}</button>` : ""}`)}</div>
       <details style="margin-top:18px"><summary class="small muted" style="cursor:pointer">받아 둔 모델 ${mb(d.models.total_mb)} — 저장소에는 모델이 없고, 처음 실행 때 검색 모델(약 130MB)만 받습니다</summary>
         <div class="table-wrap" style="margin-top:8px"><table class="tbl"><tbody>${d.models.items.map((m) => html`<tr><td class="small muted">${m.group}</td><td>${m.name}</td><td class="num">${mb(m.mb)}</td></tr>`)}</tbody></table></div>
-        <p class="tiny faint" style="margin-top:6px">지우기: 검색 모델은 관리자 → 임베딩 모델, 이 PC LLM 은 LLM 서버 → 이 PC 바로 실행의 모델 카드, OCR 은 위 [지우기]. 위치: ${d.models.path}</p></details>
+        <p class="tiny faint" style="margin-top:6px">지우기: 이 PC LLM 은 LLM 서버 → 이 PC 바로 실행의 모델 카드, OCR 은 위 [지우기]. 위치: ${d.models.path}</p></details>
     </div>`;
   }
 
@@ -404,7 +401,7 @@ export async function render(main) {
     if ($("#srv-models")) $("#srv-models").onclick = async () => { await loadRemote(); await reload(); };
     $$("[data-model]").forEach((row) => {
       const pick = async () => {
-        if (!st.can_edit) return toast("관리자만 바꿀 수 있습니다.", true);
+        if (!st.can_edit) return toast("이 서버에서는 바꿀 수 없습니다.", true);
         try {
           await api.put("/settings/ai/server", { model: row.dataset.model });
           toast(`LLM 서버 모델: ${row.dataset.model}`);
@@ -422,11 +419,6 @@ export async function render(main) {
         const p = list.find((x) => x.is_demo) || list[0];
         location.hash = p ? `#/p/${p.id}/lab` : "#/";
       } catch { location.hash = "#/"; }
-    };
-    const af = $("#admin-form");
-    if (af) af.onsubmit = async (e) => {
-      e.preventDefault();
-      try { await api.post("/session/admin", { code: $("#admin-code").value }); toast("관리자로 들어왔습니다."); reload(); } catch (err) { toast(err.message, true); }
     };
   }
 

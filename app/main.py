@@ -8,7 +8,7 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -69,7 +69,7 @@ async def access_code_gate(request: Request, call_next):
     if path.startswith(ADMIN_PREFIX) and not auth.is_admin(request):
         return JSONResponse({"detail": "관리자 코드가 필요합니다.", "code": "admin_required"}, status_code=403)
     if request.method not in ("GET", "HEAD", "OPTIONS") and path.startswith(SETTINGS_PREFIXES) and not auth.can_change_settings(request):
-        return JSONResponse({"detail": "이 서버에서는 관리자만 설정을 바꿀 수 있습니다(관리자 코드 입력).", "code": "admin_required"},
+        return JSONResponse({"detail": "이 서버에서는 설정을 바꿀 수 없습니다(서버 PC 의 브라우저에서 바꿉니다).", "code": "admin_required"},
                             status_code=403)
     token, fresh = "", False
     if workspace.enabled() and path.startswith("/api/"):  # 브라우저별 작업공간. 이 PC 주인은 나누지 않는다(코드를 정해도 자기 프로젝트가 그대로 보인다)
@@ -118,24 +118,21 @@ def session_state(request: Request):
     s = get_settings().app
     return {"required": bool(s.access_code), "ok": auth.has_access(request),
             "name": s.name, "version": __version__, "notice": s.notice,
-            "admin_required": bool(s.admin_code), "admin": auth.is_admin(request), "dev_admin": s.show_dev_admin,
+            "admin": auth.is_admin(request), "dev_admin": s.show_dev_admin,
             "limits": {"max_upload_mb": s.max_upload_mb, "max_file_mb": s.max_file_mb, "max_files": s.max_files,
                        "max_project_mb": s.max_project_mb, "max_projects": s.max_projects}}
 
 
 @app.post("/api/session/admin")
 def admin_login(body: SessionIn, request: Request):
-    code = get_settings().app.admin_code
-    if not code:
-        return {"ok": True}
     if blocked := _locked(request):
         return blocked
-    if not auth.code_matches(body.code, code):
+    if not auth.admin_code_ok(body.code):
         auth.note_failure(request)
         return JSONResponse({"detail": "관리자 코드가 올바르지 않습니다."}, status_code=401)
     auth.note_success(request)
     resp = JSONResponse({"ok": True})
-    resp.set_cookie(auth.ADMIN_COOKIE, auth.token(code, "admin"), httponly=True, samesite="lax", max_age=60 * 60 * 12,
+    resp.set_cookie(auth.ADMIN_COOKIE, auth.admin_token(), httponly=True, samesite="lax", max_age=60 * 60 * 12,
                     secure=request.url.scheme == "https")
     return resp
 
@@ -177,6 +174,12 @@ app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 def guide():
     """사용 안내: 저장소 맨 위 파일(압축을 풀고 더블클릭해도 볼 수 있게 한 파일로 둔다)."""
     return FileResponse(WEB_DIR.parent / "사용안내.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/admin", include_in_schema=False)
+def admin_address():
+    """관리자 화면은 메뉴에 없다 — 운영자가 이 주소를 직접 넣어 들어온다(코드는 화면에서 묻는다)."""
+    return RedirectResponse("/#/admin")
 
 
 @app.get("/", include_in_schema=False)

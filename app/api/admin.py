@@ -46,9 +46,8 @@ class AccessIn(BaseModel):
 
 @router.get("/access")
 def access_codes():
-    """운영자가 사람들에게 알려 줄 일반 사용자 코드. 관리자 코드는 기본값인지만 알린다."""
-    app = get_settings().app
-    return {"access_code": app.access_code, "admin_is_default": app.admin_code == auth.DEFAULT_ADMIN_CODE}
+    """운영자가 사람들에게 알려 줄 일반 사용자 코드. 관리자 코드는 내보내지 않는다."""
+    return {"access_code": get_settings().app.access_code}
 
 
 @router.put("/access")
@@ -74,7 +73,7 @@ def set_access_codes(body: AccessIn, request: Request):
     secure = request.url.scheme == "https"
     # 코드를 바꾼 사람은 다시 넣지 않게 새 코드의 쿠키를 준다
     if body.admin_code is not None:
-        resp.set_cookie(auth.ADMIN_COOKIE, auth.token(app.admin_code, "admin"), httponly=True, samesite="lax", max_age=60 * 60 * 12, secure=secure)
+        resp.set_cookie(auth.ADMIN_COOKIE, auth.admin_token(), httponly=True, samesite="lax", max_age=60 * 60 * 12, secure=secure)
     if body.access_code:
         resp.set_cookie(auth.COOKIE, auth.token(app.access_code), httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14, secure=secure)
     return resp

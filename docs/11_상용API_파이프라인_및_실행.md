@@ -114,8 +114,8 @@ DATA_DIR=<임시 폴더> MODELS_DIR=data/models uv run python scripts/bench_hand
 
 | | 코드 | 언제 묻나 |
 |---|---|---|
-| 관리자 화면 | `APP_ADMIN_CODE`(기본 `admin`) | **늘**, 이 PC 에서도. API(`/api/admin/*`)도 막는다 |
-| 일반 사용자 | `APP_ACCESS_CODE` | **정했을 때만**. 관리자 화면 [시스템] 또는 `.env` 에서 정한다 |
+| 관리자 화면(운영자 전용, 메뉴 없음 · 주소 `/admin`) | `APP_ADMIN_CODE`, 비우면 내장 코드(저장소에는 해시만) | **늘**, 이 PC 에서도. API(`/api/admin/*`)도 막는다 |
+| 일반 사용자 | `APP_ACCESS_CODE` | **정했을 때만**. `.env` 에서 정한다 |
 | AI 설정(모델·API 키) 바꾸기 | 관리자 코드 | 다른 PC 만. 이 PC 에서 직접 연 브라우저는 묻지 않는다(주인은 `.env` 도 고칠 수 있다) |
 
 `run.bat lan` 은 코드 없이 열지 않는다: 없으면 만들어 `.env` 에 적고 창에 보여 준다. 코드를 다섯 번 틀리면 1분 막고, 쿠키는 설치별 비밀값으로 서명해 쿠키로 코드를 맞혀 볼 수 없다.

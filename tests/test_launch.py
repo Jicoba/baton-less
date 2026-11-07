@@ -94,7 +94,7 @@ def test_lan_makes_access_code_and_shares_projects(monkeypatch, tmp_path, capsys
     monkeypatch.setattr(cli, "lan_addresses", lambda: ["192.168.0.10"])
     cli._print_lan(8000, s)
     out = capsys.readouterr().out
-    assert code in out and "http://192.168.0.10:8000" in out and "기본값" in out
+    assert code in out and "http://192.168.0.10:8000" in out and "관리자" not in out
 
 
 def test_bundle_never_takes_private_files():

@@ -705,7 +705,7 @@ stages:
         status: done
         done: 2026-11-06
       - id: S16-6
-        title: 관리자 화면 인증(기본 admin) · 일반 사용자 코드 · 코드 틀림 제한 · 같은 망 코드 자동 생성
+        title: 관리자 화면 인증(메뉴 없음 · 주소 /admin) · 일반 사용자 코드 · 코드 틀림 제한 · 같은 망 코드 자동 생성
         status: done
         done: 2026-11-06
         note: app/auth.py. 새로 받은 PC 에서는 저장소에 코드가 없어 일반 코드를 묻지 않음(docs/11)

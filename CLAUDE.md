@@ -94,7 +94,7 @@
 - **최우선 기준: 외부 서버·GPU 없이 이 PC CPU 로 정확도·품질·속도.** 바꾸면 `scripts/bench_handover.py`(정답셋 `app/handover/evaluate.py`)로
   규칙·Gemma·EXAONE(CPU)을 재서 확인한다. 결과는 `data/bench/`(저장소 제외). 정답셋은 모의데이터에서 뽑았으므로 모의데이터를 바꾸면 함께 고친다.
 - 기능별 모델은 `llm.task_key('draft'|'review'|'qa'|'manual'|…)`(화면 > `config.yaml` `llm.tasks` > active — `summary`·`classify`·`facts` 는 active 의 경량 짝 `light` 먼저). 시험실은 `llm.capture()` 로 호출을 모은다. 스레드로 나눌 때는 `llm.pool_map`(capture·no_cache 가 이어진다).
-- 접근: 관리자 화면·`/api/admin/*` 은 늘 코드(`APP_ADMIN_CODE`, 기본 admin). 일반 코드(`APP_ACCESS_CODE`)는 정했을 때만 — 시험 클라이언트(conftest)는 관리자로 들어가 있다. AI 설정 변경은 관리자 또는 이 PC 브라우저(`auth.same_pc` — 터널·프록시는 제외). 모든 화면이 읽는 상태는 `/api/status`(관리자 아님).
+- 접근: 관리자 화면은 운영자 전용 — 메뉴·안내·링크에 넣지 않고 주소 `/admin` 으로만 들어간다. 화면·`/api/admin/*` 은 늘 코드(`APP_ADMIN_CODE`, 비우면 내장 코드). 내장 코드는 심사위원에게 알리지 않으므로 저장소·문서·기록에 글자로 적지 않는다(`auth.ADMIN_DIGEST` 해시만). 일반 코드(`APP_ACCESS_CODE`)는 정했을 때만 — 시험 클라이언트(conftest)는 관리자로 들어가 있다. AI 설정 변경은 관리자 또는 이 PC 브라우저(`auth.same_pc` — 터널·프록시는 제외). 모든 화면이 읽는 상태는 `/api/status`(관리자 아님).
 - AI 기능은 `app.llm.generate()` 만 부르고, `LLMUnavailable`·실패면 규칙 결과를 쓴다. AI 가 꼭 필요한 요청(API)은 먼저 `capabilities.require(기능, 프로필)` 로
   막는다(쓸 AI 없으면 `AIRequired` → 409). 새 AI 기능은 `capabilities.FEATURES` 와 `llm.TASKS` 에 함께 적고, 화면은 `ai.js` 의 `aiLock`·`aiSelect` 를 쓴다. 이 PC 모델용 출력 한도·근거 양은
   `app/handover/draft.py` 의 `output_tokens`·`evidence_budget`·`focus_evidence`, 질의응답은 `qa.py` 의 `QA_LOCAL_CHARS`·`MIN_COVERAGE`.

@@ -35,7 +35,7 @@ class AppSection(BaseModel):
     data_dir: str = "./data"
     models_dir: str = ""      # 임베딩·LLM 모델 파일 보관 위치(비우면 data_dir/models)
     access_code: str = ""     # 일반 사용자 코드: 정하면 운영자가 알려 준 사람만 들어온다(비우면 코드 없이, app/auth.py)
-    admin_code: str = "admin"  # 관리자 화면에 들어가는 코드(공개 서버·같은 망으로 열면 바꾼다)
+    admin_code: str = ""  # 관리자 화면 코드. 비우면 내장 코드(auth.ADMIN_DIGEST)
     notice: str = ""          # 화면 위에 띄울 안내(예: 웹 체험판 한도)
     load_demo: bool = True
     offline: bool = False  # 외부 통신 차단(모델 내려받기·외부 API 사용 안 함, 폐쇄망용)

@@ -224,7 +224,6 @@ async function renderRoadmap(box, { checksOnly = false } = {}) {
 function accessCard(access) {
   return html`<div class="card" id="access-card" style="margin-bottom:16px">
     <div class="card-head"><h2>접근 코드</h2></div>
-    ${access.admin_is_default ? html`<div class="notice warn small" style="margin-bottom:12px">관리자 코드가 기본값입니다. 같은 망·웹으로 열어 두면 아래에서 바꾸세요.</div>` : ""}
     <div class="grid-2">
       <form id="access-form" class="field">
         <label for="access-code">일반 사용자 코드 <span class="muted">— 이 코드를 알려 준 사람만 들어옵니다</span></label>

@@ -111,7 +111,6 @@ function renderNav(path) {
         })}</div>`)}` : ""}`);
   mount($("#side-util"), html`
     ${sideLink("/settings", "AI 설정", "settings", key === "settings")}
-    ${sideLink("/admin", "관리자", "admin", key === "admin")}
     <a class="side-link" href="/guide" target="_blank" rel="noopener" title="사용 안내">${icon("guide")}<span class="t">사용 안내</span></a>`);
 
   const here = p && GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
@@ -172,7 +171,7 @@ async function renderStatus() {
     // 검색 모델(임베딩)은 준비되면 숨기고, 받는 중·없음·오류처럼 사람이 알아야 할 때만 보인다
     mount($("#topbar-status"), html`
       ${s.offline ? html`<a class="pill-dark" href="#/settings" title="인터넷 없이 실행 중입니다 — 외부 AI API 와 모델 내려받기를 쓰지 않습니다. 이 PC 의 모델·같은 망의 LLM 서버는 씁니다."><span class="dot warn"></span>오프라인</a>` : ""}
-      ${st.state === "ready" ? "" : html`<a class="pill-dark" href="#/admin?tab=models" title="임베딩 ${s.embedding.active} — ${st.message} · 눌러서 모델 고르기"><span class="dot ${cls}"></span>검색 모델 · ${text}</a>`}
+      ${st.state === "ready" ? "" : html`<span class="pill-dark" title="임베딩 ${s.embedding.active} — ${st.message}"><span class="dot ${cls}"></span>검색 모델 · ${text}</span>`}
       <a class="pill-dark" href="#/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}"><span class="dot ${aiCls}"></span>${aiText}</a>`);
     renderAiStrip(caps, aiOn);
     if (st.state === "downloading" || s.job) statusTimer = setTimeout(renderStatus, 2500);

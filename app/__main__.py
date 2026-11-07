@@ -72,7 +72,7 @@ def serve(args) -> None:
             _prepare_lan(s)
         _print_lan(port, s)
     elif args.open and s.app.access_code:  # 전에 run.bat lan 으로 코드가 생겼으면 자기 PC 에서도 묻는다 — 창은 이 PC 주인만 본다
-        print(f"  첫 화면에서 접근 코드를 물으면: {s.app.access_code}  (없애려면 관리자 화면 [시스템])\n", flush=True)
+        print(f"  첫 화면에서 접근 코드를 물으면: {s.app.access_code}  (없애려면 .env 의 APP_ACCESS_CODE)\n", flush=True)
     if args.open:
         _open_when_ready(url)
     from .main import app
@@ -386,7 +386,7 @@ def _prepare_lan(s) -> None:
 
 
 def _print_lan(port: int, s) -> None:
-    from . import auth, workspace
+    from . import workspace
 
     urls = [f"http://{ip}:{port}" for ip in lan_addresses()]
     if not urls:
@@ -394,11 +394,9 @@ def _print_lan(port: int, s) -> None:
     print("  같은 망의 다른 PC 브라우저에서: " + "  ".join(urls), flush=True)
     print("    · 처음 한 번 Windows 방화벽 창이 뜨면 '개인 네트워크' 허용을 누르세요(안 뜨면 이 포트의 인바운드를 허용).", flush=True)
     if s.app.access_code:
-        print(f"    · 접근 코드: {s.app.access_code}  — 함께 쓸 사람에게 알려 주세요(바꾸기: 관리자 화면 [시스템]).", flush=True)
+        print(f"    · 접근 코드: {s.app.access_code}  — 함께 쓸 사람에게 알려 주세요(바꾸기: .env 의 APP_ACCESS_CODE).", flush=True)
     else:
         print("    · 접근 코드가 없어 같은 망의 누구나 들어올 수 있습니다 — .env 에 APP_ACCESS_CODE 를 정하세요.", flush=True)
-    if s.app.admin_code == auth.DEFAULT_ADMIN_CODE:
-        print(f"    · 관리자 코드가 기본값({auth.DEFAULT_ADMIN_CODE})입니다 — 관리자 화면 [시스템]에서 바꾸세요.", flush=True)
     if workspace.enabled():
         print("    · 브라우저마다 작업공간이 나뉩니다. 같은 과에서 함께 쓰려면 .env 에 ISOLATE_PROJECTS=false.", flush=True)
     print(flush=True)
