@@ -8,7 +8,7 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -176,12 +176,11 @@ def guide():
     return FileResponse(WEB_DIR.parent / "사용안내.html", headers={"Cache-Control": "no-cache"})
 
 
-@app.get("/admin", include_in_schema=False)
-def admin_address():
-    """관리자 화면은 메뉴에 없다 — 운영자가 이 주소를 직접 넣어 들어온다(코드는 화면에서 묻는다)."""
-    return RedirectResponse("/#/admin")
-
-
 @app.get("/", include_in_schema=False)
-def index():
+@app.get("/brain", include_in_schema=False)
+@app.get("/settings", include_in_schema=False)
+@app.get("/admin", include_in_schema=False)  # 관리자 화면은 메뉴에 없다 — 운영자가 이 주소를 직접 넣어 들어온다(코드는 화면에서 묻는다)
+@app.get("/p/{rest:path}", include_in_schema=False)
+def index(rest: str = ""):
+    """화면 주소는 모두 같은 한 쪽짜리 앱을 내준다. 어떤 화면을 그릴지는 web/js/app.js 가 주소를 보고 정한다(새로 고침·직접 입력도 된다)."""
     return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})

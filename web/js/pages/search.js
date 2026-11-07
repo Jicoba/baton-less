@@ -2,6 +2,7 @@
 import { api } from "../api.js";
 import { openPreview } from "../preview.js";
 import { $, $$, docIcon, esc, fmtBadge, html, mount, raw, splitPath, toast, highlightTerms, pageChip } from "../ui.js";
+import { setUrl } from "../nav.js";
 
 const MODES = [["hybrid", "하이브리드"], ["vector", "의미(벡터)"], ["keyword", "키워드"]];
 const EXAMPLES = ["강의실을 빌리는 일정은 언제까지 확정해야 하나", "강사료 단가", "교육생 모집 기간", "성과보고 제출 기한", "학습관리시스템 계정 오류",
@@ -53,7 +54,7 @@ export async function render(main, { project, query }) {
     if (!state.mask) qs.set("mask", "0");
     if (state.exts.size) qs.set("ext", [...state.exts].join(","));
     if (state.path) qs.set("path", state.path);
-    history.replaceState(null, "", `#/p/${pid}/search?${qs}`);
+    setUrl(`/p/${pid}/search?${qs}`);
   };
 
   async function run() {
@@ -103,11 +104,11 @@ export async function render(main, { project, query }) {
     const src = pdf ? `/api/documents/${h.document_id}/${state.mask ? "deidentified" : "original"}?inline=true${page ? `#page=${page[1]}` : ""}` : `/api/documents/${h.document_id}/preview?deid=${state.mask}`;
     const frame = () => (pdf ? html`<iframe class="preview-frame" src="${src}" title="문서 미리보기"></iframe>`
       : html`<iframe class="preview-frame" src="${src}" title="문서 미리보기" sandbox referrerpolicy="no-referrer"></iframe>`);
-    const href = `#/p/${pid}/doc/${h.document_id}?seg=${h.seg_start}${state.mask ? "&deid=1" : ""}`;
+    const href = `/p/${pid}/doc/${h.document_id}?seg=${h.seg_start}${state.mask ? "&deid=1" : ""}`;
     const later = pdf && state.mask;
     mount(box, html`<div class="pv-head">${docIcon(h.ext)}
         <div class="pv-title"><b title="${h.rel_path}">${h.filename}</b><span>${[h.label, h.heading].filter(Boolean).join(" · ")}</span></div></div>
-      <div class="row pv-actions"><a class="btn sm primary" href="${href}">원문에서 보기</a><a class="btn sm" href="#/p/${pid}/brain?node=d%3A${h.document_id}">관계 보기</a></div>
+      <div class="row pv-actions"><a class="btn sm primary" href="${href}">원문에서 보기</a><a class="btn sm" href="/p/${pid}/brain?node=d%3A${h.document_id}">관계 보기</a></div>
       <div class="pv-frame" id="pv-frame">${later ? html`<div class="pv-later">
           <blockquote class="quote">${raw(highlightTerms(esc(h.text.slice(0, 700)), state.q).replace(/\[[^\[\]<>]{1,12}\]/g, (m) => `<span class="deid-token">${m}</span>`))}</blockquote>
           <div class="row small"><span class="muted">개인정보를 가린 PDF 는 만드는 데 조금 걸립니다.</span><button class="btn sm" id="pv-load">미리보기 불러오기</button></div></div>` : frame()}</div>`);
@@ -118,7 +119,7 @@ export async function render(main, { project, query }) {
     const [dir] = splitPath(h.rel_path);
     const snippet = highlightTerms(esc(h.text.length > 600 ? h.text.slice(0, 600) + "…" : h.text), q)
       .replace(/\[[^\[\]<>]{1,12}\]/g, (m) => `<span class="deid-token">${m}</span>`);
-    const href = `#/p/${pid}/doc/${h.document_id}?seg=${h.seg_start}&q=${encodeURIComponent(q)}${state.mask ? "&deid=1" : ""}`;
+    const href = `/p/${pid}/doc/${h.document_id}?seg=${h.seg_start}&q=${encodeURIComponent(q)}${state.mask ? "&deid=1" : ""}`;
     const page = h.ext === "pdf" && /^(\d+)쪽/.exec(h.label || "");
     return html`
       <div class="result" data-hit="${i}">
@@ -132,7 +133,7 @@ export async function render(main, { project, query }) {
         </div>
         ${h.heading ? html`<div class="small muted" style="margin-top:4px">§ ${h.heading}</div>` : ""}
         <div class="snippet">${raw(snippet)}</div>
-        <div class="result-actions"><button class="btn ghost sm" data-preview="${i}">미리보기</button><a class="btn ghost sm" href="#/p/${pid}/brain?node=d%3A${h.document_id}">관계 보기</a></div>
+        <div class="result-actions"><button class="btn ghost sm" data-preview="${i}">미리보기</button><a class="btn ghost sm" href="/p/${pid}/brain?node=d%3A${h.document_id}">관계 보기</a></div>
         <div class="meta"><span>${dir}</span><span>·</span><a href="${href}">원문에서 보기 →</a>
           ${page ? html`<span>·</span><a href="/api/documents/${h.document_id}/original?inline=true#page=${page[1]}" target="_blank" rel="noopener">원본 PDF ${page[1]}쪽 ↗</a>` : ""}</div>
       </div>`;

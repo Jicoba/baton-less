@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import { capabilities } from "../ai.js";
 import { nextAction } from "../rail.js";
 import { $, fmtDate, fmtNum, html, icon, modal, mount, toast } from "../ui.js";
+import { go } from "../nav.js";
 
 const STAGES = [["none", "자료"], ["draft", "초안"], ["approved", "승인"], ["published", "게시"], ["acknowledged", "인수 확인"]];
 
@@ -19,7 +20,7 @@ export async function render(main) {
         <div class="hero-actions">
           <button class="btn primary lg" id="new-project">새 프로젝트</button>
           <button class="btn lg on-tile" id="open-pkg">전임자에게 받은 파일 열기</button>
-          ${demo ? html`<a class="btn lg on-tile" href="#/p/${demo.id}/handover">데모 인수인계서 보기</a>` : ""}
+          ${demo ? html`<a class="btn lg on-tile" href="/p/${demo.id}/handover">데모 인수인계서 보기</a>` : ""}
         </div>
       </div>
       <div class="card span-4 cap-card">
@@ -42,7 +43,7 @@ export async function render(main) {
   `);
   main.querySelectorAll("[data-pid]").forEach((el) => {
     const p = projects.find((x) => String(x.id) === el.dataset.pid);
-    el.onclick = () => (location.hash = p?.handover?.published_version ? `#/p/${p.id}/home` : p?.handover ? `#/p/${p.id}/handover` : `#/p/${el.dataset.pid}`);  // 게시했으면 후임자 홈, 초안이 있으면 인수인계서부터
+    el.onclick = () => go(p?.handover?.published_version ? `/p/${p.id}/home` : p?.handover ? `/p/${p.id}/handover` : `/p/${el.dataset.pid}`);  // 게시했으면 후임자 홈, 초안이 있으면 인수인계서부터
     el.onkeydown = (e) => { if (e.key === "Enter") el.click(); };
   });
   $("#new-project").onclick = () => createDialog();
@@ -63,7 +64,7 @@ export async function render(main) {
       const s = r.summary;
       const published = r.project.handover?.published_version;
       toast(`가져왔습니다 — 문서 ${s.documents}개${s.needs_embedding ? " · 검색 준비를 이 PC 에서 다시 합니다" : ""}`);
-      location.hash = published ? `#/p/${r.project.id}/home` : r.project.handover ? `#/p/${r.project.id}/handover` : `#/p/${r.project.id}`;
+      go(published ? `/p/${r.project.id}/home` : r.project.handover ? `/p/${r.project.id}/handover` : `/p/${r.project.id}`);
     } catch (err) {
       mount(box, "");
       toast(err.message, true);
@@ -103,7 +104,7 @@ function tour(p) {
   ];
   return html`<section class="tile light" style="margin-bottom:8px">
     <div class="row" style="margin-bottom:18px"><h2>데모 3분 둘러보기</h2><span class="small muted">합성 모의데이터 · 모델·키·GPU 없이도</span></div>
-    <div class="tour">${steps.map(([href, label, desc], i) => html`<a href="#${href}"><span class="n">${i + 1}</span><span><b>${label}</b><div class="d">${desc}</div></span></a>`)}</div></section>`;
+    <div class="tour">${steps.map(([href, label, desc], i) => html`<a href="${href}"><span class="n">${i + 1}</span><span><b>${label}</b><div class="d">${desc}</div></span></a>`)}</div></section>`;
 }
 
 function stageOf(p) {
@@ -150,7 +151,7 @@ function createDialog() {
       try {
         const p = await api.post("/projects", { name: $("#np-name", body).value, description: $("#np-desc", body).value });
         close();
-        location.hash = `#/p/${p.id}`;
+        go(`/p/${p.id}`);
       } catch (err) {
         toast(err.message, true);
       }

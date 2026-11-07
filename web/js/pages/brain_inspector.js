@@ -64,7 +64,7 @@ function documentBody(g, n, ctx) {
   const { topics: allTopics, tasks, persons, related } = docLinks(g, n.id);
   const file = d.status !== "skipped";
   const otherProjects = [...new Set(related.map((r) => r.node.pid).filter((pid) => pid !== n.pid))].map((pid) => g.nodes.get(`p:${pid}`));
-  const openHref = `#/p/${n.pid}/doc/${d.id}`;
+  const openHref = `/p/${n.pid}/doc/${d.id}`;
   return html`${head(n, html`${fmtBadge(n.ext)}${n.status === "done" ? html`<span class="flag muted">${n.kindLabel}</span>` : html`<span class="flag ${n.status === "failed" ? "fail" : "warn"}">${STATUS_TEXT[n.status] || n.status}</span>`}`)}
     <div class="row bn-actions">
       ${file ? html`<a class="btn sm primary" href="${openHref}">원문 보기</a><button class="btn sm" data-act="preview">미리보기</button>
@@ -119,7 +119,7 @@ async function loadDocumentExtras(n, ctx, alive) {
       const shown = [...lines, ...rows];
       mount(box, section("추출 내용 앞부분(개인정보 가림)", null, shown.length
         ? html`<div class="bn-extract">${shown.map((s) => html`<p>${(s.deid_text || "").slice(0, 160)}</p>`)}</div>
-          <a class="tiny" href="#/p/${n.pid}/doc/${d.id}?view=summary">AI 요약은 문서 화면에서 →</a>`
+          <a class="tiny" href="/p/${n.pid}/doc/${d.id}?view=summary">AI 요약은 문서 화면에서 →</a>`
         : html`<p class="tiny faint">추출한 내용이 없습니다.</p>`));
     } catch (e) {
       const box = $("#bn-doc-summary");
@@ -136,7 +136,7 @@ async function loadDocumentExtras(n, ctx, alive) {
         const other = ctx.g.nodes.get(`d:${s.id}`);
         const name = other ? other.label : s.rel_path;
         return html`<div class="bn-link static"><i class="bn-dot t-document"></i><span class="t" title="${s.rel_path}">${name}</span>
-          <a class="s" href="#/p/${n.pid}/compare/${s.id}/${d.id}">비교</a></div>`;
+          <a class="s" href="/p/${n.pid}/compare/${s.id}/${d.id}">비교</a></div>`;
       })}</div>`));
   } catch { /* 비교 후보는 없어도 된다 */ }
 }
@@ -157,8 +157,8 @@ function projectBody(g, n, ctx) {
   }
   return html`${head(n, p.is_demo ? html`<span class="badge muted">데모</span>` : "")}
     <div class="row bn-actions">
-      ${ctx.scopePid === null ? html`<a class="btn sm primary" href="#/p/${n.pid}/brain">이 프로젝트만 보기</a>` : ""}
-      <a class="btn sm" href="#/p/${n.pid}">자료</a><a class="btn sm" href="#/p/${n.pid}/handover">인수인계서</a>
+      ${ctx.scopePid === null ? html`<a class="btn sm primary" href="/p/${n.pid}/brain">이 프로젝트만 보기</a>` : ""}
+      <a class="btn sm" href="/p/${n.pid}">자료</a><a class="btn sm" href="/p/${n.pid}/handover">인수인계서</a>
       ${focusActions(n, ctx)}
     </div>
     ${p.description ? html`<p class="small muted bn-desc">${p.description}</p>` : ""}
@@ -212,7 +212,7 @@ function topicBody(g, n, ctx) {
   return html`${head(n)}
     <div class="row bn-actions">
       ${st?.canToggle ? html`<button class="btn sm primary" data-act="toggle">${st.collapsed ? `업무 ${st.kids}개 펼치기` : "접기"}</button>` : ""}
-      <a class="btn sm" href="#/p/${n.pid}/handover">인수인계서에서 보기</a>
+      <a class="btn sm" href="/p/${n.pid}/handover">인수인계서에서 보기</a>
       ${focusActions(n, ctx)}
     </div>
     <div class="bn-bento three">
@@ -233,7 +233,7 @@ function taskBody(g, n, ctx) {
   const topic = g.nodes.get(n.parent);
   const flags = (n.item.flags || []).map((f) => n.flagLabels?.[f] || f);
   return html`${head(n, html`<span class="flag ${cls}">${label}</span>`)}
-    <div class="row bn-actions"><a class="btn sm" href="#/p/${n.pid}/handover">인수인계서에서 보기</a>${focusActions(n, ctx)}</div>
+    <div class="row bn-actions"><a class="btn sm" href="/p/${n.pid}/handover">인수인계서에서 보기</a>${focusActions(n, ctx)}</div>
     ${section("정보", null, kv([
       ["구분", n.taskKind],
       ["시기", n.when],
@@ -247,7 +247,7 @@ function taskBody(g, n, ctx) {
       return html`<div class="bn-cite">${dn ? nodeLink(dn, c.label || "") : ""}
         ${c.quote ? html`<blockquote>${c.quote.slice(0, 180)}</blockquote>` : ""}
         ${c.stale ? html`<span class="flag warn">원문이 바뀜</span>` : ""}
-        <a class="tiny" href="#/p/${n.pid}/doc/${c.document_id}${c.seg !== undefined ? `?seg=${c.seg}` : ""}">원문에서 보기 →</a></div>`;
+        <a class="tiny" href="/p/${n.pid}/doc/${c.document_id}${c.seg !== undefined ? `?seg=${c.seg}` : ""}">원문에서 보기 →</a></div>`;
     })}</div>` : html`<p class="tiny faint">이 항목에는 출처가 없습니다.</p>`)}`;
 }
 
@@ -256,7 +256,7 @@ function personBody(g, n, ctx) {
   const pr = n.person;
   const docs = othersOf(g, n, "document").map((x) => x.node);
   return html`${head(n)}
-    <div class="row bn-actions"><a class="btn sm" href="#/p/${n.pid}/handover">연락망은 인수인계서에서</a>${focusActions(n, ctx)}</div>
+    <div class="row bn-actions"><a class="btn sm" href="/p/${n.pid}/handover">연락망은 인수인계서에서</a>${focusActions(n, ctx)}</div>
     ${section("정보", null, kv([["이름", pr.name], ["직위", pr.title], ["소속", pr.org], ["프로젝트", nodeLink(g.nodes.get(`p:${n.pid}`))]]))}
     ${pr.roles?.length ? section("맡은 일", pr.roles.length, html`<ul class="bn-points">${pr.roles.slice(0, 5).map((r) => html`<li>${maskContact(r).slice(0, 110)}</li>`)}</ul>`) : ""}
     ${relationSummary(g, n)}

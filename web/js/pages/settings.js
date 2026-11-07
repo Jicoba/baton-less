@@ -6,6 +6,7 @@
 import { api, waitJob } from "../api.js";
 import { aiOptions, capabilities } from "../ai.js";
 import { $, $$, fmtNum, html, icon, mount, progressBar, toast } from "../ui.js";
+import { go } from "../nav.js";
 
 const MODES = [
   ["none", "off", "AI 없이", "규칙 기능만 씁니다. 모델·키·인터넷이 없어도 규칙 초안·검색·달력·개인정보는 그대로 동작하고, AI 기능은 '제한'으로 막습니다."],
@@ -155,7 +156,7 @@ export async function render(main) {
       facts: "상용 API 로 초안을 쓸 때 경량 모델이 자료를 넓게 읽어 사실만 뽑음(비용 절감·더 넓게 읽기)" };
     const src = { screen: "화면에서 고름", config: "설정 파일(llm.tasks)", active: "지금 쓰는 AI 따름", light: "지금 쓰는 AI 의 경량 모델" };
     return html`<div class="card" style="margin-top:20px">
-      <div class="card-head"><h2>기능별 AI</h2><span class="spacer"></span><a class="small" href="#/" id="lab-link">기능 시험실에서 재어 보기 →</a></div>
+      <div class="card-head"><h2>기능별 AI</h2><span class="spacer"></span><a class="small" href="/" id="lab-link">기능 시험실에서 재어 보기 →</a></div>
       <p class="small muted" style="margin:0 0 10px">비워 두면 위에서 고른 AI 를 씁니다. 쓸 수 없는 AI 는 고를 수 없고, 고른 AI 를 쓸 수 없게 되면 그 기능은 '제한'으로 표시됩니다.</p>
       <div class="task-grid">${st.tasks.map((t) => {
         const f = st.capabilities.features[t.key];
@@ -420,8 +421,8 @@ export async function render(main) {
       try {
         const list = await api.get("/projects");
         const p = list.find((x) => x.is_demo) || list[0];
-        location.hash = p ? `#/p/${p.id}/lab` : "#/";
-      } catch { location.hash = "#/"; }
+        go(p ? `/p/${p.id}/lab` : "/");
+      } catch { go("/"); }
     };
   }
 

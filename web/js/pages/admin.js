@@ -4,6 +4,7 @@ import { $, $$, fmtNum, html, mount, progressBar, toast, pageChip } from "../ui.
 import { renderCatalog } from "./admin_catalog.js";
 import { renderLLM } from "./admin_llm.js";
 import { renderModels } from "./admin_models.js";
+import { setUrl } from "../nav.js";
 
 export const STATUS = { done: ["ok", "구현 완료"], doing: ["warn", "구현 중"], ready: ["ready", "구현 준비"], todo: ["muted", "예정"], skip: ["skip", "채택 안 함"] };
 const CHECK = { ok: ["ok", "통과"], warn: ["warn", "확인 필요"], fail: ["fail", "실패"], skip: ["muted", "건너뜀"] };
@@ -73,7 +74,7 @@ export async function render(main, ctx) {
 
   async function show(next, anchor = "") {
     tab = next;
-    history.replaceState(null, "", `#/admin?tab=${next}`);
+    setUrl(`/admin?tab=${next}`);
     $$("#admin-tabs button").forEach((b) => {
       b.classList.toggle("on", b.dataset.tab === next);
       b.setAttribute("aria-selected", b.dataset.tab === next);
@@ -159,7 +160,7 @@ async function renderRoadmap(box, { checksOnly = false } = {}) {
             <div style="min-width:0">
               <div>${it.title} <span class="tiny faint mono">${it.id}</span></div>
               ${it.note ? html`<div class="tiny muted">${it.note}</div>` : ""}
-              ${(it.refs || []).length ? html`<div class="chips" style="margin-top:4px">${it.refs.map((r) => html`<a class="badge outline" href="#/admin?tab=refs">${r.replace(/^ref\./, "참고: ")}</a>`)}</div>` : ""}
+              ${(it.refs || []).length ? html`<div class="chips" style="margin-top:4px">${it.refs.map((r) => html`<a class="badge outline" href="/admin?tab=refs">${r.replace(/^ref\./, "참고: ")}</a>`)}</div>` : ""}
               ${c ? html`<div class="tiny" style="margin-top:2px"><span class="badge ${CHECK[c.status][0]}">점검 ${CHECK[c.status][1]}</span> <span class="muted">${c.message}</span></div>` : ""}
             </div>
             <div class="row">
@@ -259,7 +260,7 @@ async function renderSystem(box, { refreshNav }) {
             <dt>DB</dt><dd>${d.mode === "embedded" ? "내장 PostgreSQL(pgserver)" : "외부 PostgreSQL"} ${d.postgres} · pgvector ${d.pgvector}</dd>
             <dt>접근 코드</dt><dd>${system.access_code ? "사용 중" : "사용 안 함"}</dd>
             <dt>오프라인 모드</dt><dd>${system.offline ? "켜짐(모델 내려받기·외부 API 차단)" : "꺼짐"}</dd>
-            <dt>LLM</dt><dd><a href="#/admin?tab=llm">${system.llm.label}</a> <span class="muted small">— ${system.llm.status.message}</span></dd>
+            <dt>LLM</dt><dd><a href="/admin?tab=llm">${system.llm.label}</a> <span class="muted small">— ${system.llm.status.message}</span></dd>
             <dt>자료</dt><dd>프로젝트 ${fmtNum(n.projects)} · 문서 ${fmtNum(n.documents)} · 청크 ${fmtNum(n.chunks)} · 개인정보 ${fmtNum(n.pii)}</dd>
           </dl>
           <hr class="sep">
@@ -269,7 +270,7 @@ async function renderSystem(box, { refreshNav }) {
           </div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>벡터(임베딩)</h2><div class="right"><a class="btn sm" href="#/admin?tab=models">모델 고르기 →</a></div></div>
+          <div class="card-head"><h2>벡터(임베딩)</h2><div class="right"><a class="btn sm" href="/admin?tab=models">모델 고르기 →</a></div></div>
           <dl class="kv">
             <dt>지금 모델</dt><dd><b>${e.active}</b> — ${e.label}</dd>
             <dt>식별자</dt><dd class="mono">${e.model_id || "없음"}${e.dim ? ` · ${e.dim}차원` : ""}</dd>

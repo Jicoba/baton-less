@@ -4,6 +4,7 @@ import { aiLock, capabilities } from "../ai.js";
 import { packageDialog } from "../handoff.js";
 import { openPreview } from "../preview.js";
 import { $, $$, fmtBadge, fmtBytes, fmtNum, html, icon, modal, mount, progressBar, splitPath, stackBar, statusBadge, toast, pageChip, docIcon, toneOf } from "../ui.js";
+import { go } from "../nav.js";
 
 const MB = 1024 * 1024;
 const KINDS = { official: ["info", "공식문서"], memo: ["warn", "개인메모"], reference: ["ready", "참고자료"], email: ["muted", "업무메일"],
@@ -294,7 +295,7 @@ export async function render(main, { project, refreshNav }) {
     const next = $("#next-step");
     if (next) mount(next, p.stats.done && !p.handover && !p.job ? html`<div class="next-step">
       <div><b>자료 준비가 끝났습니다</b><span class="muted"> — 문서 ${fmtNum(p.stats.done)}개를 읽었습니다.${p.stats.pii ? ` 개인정보 ${fmtNum(p.stats.pii)}건을 찾았으니 잘못 찾은 것이 있는지 살펴본 뒤 초안을 만드세요.` : ""} 초안은 AI 없이 몇 초면 됩니다.</span></div>
-      <div class="row" style="gap:8px">${p.stats.pii ? html`<a class="btn" href="#/p/${pid}/pii">개인정보 살펴보기</a>` : ""}<a class="btn primary" href="#/p/${pid}/handover">인수인계서 초안 만들기 →</a></div></div>` : "");
+      <div class="row" style="gap:8px">${p.stats.pii ? html`<a class="btn" href="/p/${pid}/pii">개인정보 살펴보기</a>` : ""}<a class="btn primary" href="/p/${pid}/handover">인수인계서 초안 만들기 →</a></div></div>` : "");
     renderTable();
     const btn = $("#classify-ai");
     if (btn && caps && !caps.features.classify.available) {
@@ -351,7 +352,7 @@ export async function render(main, { project, refreshNav }) {
           ${done.length ? stackBar(Object.entries(KINDS).map(([k, [, label]]) => ({ label, value: byKind[k] || 0, cls: KIND_CLS[k] }))) : html`<span class="small muted">처리가 끝나면 보입니다.</span>`}
         </div>
         <div class="span-3 metric-side">
-          <a class="stat metric-link" href="#/p/${pid}/pii"><span class="label">개인정보</span><span class="value">${fmtNum(s.pii)}<small>건</small></span><span class="detail">검토하기 →</span></a>
+          <a class="stat metric-link" href="/p/${pid}/pii"><span class="label">개인정보</span><span class="value">${fmtNum(s.pii)}<small>건</small></span><span class="detail">검토하기 →</span></a>
           <div class="stat"><span class="label">찾아볼 수 있는 내용</span><span class="value">${fmtNum(s.chunks)}</span>
             <span class="detail">검색 준비 ${s.chunks ? Math.round(100 * s.vectors / s.chunks) : 0}%${hwp ? ` · 한글 ${converted >= hwp ? "모두 변환" : `변환 ${converted}/${hwp}`}` : ""}</span></div>
         </div>
@@ -390,9 +391,9 @@ export async function render(main, { project, refreshNav }) {
       $$("#doc-table .doc-card[data-did]").forEach((c) => {
         c.onclick = (e) => {
           if (e.target.closest(".kind-select, button, a")) return;
-          location.hash = `#/p/${pid}/doc/${c.dataset.did}`;
+          go(`/p/${pid}/doc/${c.dataset.did}`);
         };
-        c.onkeydown = (e) => { if (e.key === "Enter" && e.target === c) location.hash = `#/p/${pid}/doc/${c.dataset.did}`; };
+        c.onkeydown = (e) => { if (e.key === "Enter" && e.target === c) go(`/p/${pid}/doc/${c.dataset.did}`); };
       });
       $$("#doc-table [data-preview]").forEach((b) => (b.onclick = () => {
         const d = docs.find((x) => x.id === Number(b.dataset.preview));
@@ -422,7 +423,7 @@ export async function render(main, { project, refreshNav }) {
         })}</tbody>
       </table></div>`);
     $$("#doc-table tr[data-did]").forEach((tr) => {
-      if (tr.dataset.did) tr.onclick = (e) => { if (!e.target.closest(".kind-select")) location.hash = `#/p/${pid}/doc/${tr.dataset.did}`; };
+      if (tr.dataset.did) tr.onclick = (e) => { if (!e.target.closest(".kind-select")) go(`/p/${pid}/doc/${tr.dataset.did}`); };
     });
     bindKindSelects();
   }
@@ -476,7 +477,7 @@ export async function render(main, { project, refreshNav }) {
         ${warnings.length ? html`<div class="tiny" style="color:var(--warn)">${warnings.join(" · ")}</div>` : ""}
       </div>
       <div class="doc-card-foot">${done ? kindCell(d) : statusBadge(d.status)}
-        ${done ? html`<span class="doc-card-actions"><button class="btn ghost sm" data-preview="${d.id}">미리보기</button><a class="btn ghost sm" href="#/p/${pid}/brain?node=d%3A${d.id}">관계 보기</a></span>` : ""}</div>
+        ${done ? html`<span class="doc-card-actions"><button class="btn ghost sm" data-preview="${d.id}">미리보기</button><a class="btn ghost sm" href="/p/${pid}/brain?node=d%3A${d.id}">관계 보기</a></span>` : ""}</div>
     </article>`;
   }
 
@@ -568,7 +569,7 @@ export async function render(main, { project, refreshNav }) {
     try {
       await api.del(`/projects/${pid}`);
       toast("삭제했습니다.");
-      location.hash = "#/";
+      go("/");
     } catch (err) { toast(err.message, true); }
   };
 

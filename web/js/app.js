@@ -1,6 +1,7 @@
-// 앱 시작점: 주소(#/...)에 맞는 화면을 그리고, 위쪽 메뉴(전역 · 프로젝트)와 상태 표시를 관리한다.
+// 앱 시작점: 주소(/...)에 맞는 화면을 그리고, 위쪽 메뉴(전역 · 프로젝트)와 상태 표시를 관리한다.
 import { api } from "./api.js";
 import { capabilities } from "./ai.js";
+import { NAV_EVENT, go, setUrl } from "./nav.js";
 import { renderRail } from "./rail.js";
 import { $, closeDrawer, html, icon, mount, toast } from "./ui.js";
 import * as adminPage from "./pages/admin.js";
@@ -44,14 +45,22 @@ const ROUTES = [
 let cleanup = null;
 let currentProject = null;
 
-function parseHash() {
-  const hash = location.hash.replace(/^#/, "") || "/";
-  const [path, qs] = hash.split("?");
-  return { path: path.replace(/\/+$/, "") || "/", query: new URLSearchParams(qs || "") };
+function parseRoute() {
+  return { path: location.pathname.replace(/\/+$/, "") || "/", query: new URLSearchParams(location.search) };
 }
 
-export function go(path) {
-  location.hash = `#${path}`;
+// 이 앱의 화면 주소인가 — 아니면(/api 내려받기·/guide) 브라우저가 그대로 연다
+const isScreen = (path) => ROUTES.some(([re]) => re.test(path.replace(/\/+$/, "") || "/"));
+
+// 앱 안의 링크는 쪽 전체를 다시 받지 않고 화면만 바꾼다. 새 탭으로 열기(Ctrl·가운데 단추)와 내려받기는 브라우저에 맡긴다.
+function followLink(e) {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.("a[href]");
+  if (!a || a.target || a.hasAttribute("download")) return;
+  const url = new URL(a.href, location.href);
+  if (url.origin !== location.origin || !isScreen(url.pathname)) return;
+  e.preventDefault();
+  go(url.pathname + url.search);
 }
 
 async function loadProject(pid) {
@@ -65,7 +74,7 @@ async function loadProject(pid) {
 
 export async function refreshNav() {
   if (currentProject) currentProject = await loadProject(currentProject.id);
-  renderNav(parseHash().path);
+  renderNav(parseRoute().path);
 }
 
 // 왼쪽 사이드바: 묶음별 화면 목록. 항목: [주소, 이름, 메뉴 키, 숫자(선택)]
@@ -88,7 +97,7 @@ function writePref(key, value) {
 }
 
 function sideLink(href, label, k, on, extra = "") {
-  return html`<a class="side-link ${on ? "active" : ""}" href="#${href}" aria-current="${on ? "page" : null}" title="${label}">${icon(ICON[k])}<span class="t">${label}</span>${extra}</a>`;
+  return html`<a class="side-link ${on ? "active" : ""}" href="${href}" aria-current="${on ? "page" : null}" title="${label}">${icon(ICON[k])}<span class="t">${label}</span>${extra}</a>`;
 }
 
 function renderNav(path) {
@@ -100,7 +109,7 @@ function renderNav(path) {
       ${sideLink("/", "프로젝트", "projects", key === "projects")}
       ${sideLink("/brain", "Brain", "brain", key === "brain" && !p)}
     </div>
-    ${p ? html`<a class="side-project" href="#/p/${p.id}" title="${p.name}"><span class="k">지금 프로젝트</span><span class="t">${p.name}</span></a>
+    ${p ? html`<a class="side-project" href="/p/${p.id}" title="${p.name}"><span class="k">지금 프로젝트</span><span class="t">${p.name}</span></a>
       ${GROUPS.map(([label, items]) => html`<div class="side-group" role="group" aria-label="${label}"><div class="side-label">${label}</div>
         ${items.map(([href, name, k, count]) => {
           const n = count ? count(p) : "";
@@ -118,7 +127,7 @@ function renderNav(path) {
   const page = here ? here[1] : { projects: "프로젝트", brain: "Brain", settings: "AI 설정", admin: "관리자" }[key];
   document.title = [page, p?.name, "Baton-less"].filter(Boolean).join(" · ");
   mount($("#crumb"), p
-    ? html`<a href="#/p/${p.id}" title="${p.name}">${p.name}</a>${page ? html`<span class="sep">›</span><b>${page}</b>` : ""}`
+    ? html`<a href="/p/${p.id}" title="${p.name}">${p.name}</a>${page ? html`<span class="sep">›</span><b>${page}</b>` : ""}`
     : html`<b>${page || ""}</b>`);
   $("#top-search").classList.toggle("hidden", !p);
 
@@ -170,10 +179,10 @@ async function renderStatus() {
     const aiText = caps.all ? `AI · ${ai.name || ai.label}` : caps.any ? `AI 일부 제한 · ${ai.name || ai.label}` : aiOn ? "AI 연결 안 됨" : "AI 없이 쓰는 중";
     // 검색 모델(임베딩)은 준비되면 숨기고, 받는 중·없음·오류처럼 사람이 알아야 할 때만 보인다
     mount($("#topbar-status"), html`
-      ${s.offline ? html`<a class="pill-dark" href="#/settings" title="인터넷 없이 실행 중입니다 — 외부 AI API 와 모델 내려받기를 쓰지 않습니다. 이 PC 의 모델·같은 망의 LLM 서버는 씁니다."><span class="dot warn"></span>오프라인</a>` : ""}
-      ${s.prepare && s.prepare.running ? html`<a class="pill-dark" href="#/settings" title="이 폴더만으로 인터넷 없이 켜지도록 모델을 뒤에서 받고 있습니다. 화면은 그대로 쓰면 됩니다."><span class="dot info"></span>모델 받는 중${s.prepare.label ? ` · ${s.prepare.label} ${Math.round((s.prepare.progress || 0) * 100)}%` : ""}</a>` : ""}
+      ${s.offline ? html`<a class="pill-dark" href="/settings" title="인터넷 없이 실행 중입니다 — 외부 AI API 와 모델 내려받기를 쓰지 않습니다. 이 PC 의 모델·같은 망의 LLM 서버는 씁니다."><span class="dot warn"></span>오프라인</a>` : ""}
+      ${s.prepare && s.prepare.running ? html`<a class="pill-dark" href="/settings" title="이 폴더만으로 인터넷 없이 켜지도록 모델을 뒤에서 받고 있습니다. 화면은 그대로 쓰면 됩니다."><span class="dot info"></span>모델 받는 중${s.prepare.label ? ` · ${s.prepare.label} ${Math.round((s.prepare.progress || 0) * 100)}%` : ""}</a>` : ""}
       ${st.state === "ready" ? "" : html`<span class="pill-dark" title="임베딩 ${s.embedding.active} — ${st.message}"><span class="dot ${cls}"></span>검색 모델 · ${text}</span>`}
-      <a class="pill-dark" href="#/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}"><span class="dot ${aiCls}"></span>${aiText}</a>`);
+      <a class="pill-dark" href="/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}"><span class="dot ${aiCls}"></span>${aiText}</a>`);
     renderAiStrip(caps, aiOn);
     if (st.state === "downloading" || s.job || (s.prepare && s.prepare.running)) statusTimer = setTimeout(renderStatus, 2500);
   } catch {
@@ -190,12 +199,12 @@ function stripClosed() {
 }
 function renderAiStrip(caps, aiOn) {
   const box = $("#ai-strip");
-  if (caps.all || stripClosed() || parseHash().path === "/settings") return mount(box, "");
+  if (caps.all || stripClosed() || parseRoute().path === "/settings") return mount(box, "");
   const names = caps.blocked.map((x) => x.replace(/\(AI.*?\)| AI.*$/g, "")).join("·");
   mount(box, html`<div class="ai-strip"><div class="ai-strip-in">
     <span class="ai-strip-text" title="제한된 AI 기능: ${names}">${icon("lock")} <b>${aiOn ? "선택한 AI 를 지금 쓸 수 없습니다" : "AI 연결 안 됨"}</b>
       <span class="muted"> — AI 기능 ${caps.blocked.length}개는 잠기고, 초안·검색·달력·개인정보는 그대로 씁니다</span></span>
-    <a href="#/settings">AI 연결하기 →</a>
+    <a href="/settings">AI 연결하기 →</a>
     <button class="ai-strip-close" id="ai-strip-close" aria-label="안내 닫기" title="닫기(이 탭에서)">✕</button></div></div>`);
   $("#ai-strip-close").onclick = () => {
     try { sessionStorage.setItem(STRIP_KEY, "1"); } catch { /* 저장 못 해도 지금은 닫는다 */ }
@@ -210,14 +219,14 @@ let clobbered = 0;
 
 async function route() {
   const seq = ++navSeq;
-  const { path, query } = parseHash();
+  const { path, query } = parseRoute();
   const found = ROUTES.map(([re, mod, key]) => [path.match(re), mod, key]).find(([m]) => m);
   if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
   closeMenus();
   closeDrawer();
   const main = $("#main");
   if (!found) {
-    mount(main, html`<div class="empty">없는 화면입니다. <a href="#/">처음으로</a></div>`);
+    mount(main, html`<div class="empty">없는 화면입니다. <a href="/">처음으로</a></div>`);
     return;
   }
   const [m, mod] = found;
@@ -227,7 +236,7 @@ async function route() {
   if (seq !== navSeq) return;
   if (!pid) currentProject = null;
   if (pid && !currentProject) {
-    mount(main, html`<div class="empty">프로젝트를 찾을 수 없습니다. <a href="#/">프로젝트 목록</a></div>`);
+    mount(main, html`<div class="empty">프로젝트를 찾을 수 없습니다. <a href="/">프로젝트 목록</a></div>`);
     renderNav(path);
     return;
   }
@@ -298,7 +307,7 @@ async function start() {
   };
   $("#rail-btn").onclick = () => {
     writePref("baton.rail", readPref("baton.rail") === "off" ? "on" : "off");
-    renderNav(parseHash().path);
+    renderNav(parseRoute().path);
   };
   $("#theme-btn").onclick = () => {
     const dark = document.documentElement.dataset.theme !== "dark";
@@ -317,9 +326,14 @@ async function start() {
   document.addEventListener("keydown", closeMenus);
   window.addEventListener("baton:auth-required", () => gate());
   window.addEventListener("baton:status", () => renderStatus());
-  window.addEventListener("hashchange", () => setTimeout(renderStatus, 0), { once: false });
+  if (/^#\//.test(location.hash)) setUrl(location.hash.slice(1));  // 예전 주소(/#/admin)로 저장해 둔 링크도 그대로 열린다
+  const moved = () => setTimeout(renderStatus, 0);
+  window.addEventListener(NAV_EVENT, moved);
+  window.addEventListener("popstate", moved);
   if (!(await gate())) return;
-  window.addEventListener("hashchange", route);
+  window.addEventListener(NAV_EVENT, route);
+  window.addEventListener("popstate", route);
+  document.addEventListener("click", followLink);
   renderStatus();
   route();
 }

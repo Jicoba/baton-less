@@ -14,7 +14,7 @@ function currentStep(p) {
 }
 
 export function nextAction(p) {
-  const base = `#/p/${p.id}`;
+  const base = `/p/${p.id}`;
   const s = p.stats;
   const st = p.handover?.status;
   if (p.job) return { title: "자료를 처리하는 중입니다", desc: "끝나면 다음 할 일을 알려 드립니다.", href: base, label: "진행 보기" };
@@ -48,15 +48,15 @@ export function renderRail(box, p) {
       </div>
     </section>
     <div class="rail-bento">
-      <a href="#/p/${p.id}"><b>${fmtNum(s.done)}</b><span>읽은 문서</span></a>
-      <a href="#/p/${p.id}/pii"><b>${fmtNum(s.pii)}</b><span>개인정보</span></a>
-      <a href="#/p/${p.id}/questions"><b>${fmtNum(p.questions_open || 0)}</b><span>답 기다리는 질문</span></a>
-      <a href="#/p/${p.id}/handover"><b>${h ? `${fmtNum(h.version_no)}판` : "없음"}</b><span>인수인계서</span></a>
+      <a href="/p/${p.id}"><b>${fmtNum(s.done)}</b><span>읽은 문서</span></a>
+      <a href="/p/${p.id}/pii"><b>${fmtNum(s.pii)}</b><span>개인정보</span></a>
+      <a href="/p/${p.id}/questions"><b>${fmtNum(p.questions_open || 0)}</b><span>답 기다리는 질문</span></a>
+      <a href="/p/${p.id}/handover"><b>${h ? `${fmtNum(h.version_no)}판` : "없음"}</b><span>인수인계서</span></a>
     </div>
     <section class="rail-links">
       <h3>자료 탐색</h3>
-      <a href="#/p/${p.id}/search">${icon("search")}<span>검색 — 뜻과 낱말로 찾기</span></a>
-      <a href="#/p/${p.id}/brain">${icon("graph")}<span>Brain — 연결 따라가기</span></a>
+      <a href="/p/${p.id}/search">${icon("search")}<span>검색 — 뜻과 낱말로 찾기</span></a>
+      <a href="/p/${p.id}/brain">${icon("graph")}<span>Brain — 연결 따라가기</span></a>
     </section>
   </div>`);
 }

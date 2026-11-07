@@ -4,6 +4,7 @@ import { api, waitJob } from "../api.js";
 import { aiLock, capabilities, showSource } from "../ai.js";
 import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, icon, modal, mount, progressBar, raw, splitPath, toast, pageChip, fmtDate, fmtNum } from "../ui.js";
 import { buildGraph, docDate, docLinks } from "./brain_model.js";
+import { go, setUrl } from "../nav.js";
 
 const DEID_LABEL = { pdf: "비식별 PDF", hwp: "비식별 한글(HWPX)", hwpx: "비식별 한글(HWPX)", docx: "비식별 한글(HWPX)", odt: "비식별 한글(HWPX)", pptx: "비식별 한글(HWPX)",
   xlsx: "비식별 엑셀", xlsm: "비식별 엑셀", csv: "비식별 CSV" };
@@ -79,15 +80,15 @@ export async function render(main, { params, query, project, refreshNav }) {
       const g = await graph();
       const l = docLinks(g, `d:${did}`);
       const group = (title, nodes, sub) => (nodes.length ? html`<div class="side-group-label">${title} <span class="n">${nodes.length}</span></div>
-        <div class="side-links">${nodes.slice(0, 8).map((n) => html`<a class="side-a" href="#/p/${pid}/brain?node=${encodeURIComponent(n.id)}" title="${n.full}">${n.label}${sub ? html`<span class="s">${sub(n)}</span>` : ""}</a>`)}</div>
+        <div class="side-links">${nodes.slice(0, 8).map((n) => html`<a class="side-a" href="/p/${pid}/brain?node=${encodeURIComponent(n.id)}" title="${n.full}">${n.label}${sub ? html`<span class="s">${sub(n)}</span>` : ""}</a>`)}</div>
         ${nodes.length > 8 ? html`<span class="tiny faint">외 ${nodes.length - 8}개</span>` : ""}` : "");
       const total = l.topics.length + l.tasks.length + l.persons.length + l.related.length;
       paint(html`<h3>연결 <span class="n">${total}</span></h3>
         ${total ? "" : html`<span class="tiny faint">아직 이 문서를 근거로 쓴 항목이 없습니다.</span>`}
         ${group("근거로 쓰인 장", l.topics)}${group("이어진 업무", l.tasks, (t) => t.taskKind)}${group("나오는 관계자", l.persons)}
         ${l.related.length ? html`<div class="side-group-label">관련 문서 <span class="n">${l.related.length}</span></div>
-          <div class="side-links">${l.related.slice(0, 6).map((r) => html`<a class="side-a" href="#/p/${pid}/doc/${r.node.doc.id}" title="${r.reason}">${r.node.label}</a>`)}</div>` : ""}
-        <a class="tiny" href="#/p/${pid}/brain?node=d%3A${did}">Brain 에서 전체 보기 →</a>`);
+          <div class="side-links">${l.related.slice(0, 6).map((r) => html`<a class="side-a" href="/p/${pid}/doc/${r.node.doc.id}" title="${r.reason}">${r.node.label}</a>`)}</div>` : ""}
+        <a class="tiny" href="/p/${pid}/brain?node=d%3A${did}">Brain 에서 전체 보기 →</a>`);
     } catch {
       paint(html`<h3>연결</h3><span class="tiny faint">연결 정보를 불러오지 못했습니다.</span>`);
     }
@@ -228,7 +229,7 @@ export async function render(main, { params, query, project, refreshNav }) {
       <div class="page-head obj-head">
         <div style="min-width:0">
           <div class="row obj-crumb">${pageChip("viewer")}${fmtBadge(doc.ext)}
-            <a href="#/p/${pid}">← 문서 목록</a>${q ? html`<a href="#/p/${pid}/search?q=${encodeURIComponent(q)}">검색 결과로</a>` : ""}</div>
+            <a href="/p/${pid}">← 문서 목록</a>${q ? html`<a href="/p/${pid}/search?q=${encodeURIComponent(q)}">검색 결과로</a>` : ""}</div>
           <h1 class="obj-title">${doc.filename}</h1>
         </div>
         <div class="actions">
@@ -239,7 +240,7 @@ export async function render(main, { params, query, project, refreshNav }) {
             <button class="${view === "md" ? "on" : ""}" data-v="md">마크다운</button>
             <button class="${view === "summary" ? "on" : ""}" data-v="summary">AI 요약</button>
           </div>
-          <a class="btn" href="#/p/${doc.project_id}/brain?node=d%3A${did}" title="이 문서가 어떤 주제·업무·문서와 이어지는지 봅니다">관계 보기</a>
+          <a class="btn" href="/p/${doc.project_id}/brain?node=d%3A${did}" title="이 문서가 어떤 주제·업무·문서와 이어지는지 봅니다">관계 보기</a>
           <button class="btn" id="compare-btn">다른 판과 비교</button>
         </div>
       </div>
@@ -268,7 +269,7 @@ export async function render(main, { params, query, project, refreshNav }) {
         el.classList.remove("flash");
         el.getBoundingClientRect();
         el.classList.add("flash");
-      } else location.hash = `#/p/${pid}/doc/${did}?seg=${ord}&view=raw`;
+      } else go(`/p/${pid}/doc/${did}?seg=${ord}&view=raw`);
     }));
     fillLinks();
     $$("#view-tabs button").forEach((b) => (b.onclick = () => {
@@ -277,7 +278,7 @@ export async function render(main, { params, query, project, refreshNav }) {
       if (view === "deid") qs.set("deid", "1");
       if (view === "md" || view === "preview" || view === "raw") qs.set("view", view);
       if (targetSeg !== null) qs.set("seg", targetSeg);
-      history.replaceState(null, "", `#/p/${pid}/doc/${did}${qs.toString() ? "?" + qs : ""}`);
+      setUrl(`/p/${pid}/doc/${did}${qs.toString() ? "?" + qs : ""}`);
       load();
     }));
     $("#compare-btn").onclick = compareDialog;
@@ -293,7 +294,7 @@ export async function render(main, { params, query, project, refreshNav }) {
         const go = document.createElement("button");
         go.className = "btn sm seg-preview";
         go.textContent = "이 위치를 원본 모양으로 보기";
-        go.onclick = () => { view = "preview"; history.replaceState(null, "", `#/p/${pid}/doc/${did}?seg=${targetSeg}&view=preview`); draw(); };
+        go.onclick = () => { view = "preview"; setUrl(`/p/${pid}/doc/${did}?seg=${targetSeg}&view=preview`); draw(); };
         el.querySelector(".txt")?.appendChild(go);
       }
     }
@@ -307,7 +308,7 @@ export async function render(main, { params, query, project, refreshNav }) {
     const box = $("#similar-box");
     if (!box || !similar.length) return;
     mount(box, html`<div class="notice" style="margin-bottom:12px">이름이 비슷한 문서가 있습니다(다른 판일 수 있음):
-      ${similar.map((d, i) => html`${i ? " · " : " "}<a href="#/p/${pid}/compare/${d.id}/${did}">${splitPath(d.rel_path)[1]}와 비교</a>`)}</div>`);
+      ${similar.map((d, i) => html`${i ? " · " : " "}<a href="/p/${pid}/compare/${d.id}/${did}">${splitPath(d.rel_path)[1]}와 비교</a>`)}</div>`);
   }
 
   async function compareDialog() {
@@ -328,7 +329,7 @@ export async function render(main, { params, query, project, refreshNav }) {
       $("#cmp-form", body).onsubmit = (e) => {
         e.preventDefault();
         close();
-        location.hash = `#/p/${pid}/compare/${$("#cmp-doc", body).value}/${did}?deid=${$("#cmp-deid", body).checked ? 1 : 0}`;
+        go(`/p/${pid}/compare/${$("#cmp-doc", body).value}/${did}?deid=${$("#cmp-deid", body).checked ? 1 : 0}`);
       };
     });
   }

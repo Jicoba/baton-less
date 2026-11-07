@@ -48,10 +48,10 @@ export async function render(main, { project, refreshNav }) {
         <div>${pageChip("home")}<div class="eyebrow">${info.task || project.name}${info.predecessor ? ` · 전임자 ${info.predecessor}` : ""}</div>
           <h1>후임자 홈</h1>
           <p class="sub">오늘(${h.today}) 기준으로 게시된 인수인계서에서 할 일을 모았습니다. ${h.has_date ? `인계일은 ${h.start} 입니다.` : "인계일은 아직 적혀 있지 않습니다."} 카드나 출처를 누르면 원문이 보입니다.</p>
-          <a class="tiny" href="#/p/${pid}/handover">전임자이신가요? 인수인계서 고치기 →</a></div>
+          <a class="tiny" href="/p/${pid}/handover">전임자이신가요? 인수인계서 고치기 →</a></div>
         <div class="actions"><a class="btn" href="/api/projects/${pid}/calendar.ics" title="Outlook·구글·네이버 달력으로 가져오기">${icon("calendar")}내 달력에 넣기</a>
           <a class="btn" href="/api/projects/${pid}/handover/contacts.xlsx">연락망(엑셀)</a>
-          <a class="btn" href="#/p/${pid}/qa">질의응답</a><a class="btn" href="#/p/${pid}/manual">업무매뉴얼</a></div>
+          <a class="btn" href="/p/${pid}/qa">질의응답</a><a class="btn" href="/p/${pid}/manual">업무매뉴얼</a></div>
       </div>
       ${previewNotice({ ...project, handover: h.published ? { published_version: 1 } : project.handover })}
       ${acks?.acknowledged ? html`<div class="next-step"><div><b>인수 확인을 마쳤습니다</b><span class="muted"> — ${acks.acknowledged_by} · ${acks.acknowledged_at}. 이제 완료 보고를 올리세요.</span></div>
@@ -77,9 +77,9 @@ export async function render(main, { project, refreshNav }) {
           })}</div>
         </section>` : ""}
         ${h.months.map((m, k) => html`<section class="card span-4"><div class="card-head"><h2>${m.month}월</h2><span class="badge ${k === 0 ? "dark" : "outline"}">${k === 0 ? "이번 달" : "다음 달"}</span>
-            <span class="right count">${m.items.length}건</span><a class="btn ghost sm" href="#/p/${pid}/calendar">달력 →</a></div>
+            <span class="right count">${m.items.length}건</span><a class="btn ghost sm" href="/p/${pid}/calendar">달력 →</a></div>
           ${m.items.length ? html`<ul class="cal-list scroll-list">${m.items.map((it) => row(it, it.display?.replace(/^.*?월\s*/, "") || ""))}</ul>` : html`<div class="small muted">자료에 적힌 일정이 없습니다.</div>`}</section>`)}
-        <section class="card span-4"><div class="card-head"><h2>전임자 질문함</h2><a class="right btn ghost sm" href="#/p/${pid}/questions">열기 →</a></div>
+        <section class="card span-4"><div class="card-head"><h2>전임자 질문함</h2><a class="right btn ghost sm" href="/p/${pid}/questions">열기 →</a></div>
           <div class="grid-3" style="gap:8px">${[["답 기다림", h.questions.open], ["답함", h.questions.answered], ["반영", h.questions.applied]].map(([l, n]) => html`
             <div class="ho-metric" style="display:grid;gap:2px"><b>${n}</b><span>${l}</span></div>`)}</div>
           <div class="tiny muted" style="margin-top:10px">자료에 없는 것은 질의응답에서 [전임자에게 묻기]로 넣거나 질문함에 직접 적습니다. 같은 PC·같은 망이 아니면 전임자에게 따로 전해 주세요.</div></section>

@@ -4,6 +4,7 @@ client·project 픽스처는 conftest.py 에 있다.
 """
 import io
 import zipfile
+from pathlib import Path
 
 from tests.conftest import MOCK
 
@@ -169,3 +170,21 @@ def test_upload_rules_skipped_and_project_limit(client, monkeypatch):
     r = client.post(f"/api/projects/{pid}/files", files=[big, ("paths", (None, "업무/큰.txt"))])
     assert r.status_code == 413 and "MAX_PROJECT_MB" in r.json()["detail"]
     client.delete(f"/api/projects/{pid}")
+
+
+def test_screen_addresses_open_the_app(client):
+    """화면 주소를 직접 넣거나 새로 고쳐도 앱이 열리고, 화면이 아닌 주소는 404 다."""
+    for path in ("/", "/brain", "/settings", "/admin", "/p/1", "/p/1/handover", "/p/1/doc/3?seg=2", "/p/1/compare/2/3"):
+        r = client.get(path)
+        assert r.status_code == 200 and 'src="/static/js/app.js"' in r.text, path
+    assert client.get("/없는주소").status_code == 404
+    assert client.get("/api/없는주소").status_code == 404
+
+
+def test_links_use_real_paths():
+    """주소에 # 을 쓰지 않는다 — 옮기는 일은 web/js/nav.js 를 거친다."""
+    web = Path(__file__).parents[1] / "web"
+    for f in [web / "index.html", *web.rglob("*.js")]:
+        text = f.read_text(encoding="utf-8")
+        assert "location.hash =" not in text and "hashchange" not in text, f.name
+        assert 'href="#/' not in text and "`#/" not in text and '"#/"' not in text, f.name

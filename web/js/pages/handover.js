@@ -124,7 +124,7 @@ export async function render(main, { project, refreshNav }) {
         : ["게시했습니다 — 이제 후임자에게 넘겨 주세요", "게시만으로는 후임자에게 알림이 가지 않습니다."];
     return html`<div class="next-step" style="margin:12px 0 4px">
       <div><b>${title}</b><span class="muted"> — ${note} 이어받은 분은 이 화면을 고치지 말고 [후임자 홈]을 쓰세요.</span></div>
-      <div class="row" style="gap:8px"><button class="btn ${h.status === "published" ? "primary" : ""}" id="handoff">후임자에게 넘기는 방법</button><a class="btn" href="#/p/${pid}/home">후임자 홈</a></div></div>`;
+      <div class="row" style="gap:8px"><button class="btn ${h.status === "published" ? "primary" : ""}" id="handoff">후임자에게 넘기는 방법</button><a class="btn" href="/p/${pid}/home">후임자 홈</a></div></div>`;
   }
 
   // 진행 상태: 한 장에 — 단계 · 다음 할 일 · 숫자 몇 개 · 인계 정보(눌러서 고침)
@@ -196,7 +196,7 @@ export async function render(main, { project, refreshNav }) {
         <div><h2>한눈에 보기</h2><p class="small muted">섹션 ${sections.length}개 · 항목 ${total}개. 카드를 누르면 그 섹션을 봅니다. 맞으면 왼쪽 칸에 표시하세요.</p></div>
         ${flagged ? html`<button type="button" class="btn primary" data-view="${QUEUE}">먼저 확인할 곳 ${flagged}개 보기 →</button>` : html`<span class="flag ok">확인할 곳이 없습니다</span>`}
       </div>
-      ${project.questions_open ? html`<a class="ho-glance-note small" href="#/p/${pid}/questions">전임자 질문 ${project.questions_open}개가 답을 기다립니다 →</a>` : ""}
+      ${project.questions_open ? html`<a class="ho-glance-note small" href="/p/${pid}/questions">전임자 질문 ${project.questions_open}개가 답을 기다립니다 →</a>` : ""}
       ${groupSections(sections, h.section_info).map((g) => html`<h3 class="ho-group-title">${g.name}</h3>
         <div class="ho-cards">${g.rows.map(({ sec }) => glanceCard(sec))}</div>`)}
     </div>`;
@@ -357,7 +357,7 @@ export async function render(main, { project, refreshNav }) {
     return html`<div class="ho-months" role="group" aria-label="달 고르기">
         <button type="button" class="chip ${month ? "" : "on"}" data-month="0">전체</button>
         ${each.map((g) => html`<button type="button" class="chip ${month === (g.month || -1) ? "on" : ""}" data-month="${g.month || -1}">${g.month ? `${g.month}월` : NO_MONTH} <span class="n">${g.rows.length}</span></button>`)}
-        <span class="spacer"></span><a class="btn ghost sm" href="#/p/${pid}/calendar">${icon("calendar")}달력으로 보기</a>
+        <span class="spacer"></span><a class="btn ghost sm" href="/p/${pid}/calendar">${icon("calendar")}달력으로 보기</a>
       </div>
       <div class="ho-timeline">${(shown.length ? shown : groups).map((g) => html`<div class="ho-month">
         <div class="ho-month-h"><b>${g.month ? `${g.month}월` : NO_MONTH}</b><span class="tiny muted">${g.rows.length}건</span></div>
@@ -423,7 +423,7 @@ export async function render(main, { project, refreshNav }) {
       <div class="ho-group-h"><b class="small">${KIND_LABEL[k] || k}</b><span class="tiny muted">${list.length}건</span></div>
       <div class="ho-items">${list.map(([it, ii]) => {
         const d = parseDocRow(it);
-        const open = it.data?.document_id ? html`<a class="btn ghost sm" href="#/p/${pid}/doc/${it.data.document_id}">원문 보기</a>` : "";
+        const open = it.data?.document_id ? html`<a class="btn ghost sm" href="/p/${pid}/doc/${it.data.document_id}">원문 보기</a>` : "";
         return shell(si, it, ii, html`<span class="ho-doc">${docIcon(d.ext)}<span class="ho-doc-main"><b class="clip">${d.title}</b><span class="tiny muted clip">${d.path}</span></span></span>`, "", open);
       })}</div></div>`)}`;
   }
@@ -849,7 +849,7 @@ export async function render(main, { project, refreshNav }) {
     try { opts = await aiOptions(true); } catch (err) { return toast(err.message, true); }
     modal(only ? (only.length > 1 || !sections.some((x) => x.key === only[0]) ? "섹션 만들기" : "섹션 다시 만들기") : (h.exists ? "초안 다시 만들기" : "인수인계서 초안 만들기"), (body, close) => {
       mount(body, html`<form id="gen-form" class="stack" style="gap:12px">
-        ${caps?.features?.draft && !caps.features.draft.available ? html`<div class="notice small"><b>AI 없이 바로 만들 수 있습니다.</b> 자료의 문장·날짜·연락처를 그대로 정리합니다. 문장 다듬기만 AI 연결이 필요합니다. <a href="#/settings">AI 설정 →</a></div>` : ""}
+        ${caps?.features?.draft && !caps.features.draft.available ? html`<div class="notice small"><b>AI 없이 바로 만들 수 있습니다.</b> 자료의 문장·날짜·연락처를 그대로 정리합니다. 문장 다듬기만 AI 연결이 필요합니다. <a href="/settings">AI 설정 →</a></div>` : ""}
         <div class="field"><label for="gen-ai">쓸 AI</label>${aiSelect("gen-ai", opts, "", "draft")}
           <div class="tiny muted" id="gen-ai-note"></div></div>
         ${only ? html`<div class="small">만들 섹션: <b>${only.map((k) => h.section_info?.[k]?.title || k).join(", ")}</b> — 다른 섹션(고친 내용 포함)은 그대로 둡니다.</div>` : html`

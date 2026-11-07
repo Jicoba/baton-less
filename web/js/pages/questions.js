@@ -113,7 +113,7 @@ export async function render(main, { project, refreshNav }) {
           ${q.answered_at ? html`<span>${fmtDate(q.answered_at)}</span>` : ""}</div>` : ""}
         <div class="row q-foot">${q.status === "answered" ? who : ""}<span class="spacer"></span>
           ${q.status === "answered" ? html`<button class="btn primary sm" data-apply="${q.id}">인수인계서에 반영</button>` : ""}
-          ${q.status === "applied" ? html`<a class="btn ghost sm" href="#/p/${pid}/handover">인수인계서에서 보기 →</a>` : ""}
+          ${q.status === "applied" ? html`<a class="btn ghost sm" href="/p/${pid}/handover">인수인계서에서 보기 →</a>` : ""}
           ${next}</div>`}`);
     bindDetail(q, box);
   }

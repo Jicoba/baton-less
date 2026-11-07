@@ -1,11 +1,12 @@
 // Brain(지식 그래프) 화면: 왼쪽 탐색·필터 · 가운데 그래프 · 오른쪽 상세. 기존 API 만 읽는다(저장하는 것은 브라우저의 노드 위치뿐).
-// 주소: #/brain(전체 프로젝트) · #/p/{id}/brain(한 프로젝트) · ?node=d:3(고른 노드).
+// 주소: /brain(전체 프로젝트) · /p/{id}/brain(한 프로젝트) · ?node=d:3(고른 노드).
 import { api } from "../api.js";
 import { $, debounce, fmtDate, fmtNum, html, icon, mount, toast } from "../ui.js";
 import { createCanvas } from "./brain_canvas.js";
 import { renderInspector } from "./brain_inspector.js";
 import { layoutView } from "./brain_layout.js";
 import { ancestorsOf, buildGraph, computeView, keywordList, NODE_TYPES, recentDocs, REL_TYPES, searchNodes, summarize } from "./brain_model.js";
+import { setUrl } from "../nav.js";
 
 const CACHE_MS = 20000;
 const LOAD_AT_ONCE = 4;
@@ -198,7 +199,7 @@ export function render(main, { params, query }) {
     const noHandover = scopeNodes.filter((n) => !n.hasHandover);
     if (S.g && noHandover.length && scopeNodes.some((n) => n.project.stats.documents)) {
       if (scopePid !== null) {
-        notes.push(html`<div class="bn-note">인수인계서 초안이 아직 없어 프로젝트·폴더·문서만 보입니다. 초안을 만들면 주제·업무·관계자 연결이 생깁니다. <a href="#/p/${scopePid}/handover">인수인계서로</a></div>`);
+        notes.push(html`<div class="bn-note">인수인계서 초안이 아직 없어 프로젝트·폴더·문서만 보입니다. 초안을 만들면 주제·업무·관계자 연결이 생깁니다. <a href="/p/${scopePid}/handover">인수인계서로</a></div>`);
       } else if (noHandover.length === scopeNodes.length) {
         notes.push(html`<div class="bn-note">아직 인수인계서 초안이 없어 프로젝트·폴더·문서만 보입니다.</div>`);
       }
@@ -241,12 +242,12 @@ export function render(main, { params, query }) {
   function renderEmpty() {
     if (!S.g) return;
     if (!S.projects.length) {
-      return showEmpty(html`<div class="big">등록된 프로젝트가 없습니다</div><p>업무 폴더를 올리면 자료 사이의 관계가 여기에 그려집니다.</p><a class="btn primary" href="#/">프로젝트 만들기</a>`);
+      return showEmpty(html`<div class="big">등록된 프로젝트가 없습니다</div><p>업무 폴더를 올리면 자료 사이의 관계가 여기에 그려집니다.</p><a class="btn primary" href="/">프로젝트 만들기</a>`);
     }
     const total = (S.summary?.types.document || 0) + (S.summary?.skipped || 0);
     if (!total) {
       return showEmpty(html`<div class="big">문서가 없습니다</div><p>자료를 올리고 처리가 끝나면 폴더·문서가 그래프에 나타납니다.</p>
-        ${scopePid !== null ? html`<a class="btn primary" href="#/p/${scopePid}">자료 올리러 가기</a>` : html`<a class="btn primary" href="#/">프로젝트 목록</a>`}`);
+        ${scopePid !== null ? html`<a class="btn primary" href="/p/${scopePid}">자료 올리러 가기</a>` : html`<a class="btn primary" href="/">프로젝트 목록</a>`}`);
     }
     if (!S.view.nodes.length) {
       return showEmpty(html`<div class="big">조건에 맞는 노드가 없습니다</div><p>필터를 풀면 다시 보입니다.</p><button class="btn" id="bn-clear-filters">필터 풀기</button>`), $("#bn-clear-filters").addEventListener("click", resetFilters);
@@ -271,8 +272,8 @@ export function render(main, { params, query }) {
     const brand = html`<div class="bn-brand"><h2>Brain</h2><span>지식 그래프</span><button class="close-btn bn-close" data-left-close aria-label="탐색·필터 닫기">✕</button></div>`;
     const docTotal = S.projects.reduce((n, p) => n + (p.stats?.documents || 0), 0);
     const projectList = html`<div class="bn-projects">
-      <a class="bn-project ${scopePid === null ? "on" : ""}" href="#/brain" aria-current="${scopePid === null ? "page" : null}"><span class="t">전체 프로젝트</span><span class="n">${fmtNum(docTotal)}</span></a>
-      ${S.projects.map((p) => html`<a class="bn-project ${scopePid === p.id ? "on" : ""}" href="#/p/${p.id}/brain" aria-current="${scopePid === p.id ? "page" : null}" title="${p.name}">
+      <a class="bn-project ${scopePid === null ? "on" : ""}" href="/brain" aria-current="${scopePid === null ? "page" : null}"><span class="t">전체 프로젝트</span><span class="n">${fmtNum(docTotal)}</span></a>
+      ${S.projects.map((p) => html`<a class="bn-project ${scopePid === p.id ? "on" : ""}" href="/p/${p.id}/brain" aria-current="${scopePid === p.id ? "page" : null}" title="${p.name}">
         <span class="t">${p.name}</span><span class="n">${fmtNum(p.stats?.documents)}</span></a>`)}
     </div>`;
     if (!s) {
@@ -456,7 +457,7 @@ export function render(main, { params, query }) {
     S.sel = id;
     if (id && doReveal && reveal(id)) applyView();
     canvas.select(id);
-    history.replaceState(null, "", `#${path}${id ? `?node=${encodeURIComponent(id)}` : ""}`);
+    setUrl(`${path}${id ? `?node=${encodeURIComponent(id)}` : ""}`);
     renderRight();
     const narrow = matchMedia(NARROW).matches;
     if (id && narrow) bn.classList.add("right-open");
@@ -478,7 +479,7 @@ export function render(main, { params, query }) {
     S.focusPins = {};
     S.sel = id;
     applyView({ fitView: true });
-    history.replaceState(null, "", `#${path}?node=${encodeURIComponent(id)}`);
+    setUrl(`${path}?node=${encodeURIComponent(id)}`);
     renderRight();
   }
 

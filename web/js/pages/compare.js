@@ -1,6 +1,7 @@
 // 문서 비교(신구대조): 왼쪽(이전) ↔ 오른쪽(이후)을 문단·표 행 단위로 맞대고, 바뀐 글자와 표 칸을 강조한다
 import { api } from "../api.js";
 import { $, $$, esc, fmtBadge, html, mount, raw, toast, pageChip } from "../ui.js";
+import { go, setUrl } from "../nav.js";
 
 const OP = { change: ["warn", "바뀜"], insert: ["ok", "더해짐"], delete: ["fail", "빠짐"], equal: ["muted", "같음"] };
 
@@ -19,7 +20,7 @@ export async function render(main, { params, query }) {
       const res = await api.get(`/documents/${a}/compare/${b}?deid=${deid}`);
       draw(res);
     } catch (err) {
-      mount(main, html`<div class="notice fail">${err.message} <a href="#/p/${pid}">문서 목록</a></div>`);
+      mount(main, html`<div class="notice fail">${err.message} <a href="/p/${pid}">문서 목록</a></div>`);
     }
   }
 
@@ -35,12 +36,12 @@ export async function render(main, { params, query }) {
   function draw(res) {
     const c = res.counts;
     const rows = onlyChanges ? res.rows.filter((r) => r.op !== "equal") : res.rows;
-    const sync = () => history.replaceState(null, "", `#/p/${pid}/compare/${a}/${b}?deid=${deid ? 1 : 0}&all=${onlyChanges ? 0 : 1}`);
+    const sync = () => setUrl(`/p/${pid}/compare/${a}/${b}?deid=${deid ? 1 : 0}&all=${onlyChanges ? 0 : 1}`);
     sync();
     mount(main, html`
       <div class="page-head">
         <div style="min-width:0">
-          <div class="small"><a href="#/p/${pid}/doc/${b}">← 문서로</a> · <a href="#/p/${pid}">문서 목록</a></div>
+          <div class="small"><a href="/p/${pid}/doc/${b}">← 문서로</a> · <a href="/p/${pid}">문서 목록</a></div>
           ${pageChip("compare")}<h1 style="margin-top:6px">문서 비교(신구대조)</h1>
           <p class="sub">문단·표 행을 맞대고 바뀐 글자(<mark class="del">빠진 글자</mark> <mark class="ins">더한 글자</mark>)와 바뀐 표 칸을 보여 줍니다. 비슷한 정도 ${Math.round(res.similarity * 100)}%</p>
         </div>
@@ -62,7 +63,7 @@ export async function render(main, { params, query }) {
         ${raw(rows.map((r) => side(r, "left", r.op) + side(r, "right", r.op)).join(""))}
       </div>
       ${rows.length ? "" : html`<div class="empty">바뀐 곳이 없습니다.</div>`}`);
-    $("#swap").onclick = () => { location.hash = `#/p/${pid}/compare/${b}/${a}?deid=${deid ? 1 : 0}`; };
+    $("#swap").onclick = () => { go(`/p/${pid}/compare/${b}/${a}?deid=${deid ? 1 : 0}`); };
     $$("#deid-tabs button").forEach((btn) => (btn.onclick = () => { deid = btn.dataset.v === "1"; load(); }));
     $("#only-changes").onchange = (e) => { onlyChanges = e.target.checked; draw(res); };
   }

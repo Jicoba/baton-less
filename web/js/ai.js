@@ -27,7 +27,7 @@ export function aiLock(caps, feature, { compact = false } = {}) {
   if (compact) return html`<span class="lock" title="${f.reason}">${icon("lock")}AI 연결 필요</span>`;
   return html`<div class="notice dark small" style="display:flex;gap:10px;align-items:flex-start">${icon("lock")}
     <div><b>${f.label} — AI 연결이 필요합니다.</b> <span style="opacity:.8">${f.reason}</span><br>${f.alternative}
-      <a href="#/settings">AI 설정 →</a></div></div>`;
+      <a href="/settings">AI 설정 →</a></div></div>`;
 }
 const DOC_KIND = { official: "공식문서", memo: "개인메모", reference: "참고자료", email: "업무메일", external: "외부자료",
   unknown: "미분류", handover: "인수인계서", source: "원문", interview: "전임자 답변" };
@@ -91,9 +91,9 @@ export function showSource(pid, c, statement = "") {
         ${c.quote ? html`<blockquote class="quote">${quote}</blockquote>` : html`<div class="muted small">인용문이 없습니다.</div>`}
         ${statement ? html`<div><div class="tiny faint" style="margin-bottom:4px">이 근거로 쓴 문장</div><div class="small">${statement}</div></div>` : ""}
         <div class="stack" style="gap:8px">
-          ${c.document_id ? html`<a class="btn primary" id="src-open" data-src-go href="#/p/${pid}/doc/${c.document_id}?seg=${c.seg || 0}&q=${encodeURIComponent(words)}">원문에서 보기</a>
-            <a class="btn" data-src-go href="#/p/${pid}/doc/${c.document_id}?seg=${c.seg || 0}&view=preview">원본 모양으로 보기</a>
-            <a class="btn" data-src-go href="#/p/${pid}/brain?node=d%3A${c.document_id}">이 문서의 관계 보기</a>` : ""}
+          ${c.document_id ? html`<a class="btn primary" id="src-open" data-src-go href="/p/${pid}/doc/${c.document_id}?seg=${c.seg || 0}&q=${encodeURIComponent(words)}">원문에서 보기</a>
+            <a class="btn" data-src-go href="/p/${pid}/doc/${c.document_id}?seg=${c.seg || 0}&view=preview">원본 모양으로 보기</a>
+            <a class="btn" data-src-go href="/p/${pid}/brain?node=d%3A${c.document_id}">이 문서의 관계 보기</a>` : ""}
           ${pdfPage && c.document_id ? html`<a class="btn" href="/api/documents/${c.document_id}/original?inline=true#page=${pdfPage[1]}" target="_blank" rel="noopener">원본 PDF ${pdfPage[1]}쪽 열기 ↗</a>` : ""}
         </div>
       </div>`);
@@ -116,5 +116,5 @@ export function previewNotice(project) {
   if (h?.published_version) return "";
   return html`<div class="notice warn small" style="margin-bottom:20px">${h
     ? `아직 후임자에게 게시하지 않았습니다 — 전임자가 검토 중인 초안(v${h.version_no})으로 미리 보여 줍니다.`
-    : "아직 인수인계서 초안이 없습니다."} <a href="#/p/${project.id}/handover">인수인계서로 →</a></div>`;
+    : "아직 인수인계서 초안이 없습니다."} <a href="/p/${project.id}/handover">인수인계서로 →</a></div>`;
 }

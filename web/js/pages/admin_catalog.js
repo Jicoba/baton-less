@@ -103,7 +103,7 @@ export async function renderCatalog(box, view, { goTab }) {
         ${ORDER.map((k) => html`<option value="${k}" ${k === f.status ? "selected" : ""}>${statusLabel(k)}</option>`)}
       </select></div>
       <div style="min-width:0">
-        <div class="title"><b>${f.title}</b> ${f.data.roadmap ? html`<a class="badge info" href="#/admin?tab=roadmap" title="구현 단계">${f.data.roadmap}</a>` : ""} ${sourceBadge(f)}</div>
+        <div class="title"><b>${f.title}</b> ${f.data.roadmap ? html`<a class="badge info" href="/admin?tab=roadmap" title="구현 단계">${f.data.roadmap}</a>` : ""} ${sourceBadge(f)}</div>
         ${f.data.how ? html`<div class="how">적용: ${f.data.how}</div>` : ""}
         ${f.data.better ? html`<div class="better">개선: ${f.data.better}</div>` : ""}
         ${f.data.note ? html`<div class="note">${f.data.note}</div>` : ""}
@@ -136,7 +136,7 @@ export async function renderCatalog(box, view, { goTab }) {
       <div class="card" style="margin-top:18px">
         <div class="card-head"><h2>${cur.title}</h2><span class="badge outline">${cur.runs}</span>
           <span class="badge ${cur.ai ? "info" : "muted"}">${cur.ai ? `AI: ${cur.ai}` : "AI 쓰지 않음"}</span>
-          <span class="spacer"></span>${demoId != null ? cur.screens.map(([path, label]) => html`<a class="btn sm" href="#/p/${demoId}${path}">${label} 화면 →</a>`) : ""}</div>
+          <span class="spacer"></span>${demoId != null ? cur.screens.map(([path, label]) => html`<a class="btn sm" href="/p/${demoId}${path}">${label} 화면 →</a>`) : ""}</div>
         <ul class="flow-does">${cur.does.map((d) => html`<li>${d}</li>`)}</ul>
         <h3 style="margin:18px 0 10px">쓰는 기술 ${tech.length}개</h3>
         <div class="tech-grid">${tech.map((s) => html`<div class="tech">
@@ -164,7 +164,7 @@ export async function renderCatalog(box, view, { goTab }) {
             ${items.map((s) => html`<tr class="clickable" data-edit="${s.id}">
               <td style="min-width:160px"><b>${s.title}</b> ${sourceBadge(s)}
                 ${s.data.why ? html`<div class="why">${s.data.why}</div>` : ""}
-                ${(s.data.refs || []).length ? html`<div class="chips" style="margin-top:4px">${s.data.refs.map((r) => html`<a class="badge outline" data-goref="${r}" href="#/admin?tab=refs">${refs[r]?.title?.split(" — ")[0] || r}</a>`)}</div>` : ""}</td>
+                ${(s.data.refs || []).length ? html`<div class="chips" style="margin-top:4px">${s.data.refs.map((r) => html`<a class="badge outline" data-goref="${r}" href="/admin?tab=refs">${refs[r]?.title?.split(" — ")[0] || r}</a>`)}</div>` : ""}</td>
               <td class="small" style="min-width:180px">${s.data.role}</td>
               <td class="mono small nowrap">${s.version || ""}</td>
               <td class="small">${s.data.license || ""}</td>
@@ -197,7 +197,7 @@ export async function renderCatalog(box, view, { goTab }) {
               ${r.data.takeaway ? html`<div class="takeaway">가져온 점: ${r.data.takeaway}</div>` : ""}
               ${feats.length ? html`<div class="chips" style="margin-top:8px">
                 ${ORDER.map((k) => { const n = feats.filter((f) => f.status === k).length; return n ? html`<span class="badge ${BADGE[k]}">${statusLabel(k)} ${n}</span>` : ""; })}
-                <a class="small" href="#/admin?tab=cases" data-gocase="${r.id}">적용 현황 →</a></div>` : ""}
+                <a class="small" href="/admin?tab=cases" data-gocase="${r.id}">적용 현황 →</a></div>` : ""}
               <div class="links">${r.data.url ? ext(r.data.url) : ""}${(r.data.links || []).map((u) => ext(u))}</div>
             </div>`;
           })}</div>`;

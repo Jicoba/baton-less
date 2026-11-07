@@ -109,7 +109,7 @@ export async function render(main, { project, refreshNav }) {
         </section>
       </div>
       <div class="next-step" style="margin-top:20px"><div><b>다 살펴봤으면</b><span class="muted"> — 다음은 인수인계서 초안입니다.</span></div>
-        <a class="btn primary" href="#/p/${pid}/handover">인수인계서로 →</a></div>`);
+        <a class="btn primary" href="/p/${pid}/handover">인수인계서로 →</a></div>`);
     drawValues();
     bind();
   }
@@ -206,7 +206,7 @@ export async function render(main, { project, refreshNav }) {
           <div class="col"><h3>원문</h3>${segs.map((s) => html`<div class="line"><span class="tiny faint">${s.label}</span><br>${raw(marked(s))}</div>`)}</div>
           <div class="col"><h3>비식별</h3>${segs.map((s) => html`<div class="line"><span class="tiny faint">${s.label}</span><br>${raw(esc(s.deid_text).replace(/\[[^\[\]]{1,12}\]/g, (m) => `<span class="deid-token">${m}</span>`))}</div>`)}</div>
         </div>
-        <div class="foot"><a class="btn" href="#/p/${pid}/doc/${did}">원문 보기 화면으로</a><a class="btn primary" href="/api/documents/${did}/deidentified">내려받기</a><button class="btn" id="pv-close">닫기</button></div>`);
+        <div class="foot"><a class="btn" href="/p/${pid}/doc/${did}">원문 보기 화면으로</a><a class="btn primary" href="/api/documents/${did}/deidentified">내려받기</a><button class="btn" id="pv-close">닫기</button></div>`);
       $("#pv-close", body).onclick = close;
       body.querySelector('a[href^="#"]').addEventListener("click", close);
     }, { wide: true });

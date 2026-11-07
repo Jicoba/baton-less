@@ -59,10 +59,10 @@ def test_builtin_code_when_env_is_empty(anon, monkeypatch):
 def test_admin_screen_opens_only_by_address(anon):
     """일반 사용자 화면에는 들어가는 길이 없고, 주소 /admin 으로만 들어간다."""
     r = anon.get("/admin", follow_redirects=False)
-    assert r.status_code == 307 and r.headers["location"] == "/#/admin"
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
     web = Path(__file__).parents[1] / "web" / "js"
     shell = (web / "app.js").read_text(encoding="utf-8")
-    assert 'sideLink("/admin"' not in shell and 'href="#/admin' not in shell
+    assert 'sideLink("/admin"' not in shell and 'href="/admin' not in shell
     assert "관리자" not in (web / "pages" / "settings.js").read_text(encoding="utf-8")
     assert "관리자" not in (Path(__file__).parents[1] / "사용안내.html").read_text(encoding="utf-8")
 

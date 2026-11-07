@@ -65,7 +65,7 @@ export async function render(main, { project }) {
       <div class="page-head">
         <div>${pageChip("lab")}<h1>기능 시험실</h1>
           <p class="sub">기능 하나를 모델 여러 개로 같은 입력에 돌려 결과·속도·토큰을 나란히 봅니다. 시험 결과는 인수인계서·질문 기록에 저장하지 않습니다.
-            비교해 본 뒤 <a href="#/settings">AI 설정 → 기능별 AI</a>에서 기능마다 쓸 모델을 고르세요.</p></div>
+            비교해 본 뒤 <a href="/settings">AI 설정 → 기능별 AI</a>에서 기능마다 쓸 모델을 고르세요.</p></div>
       </div>
       <div class="card" style="margin-bottom:14px">
         <div class="tabs lab-tabs" role="tablist">${Object.entries(info.features).map(([k, l]) => html`
