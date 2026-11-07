@@ -360,9 +360,34 @@ def check_handover(db: Session) -> CheckResult:
     items = [it for r in results for it in r.items if "missing" not in it["flags"]]
     cited = sum(1 for it in items if it["citations"])
     conflicts = sum("conflict" in it["flags"] for it in items)
-    ok = len(results) == len(get_settings().handover.sections) and items and cited >= 0.9 * len(items)
+    ok = len(results) >= len(get_settings().handover.sections) and items and cited >= 0.9 * len(items)
     return CheckResult("ok" if ok else "fail", f"섹션 {len(results)}개 · 항목 {len(items)}개 · 출처 연결 {cited}개 "
                                                f"({100 * cited // max(len(items), 1)}%) · 충돌 표시 {conflicts}건 · {time.time() - t0:.1f}초")
+
+
+def check_dates(db: Session) -> CheckResult:
+    """날짜처럼 보이는 표현과 진짜 일정을 가른다(사용자가 겪은 오탐 포함)."""
+    from .handover.dates import find_dates
+
+    tasks = lambda t: [d for d in find_dates(t) if d.month and not d.is_doc_date]  # noqa: E731
+    false_dates = ["2/2", "개인정보보호법(시행 2024. 3. 15)", "Kanana (2.1~8B)", "3.5~4.5%", "공고 제2024-12-15호", "생년월일 1985. 3. 15."]
+    real_dates = ["2026. 3. 15.(금)까지 제출", "3/15까지 회신", "3. 16.~3. 27. 교육", "매년 6월 성과평가"]
+    wrong = [t for t in false_dates if tasks(t)] + [t for t in real_dates if not tasks(t)]
+    return CheckResult("fail" if wrong else "ok", f"틀림: {wrong}" if wrong else f"오탐 {len(false_dates)}건 걸러짐 · 일정 {len(real_dates)}건 찾음")
+
+
+def check_section_plan(db: Session) -> CheckResult:
+    """데모 자료로 업무별 섹션을 추천해 본다(저장하지 않음). AI·인터넷 없이 계산한다."""
+    from .handover import plan
+
+    p, skip = _demo(db)
+    if skip:
+        return skip
+    rec = plan.recommended(db, p)
+    titles = {s.key: s.title for s in plan.catalog()}
+    core = sum(s.core for s in plan.resolve(db, p))
+    ok = core == len(get_settings().handover.sections) and len(rec) >= 1
+    return CheckResult("ok" if ok else "fail", f"표준 서식 {core}개 + 추천 {len(rec)}개: {', '.join(titles[k] for k in rec) or '없음'}")
 
 
 def check_quality(db: Session) -> CheckResult:
@@ -591,6 +616,8 @@ def check_brain(db: Session) -> CheckResult:
 
 
 CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
+    "dates": ("일정 오탐 거르기", check_dates),
+    "section_plan": ("섹션 구성 추천", check_section_plan),
     "db": ("DB · pgvector", check_db),
     "demo": ("데모 프로젝트", check_demo),
     "zip": ("ZIP · 한글 파일 이름", check_zip),

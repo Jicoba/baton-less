@@ -9,6 +9,18 @@ CORE_TOKENS = ["--primary", "--link", "--accent", "--accent-ink", "--ink", "--ca
                "--ok", "--warn", "--fail", "--hl"]
 
 
+def test_handover_model():
+    """인수인계서 화면 계산(항목 글을 표·날짜·묶음으로 풀기)을 node 로 돌린다."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        return
+    r = subprocess.run([node, str(ROOT_DIR / "tests" / "handover_check.mjs")], capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
+
+
 def test_shell_is_offline():
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert not re.search(r'(src|href)="(https?:)?//', html)

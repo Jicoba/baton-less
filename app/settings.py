@@ -245,6 +245,11 @@ class HandoverSectionCfg(BaseModel):
     prefer: list[str] = Field(default_factory=list)   # 먼저 쓸 문서 성격(official · memo · reference · email · external)
     guide: str = ""             # AI 에 주는 작성 안내
     max_items: int = 8
+    core: bool = True           # 표준 서식(늘 들어감) | False: 자료에 따라 더하는 업무별 섹션(app/handover/plan.py)
+    group: str = ""             # 화면에서 묶는 이름(업무 파악 · 챙길 일 · 예산·계약 · 사람·협업 · 자료·시스템 · 경험·기타)
+    desc: str = ""              # 이 섹션이 무엇인지 한 줄(화면 · 섹션 구성 창)
+    signals: list[str] = Field(default_factory=list)  # 업무별 섹션: 문서에 이 말이 있으면 추천
+    after: str = ""             # 업무별 섹션: 이 섹션 뒤에 넣는다
 
 
 class HandoverSection(BaseModel):
@@ -256,6 +261,7 @@ class HandoverSection(BaseModel):
     facts_chars: int = 30000      # 경량 모델이 섹션마다 읽을 근거 글자 수(값이 싸므로 더 넓게 읽는다)
     facts_count: int = 40         # 경량 모델이 섹션마다 읽을 근거 청크 수
     sections: list[HandoverSectionCfg] = Field(default_factory=list)
+    optional_sections: list[HandoverSectionCfg] = Field(default_factory=list)  # 자료에 따라 더하는 업무별 섹션
     questions: list[str] = Field(default_factory=list)  # 전임자 질문함에 늘 넣는 노하우 질문(자료에 잘 남지 않는 것)
 
 

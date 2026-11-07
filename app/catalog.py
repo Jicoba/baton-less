@@ -187,7 +187,7 @@ STACK = [
            where="run.bat · app/llm/local.py", license="MIT",
            why="프로젝트 의존성은 CPU 판 그대로 두고 `uv run --with onnxruntime-gpu[cuda,cudnn]` 로 덧씌운다(충돌 없음)."),
     _stack("handover", "인수인계서", "초안·출처 대조·검토·판(app/handover)", "규칙 단서(일정·현안·연락처·R&R) + AI 문장, 근거 번호 → 출처, 숫자·날짜·금액·이름 대조, 판 비교·복원",
-           where="app/handover/ · config.yaml(handover.sections)", why="기본기능 ②③: 모든 항목에 출처, 전임자 검토·승인 뒤 후임자에게 게시"),
+           where="app/handover/ · config.yaml(handover.sections · optional_sections)", why="기본기능 ②③: 모든 항목에 출처, 전임자 검토·승인 뒤 후임자에게 게시"),
     _stack("pseudonym", "LLM", "외부 LLM 전송 가명처리", "[인물1] 같은 가명으로 바꿔 보내고 응답에서 되돌림",
            where="app/pii/deidentify.py(Pseudonymizer) · app/llm/__init__.py", refs=("pseudonym-guide",)),
     _stack("ollama", "LLM", "Ollama (내 PC LLM 서버 엔진)", "양자화 GGUF · GPU 자동 분배 · 모델 받기 — Baton LLM 서버가 앞단에서 문맥 길이·JSON 스키마·사고 수준을 정해 부른다",

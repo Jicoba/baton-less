@@ -12,6 +12,7 @@ const BATCH_BYTES = 16 * 1024 * 1024;
 const BATCH_FILES = 40;
 const SKIP_BATCH = 1000;
 const MANY_FILES = 1000; // 이보다 많으면 처리 시간이 길다고 미리 알린다
+const FEW_DOCS = 12; // 이보다 많으면 문서 카드에서 첫 폴더만 펼쳐 둔다
 
 // 서버(config.yaml ingest)와 같은 규칙으로 미리 거른다 — 지원하지 않는 파일은 내용을 보내지 않는다.
 const globRe = (pat) => new RegExp(`^${pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "i");
@@ -376,6 +377,16 @@ export async function render(main, { project, refreshNav }) {
     }));
     if (viewNow === "cards") {
       mount($("#doc-table"), rows.length ? html`<div class="doc-sections">${folderSections(rows)}</div>` : html`<div class="empty">맞는 문서가 없습니다.</div>`);
+      const folds = $$("#doc-table details.doc-section");
+      const foldBtn = $("#doc-fold");
+      const syncFold = () => { if (foldBtn) foldBtn.textContent = folds.every((d) => d.open) ? "모두 접기" : "모두 펼치기"; };
+      syncFold();
+      if (foldBtn) foldBtn.onclick = () => { const open = !folds.every((d) => d.open); folds.forEach((d) => (d.open = open)); };
+      folds.forEach((d) => (d.ontoggle = () => {  // 처음 그릴 때 펼친 구역도 한 번 불린다
+        if (rows.length < docs.length) return;  // 거르는 동안 펼친 것은 기억하지 않는다
+        d.open ? openFolders.add(d.dataset.folder) : openFolders.delete(d.dataset.folder);
+        syncFold();
+      }));
       $$("#doc-table .doc-card[data-did]").forEach((c) => {
         c.onclick = (e) => {
           if (e.target.closest(".kind-select, button, a")) return;
@@ -424,6 +435,10 @@ export async function render(main, { project, refreshNav }) {
     return chosenView || (docs.length <= 60 ? "cards" : "table");
   }
 
+  // 펼친 폴더: 거르기·분류 변경으로 다시 그려도 사용자가 고른 대로 둔다
+  const openFolders = new Set();
+  const seenFolders = new Set();
+
   // 폴더마다 색 구역으로 묶는다(Brain 의 폴더 묶음과 같은 색). 모든 문서가 같은 첫 폴더 아래면 그 층은 이름에서 뺀다
   function folderSections(rows) {
     const firsts = new Set(docs.map((d) => (d.rel_path.includes("/") ? d.rel_path.split("/")[0] : "")));
@@ -435,9 +450,17 @@ export async function render(main, { project, refreshNav }) {
       if (!groups.has(dir)) groups.set(dir, []);
       groups.get(dir).push(d);
     }
-    return [...groups.entries()].map(([dir, list]) => html`<section class="doc-section tone-${dir ? toneOf(dir.split("/")[0]) : 0}">
-      <div class="sec-label"><span class="sec-chip" title="${dir || "최상위"}">${dir || "최상위"}</span><span class="n">${fmtNum(list.length)}</span></div>
-      <div class="doc-grid">${list.map(docCard)}</div></section>`);
+    // 거르는 중이면 맞는 문서가 바로 보이게 모두 펼친다(펼침 기억은 그대로). 처음 보는 폴더는 문서가 많으면 첫 폴더만 펼친다
+    const narrowed = rows.length < docs.length;
+    if (!narrowed) for (const dir of groups.keys()) {
+      if (seenFolders.has(dir)) continue;
+      seenFolders.add(dir);
+      if (docs.length <= FEW_DOCS || seenFolders.size === 1) openFolders.add(dir);
+    }
+    return html`${groups.size > 1 && !narrowed ? html`<div class="doc-fold-row"><button type="button" class="link-btn tiny" id="doc-fold">모두 펼치기</button></div>` : ""}
+      ${[...groups.entries()].map(([dir, list]) => html`<details class="doc-section tone-${dir ? toneOf(dir.split("/")[0]) : 0}" data-folder="${dir}" ${narrowed || openFolders.has(dir) ? "open" : ""}>
+        <summary class="sec-label"><span class="sec-chip" title="${dir || "최상위"}">${dir || "최상위"}</span><span class="n">${fmtNum(list.length)}</span></summary>
+        <div class="doc-grid">${list.map(docCard)}</div></details>`)}`;
   }
 
   function docCard(d) {

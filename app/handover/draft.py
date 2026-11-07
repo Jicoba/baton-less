@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import re
 import secrets
@@ -22,9 +23,11 @@ from ..embed import get_embedder
 from ..models import Chunk, Document, Project
 from ..search import search
 from ..settings import HandoverSectionCfg, get_settings
-from . import factsheet
+from . import factsheet, plan
 from .classify import KIND_LABELS, ensure_kinds
 from .dates import RECURRENCE_LABEL, display_of, find_dates
+from .dates import supports as date_supports
+from .dates import year_of as date_year
 from .facts import ISSUE_LABELS, Fact, collect, merge_contacts
 from .verify import best_quote, certainty_from, overlap, similar, unsupported_facts, unsupported_terms
 
@@ -40,6 +43,9 @@ def new_id() -> str:
 
 SENSITIVE = ("RRN", "FRN", "PASSPORT", "DRIVER", "CARD", "ACCOUNT")
 _MASKED = re.compile(r"\[(주민등록번호|외국인등록번호|여권번호|운전면허번호|카드번호|계좌번호)\]")
+# 계정·접속 정보를 정리할 때 비밀번호는 옮기지 않는다. '비밀번호 변경', '비밀번호는 담당자에게 문의' 같은 설명은 둔다.
+_SECRET_FIELD = re.compile(r"((?<![A-Za-z])(?:비밀\s*번호|비번|패스워드|암호|password|passwd|pw)\s*[:=：]\s*)[^\n|]+", re.I)
+_SECRET_VALUE = re.compile(r"((?<![A-Za-z])(?:비밀\s*번호|비번|패스워드|암호|password|passwd|pw)\s*(?:는|은|이|가|\(|\s)\s*)[^\s가-힣,()]{3,}", re.I)
 
 
 def mask_sensitive(text: str) -> str:
@@ -47,7 +53,9 @@ def mask_sensitive(text: str) -> str:
     from ..pii import Deidentifier
     from ..pii.service import detector
 
-    found = [m for m in detector().detect(text or "") if m.type in SENSITIVE]
+    text = _SECRET_FIELD.sub(lambda m: f"{m.group(1)}[가림]", text or "")
+    text = _SECRET_VALUE.sub(lambda m: f"{m.group(1)}[가림]", text)
+    found = [m for m in detector().detect(text) if m.type in SENSITIVE]
     return Deidentifier({t: "redact" for t in SENSITIVE}).apply(text, found) if found else text
 
 
@@ -184,22 +192,37 @@ def clean_row(title: str) -> str:
     return " · ".join(parts)
 
 
+YEARS_BACK, YEARS_AHEAD = 1, 2  # 일정으로 볼 해의 범위(_year_window)
+
+
 def _months_display(months: list[int], rec: str, part: str) -> str:
     ms = "·".join(str(m) for m in sorted(m for m in months if m))
     label = {"quarterly": " (분기)", "half": " (반기)", "yearly": " (매년)"}.get(rec, "")
     return f"{ms}월{(' ' + part) if part else ''}{label}"
 
 
+def _year_window(events: list[Fact], today: dt.date) -> tuple[int, int]:
+    """일정으로 볼 해: 자료에서 가장 최근 해와 그 전해 ~ 내후년. 몇 해 전의 일(이력)과 2035년 목표 같은 먼 해는 연간 일정이 아니다.
+    오늘이 아니라 자료를 기준으로 삼아 예전 자료만 올린 프로젝트도 일정이 사라지지 않는다."""
+    last = today.year + YEARS_AHEAD
+    years = [f.data["year"] for f in events if f.data.get("year") and f.data["year"] <= last]
+    # 자료의 최근 해가 올해보다 뒤여도(2028년 준공 예정 한 줄) 올해 일정을 지우지 않는다
+    return min(max(years) if years else today.year, today.year) - YEARS_BACK, last
+
+
 def rules_schedule(ctx: Context, sec: HandoverSectionCfg) -> list[dict]:
     items: list[dict] = []
     events = sorted(ctx.facts.get("event", []), key=lambda f: (f.data.get("month") or 13, f.data.get("day") or 15))
+    first_year, last_year = _year_window(events, dt.date.today())
     for f in events:
         d = f.data
         if not d.get("month") and d.get("recurrence") not in ("weekly", "monthly", "quarterly"):
             continue
+        if d.get("year") and d.get("recurrence", "once") == "once" and not first_year <= d["year"] <= last_year:
+            continue
         doc = ctx.docs.get(f.document_id)
-        if ctx.kinds.get(f.document_id) == "reference" and not d.get("deadline"):
-            continue  # 참고자료(법령·지침)의 날짜는 마감 규정만 일정으로 쓴다
+        if ctx.kinds.get(f.document_id) in ("reference", "external") and not d.get("deadline"):
+            continue  # 참고자료(법령·지침)·외부 자료의 날짜는 마감 규정만 일정으로 쓴다
         if "|" in f.quote and _CONTACT_IN_ROW.search(f.quote):
             continue  # 연락망 표 행의 비고('11월 인사이동 예정')는 할 일이 아니다
         title = clean_row(f.quote)
@@ -745,8 +768,23 @@ def ai_items(data: dict, evidence: list[Evidence], sec: HandoverSectionCfg) -> l
             if not month:  # AI 가 월을 비웠으면 문장 속 날짜로 채운다
                 dm = next((d for d in find_dates(text) if d.month and not d.is_doc_date), None)
                 month, day = (dm.month, dm.day or 0) if dm else (0, 0)
+            # 법령 시행일·문서 작성일·버전 숫자를 일정으로 옮긴 것을 원문과 대조해 거른다
             rec = raw.get("recurrence") or "once"
             rec = "once" if rec == "none" or rec not in RECURRENCE_LABEL else rec
+            if month:
+                sources = [c.text for c in cited] or [text]  # AI 가 쓴 문장은 근거가 아니다
+                basis = date_supports(sources, month, day or None)
+                if basis == "doc":
+                    continue
+                year = date_year(sources, month, day or None)
+                this_year = dt.date.today().year
+                if rec == "once" and year and not this_year - YEARS_BACK - 1 <= year <= this_year + YEARS_AHEAD:
+                    continue  # 몇 해 전의 일 · 2035년 목표는 연간 일정이 아니다
+                if not basis and (day or rec == "once"):  # 반복하는 일의 달은 AI 가 고른 대표 달일 수 있다
+                    if "unverified" not in flags:
+                        flags.append("unverified")
+                    note = f"근거 원문에서 {display_of(month, day)} 일정을 찾지 못했습니다. 원문과 대조하세요."
+                    detail["unverified"] = f"{detail['unverified']} · {note}" if detail.get("unverified") else note
             detail.update(month=month or None, day=day or None, recurrence=rec, display=display_of(month, day, rec),
                           deadline=bool(re.search(r"까지|마감|기한|제출", text)),
                           doc_title=" ".join(dict.fromkeys(c.title for c in cited)))
@@ -919,12 +957,14 @@ def dedupe_across(results: list[SectionResult], sections: list[HandoverSectionCf
     """같은 문서의 같은 줄을 개조식(cue) 섹션 두 곳에 쓰지 않는다(규칙 항목만 — 앞 섹션이 먼저 갖는다).
     예: 추진 목적이 '담당 사무'와 '업무 현황'에 겹침. 노하우는 일정·연락망과 겹쳐도 그 섹션의 뜻이 달라 남긴다."""
     builder = {s.key: s.builder for s in sections}
+    core = {s.key for s in sections if s.core}
     seen: list[tuple[str, set]] = []  # (문장, 출처 문서)
 
     def docs(it: dict) -> set:
         return {c.get("document_id") for c in it.get("citations") or []}
 
-    for r in results:
+    # 표준 서식이 먼저 갖는다 — 업무별 섹션이 끼어도 표준 섹션의 내용이 줄지 않는다
+    for r in sorted(results, key=lambda x: x.key not in core):
         if builder.get(r.key) != "cue":
             continue
         r.items = [it for it in r.items if it.get("origin") != "rule"
@@ -961,7 +1001,9 @@ def generate(db: Session, project: Project, info: dict, profile: str | None = No
         profile = "none"
     progress(0.03, "문서 분류·단서 찾는 중")
     ctx = make_context(db, project, info)
-    sections = [s for s in get_settings().handover.sections if not keys or s.key in keys]
+    # 섹션을 고르면 지금 꺼져 있어도 만든다(내용에 남아 있는 섹션만 다시 만들기)
+    sections = [s for s in plan.all_sections(project) if s.key in keys] if keys else plan.resolve(db, project)
+    keep_empty = {s.key for s in sections if s.core} | plan.explicitly_on(project) | set(keys or [])
     kind = get_settings().llm.profiles[profile].kind if profile != "none" else "none"
     results: list[SectionResult | None] = [None] * len(sections)
     done = [0]
@@ -999,6 +1041,7 @@ def generate(db: Session, project: Project, info: dict, profile: str | None = No
             run(i)
     out = [r for r in results if r is not None]
     dedupe_across(out, sections)
+    out = [r for r in out if r.items or r.key in keep_empty]  # 추천으로 켠 섹션은 항목이 없으면 뺀다
     for r in out:
         for it in r.items:  # 주민번호·외국인번호·여권·면허·카드·계좌는 초안에 남기지 않는다(이름·연락처는 인수인계에 필요해 둔다)
             it["text"] = mask_sensitive(it["text"])

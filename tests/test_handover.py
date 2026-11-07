@@ -49,7 +49,8 @@ def test_rules_draft_with_sources(client, project):
     h = _generate(client, project, info={"task": "디지털 교육 운영", "predecessor": "김도윤"})
     assert h["exists"] and h["status"] == "draft" and h["version_no"] == 1
     keys = [s["key"] for s in h["content"]["sections"]]
-    assert keys[:3] == ["overview", "tasks", "issues"] and "contacts" in keys and "schedule" in keys
+    standard = [s.key for s in get_settings().handover.sections]  # 사이에 추천 섹션이 낄 수 있다(test_section_plan.py)
+    assert [k for k in keys if k in standard][:3] == ["overview", "tasks", "issues"] and "contacts" in keys and "schedule" in keys
     # 근거가 있는 항목은 모두 출처(문서 · 위치 · 인용)를 가진다(처리 제외 파일만 든 폴더는 위치 안내만)
     for sec in h["content"]["sections"]:
         for it in sec["items"] if sec["key"] != "folders" else []:

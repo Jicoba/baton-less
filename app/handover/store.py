@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Document, Handover, HandoverAck, HandoverRevision, Project
 from ..settings import get_settings
+from . import plan
 from .draft import FLAG_LABELS, SectionResult, new_id
 from .verify import similar
 
@@ -55,6 +56,10 @@ def _section_dict(r: SectionResult) -> dict:
             "items": r.items}
 
 
+def _has_human(sec: dict) -> bool:
+    return any(it.get("origin") == "user" or it.get("review") in ("edited", "confirmed") for it in sec.get("items", []))
+
+
 def keep_human(old: dict | None, new: dict) -> dict:
     """다시 만든 섹션에 사람이 고치거나 확인한 항목(직접 쓴 항목 포함)과 검토 의견을 남긴다. 그와 비슷한 새 항목은 뺀다."""
     kept = [it for it in (old or {}).get("items", [])
@@ -88,12 +93,17 @@ def save_generated(db: Session, project: Project, results: list[SectionResult], 
     new = {r.key: _section_dict(r) for r in results}
     if keep_edits:
         new = {k: keep_human(current.get(k), sec) for k, sec in new.items()}
+    order = plan.order_keys(project)
     if partial and current:
-        order = [s.key for s in get_settings().handover.sections]
         current.update(new)
         sections = [current[k] for k in order if k in current] + [s for k, s in current.items() if k not in order]
     else:
-        sections = list(new.values())
+        # 자료가 바뀌어 추천에서 빠진 섹션도 사람이 고친 내용이 있으면 남긴다(사람이 끈 섹션만 뺀다)
+        off = set((project.section_plan or {}).get("off", []))
+        kept = {k: s for k, s in current.items() if keep_edits and k not in new and k not in off and _has_human(s)
+                and (not (project.section_plan or {}).get("chosen") or k in plan.explicitly_on(project))}
+        merged = new | kept
+        sections = [merged[k] for k in order if k in merged] + [s for k, s in merged.items() if k not in order]
     h.content = {"sections": sections}
     h.info = clean_info(info or h.info)
     used = sorted({s.get("generated_by", "rules") for s in sections})

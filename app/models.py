@@ -27,6 +27,7 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     pii_policy: Mapped[dict] = mapped_column(JSONB, default=dict)  # 유형별 비식별 방식(비어 있으면 config 기본값)
+    section_plan: Mapped[dict] = mapped_column(JSONB, default=dict)  # 인수인계서 섹션 구성(app/handover/plan.py, 비어 있으면 표준 서식 + 추천)
     owner: Mapped[str] = mapped_column(String(64), default="", index=True)  # 웹 체험판 작업공간(app/workspace.py), 비면 공용
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

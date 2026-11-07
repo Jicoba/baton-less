@@ -1,5 +1,6 @@
 // ⑥ 후임자 홈: 게시된 인수인계서로 지금 할 일을 한 화면에 — 인계일부터 30일 안 마감(D-day) · 이번 달·다음 달 할 일 ·
 //   진행 중인 현안 · 먼저 인사할 관계자 · 전임자 질문함 · 섹션별 인수 확인(모두 확인하면 '인수 확인')
+//   위쪽 숫자 칸 넷이 곧 탭이다 — 고른 묶음 하나만 보인다.
 import { api } from "../api.js";
 import { previewNotice, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
 import { $, $$, drawer, fmtDate, html, icon, mount, toast, pageChip } from "../ui.js";
@@ -9,6 +10,7 @@ const FLAG = { conflict: ["warn", "충돌"], unverified: ["fail", "검증 필요
 export async function render(main, { project, refreshNav }) {
   const pid = project.id;
   let home = null;
+  let tab = "todo";  // 지금 보이는 묶음(다시 그려도 그대로): todo | issues | people | acks
   const all = [];
 
   async function load() {
@@ -34,6 +36,13 @@ export async function render(main, { project, refreshNav }) {
     const start = new Date(`${h.today}T00:00:00`);  // 30일 띠는 오늘부터
     const urgent = h.soon.filter((it) => it.d_day <= 7);
     const doneAcks = acks?.sections?.filter((x) => x.acked_by).length || 0;
+    const tiles = [
+      ["todo", "할 일", h.soon.length, "건", `${urgent.length ? `일주일 안 ${urgent.length}건` : "30일 안"}${h.overdue.length ? ` · 기한 지남 ${h.overdue.length}건` : ""}`],
+      ["issues", "진행 중인 현안", h.issues.length, "건", "전임자에게 이어받을 일"],
+      ["people", "먼저 인사할 관계자", h.contacts.length, "명", "연락망 섹션 기준"],
+      ["acks", "인수 확인", doneAcks, `/${acks?.sections?.length || 0}`, acks?.acknowledged ? "인수 확인 완료" : "섹션을 읽고 확인합니다"],
+    ];
+    const pane = (k) => (tab === k ? "" : "hidden");
     mount(main, html`
       <div class="page-head">
         <div>${pageChip("home")}<div class="eyebrow">${info.task || project.name}${info.predecessor ? ` · 전임자 ${info.predecessor}` : ""}</div>
@@ -47,15 +56,11 @@ export async function render(main, { project, refreshNav }) {
       ${previewNotice({ ...project, handover: h.published ? { published_version: 1 } : project.handover })}
       ${acks?.acknowledged ? html`<div class="next-step"><div><b>인수 확인을 마쳤습니다</b><span class="muted"> — ${acks.acknowledged_by} · ${acks.acknowledged_at}. 이제 완료 보고를 올리세요.</span></div>
         <a class="btn primary" href="/api/projects/${pid}/handover/report?format=hwpx">완료 보고 내려받기(한글)</a></div>` : ""}
-      <div class="stats">
-        <div class="stat dark"><span class="label">30일 안에 할 일</span><span class="value">${h.soon.length}<small>건</small></span>
-          <span class="detail">${urgent.length ? `일주일 안 ${urgent.length}건` : "일주일 안 마감 없음"}</span></div>
-        <div class="stat"><span class="label">진행 중인 현안</span><span class="value">${h.issues.length}<small>건</small></span><span class="detail">전임자에게 이어받을 일</span></div>
-        <div class="stat"><span class="label">먼저 인사할 관계자</span><span class="value">${h.contacts.length}<small>명</small></span><span class="detail">연락망 섹션 기준</span></div>
-        <div class="stat"><span class="label">인수 확인</span><span class="value">${doneAcks}<small>/${acks?.sections?.length || 0}</small></span>
-          <span class="detail">${acks?.acknowledged ? "인수 확인 완료" : html`<button type="button" class="btn ghost sm" id="go-ack">읽고 확인하러 가기 ↓</button>`}</span></div>
+      <div class="stats su-tabs" id="su-tabs" role="group" aria-label="후임자 홈 보기">
+        ${tiles.map(([k, label, n, unit, detail]) => html`<button type="button" class="stat su-tab ${tab === k ? "on" : ""}" data-tab="${k}" aria-pressed="${tab === k ? "true" : "false"}">
+          <span class="label">${label}</span><span class="value">${n}<small>${unit}</small></span><span class="detail">${detail}</span></button>`)}
       </div>
-      <div class="bento home-bento">
+      <div class="su-panel" data-pane="todo" ${pane("todo")}><div class="bento home-bento">
         ${h.overdue.length ? html`<section class="card ${h.soon.length ? "span-5" : "span-12"} tile-danger"><div class="card-head"><h2>기한이 지난 일</h2><span class="flag fail">${h.overdue.length}건</span>
           <span class="right count">처리됐는지 확인하세요</span></div>
           <ul class="cal-list scroll-list">${h.overdue.map((it) => row(it, `${it.days}일 전`))}</ul></section>` : ""}
@@ -71,13 +76,6 @@ export async function render(main, { project, refreshNav }) {
             </button>`;
           })}</div>
         </section>` : ""}
-        <section class="card span-7"><div class="card-head"><h2>진행 중인 현안</h2><span class="right count">${h.issues.length}건</span></div>
-          ${h.issues.length ? html`<div class="issue-list">${h.issues.map((it) => html`<div class="issue">${it.text}
-            ${(it.flags || []).filter((f) => FLAG[f]).map((f) => html` <span class="flag ${FLAG[f][0]}">${FLAG[f][1]}</span>`)}
-            <div class="srcs" style="margin-top:8px" data-entry="${put(it)}">${sourceChips(it.citations, 2)}</div></div>`)}</div>`
-            : html`<div class="small muted">현안이 없습니다.</div>`}</section>
-        <section class="card span-5"><div class="card-head"><h2>먼저 인사할 관계자</h2><span class="right count">${h.contacts.length}명</span></div>
-          ${h.contacts.length ? html`<div class="person-grid">${h.contacts.map(person)}</div>` : html`<div class="small muted">연락망이 없습니다.</div>`}</section>
         ${h.months.map((m, k) => html`<section class="card span-4"><div class="card-head"><h2>${m.month}월</h2><span class="badge ${k === 0 ? "dark" : "outline"}">${k === 0 ? "이번 달" : "다음 달"}</span>
             <span class="right count">${m.items.length}건</span><a class="btn ghost sm" href="#/p/${pid}/calendar">달력 →</a></div>
           ${m.items.length ? html`<ul class="cal-list scroll-list">${m.items.map((it) => row(it, it.display?.replace(/^.*?월\s*/, "") || ""))}</ul>` : html`<div class="small muted">자료에 적힌 일정이 없습니다.</div>`}</section>`)}
@@ -85,8 +83,21 @@ export async function render(main, { project, refreshNav }) {
           <div class="grid-3" style="gap:8px">${[["답 기다림", h.questions.open], ["답함", h.questions.answered], ["반영", h.questions.applied]].map(([l, n]) => html`
             <div class="ho-metric" style="display:grid;gap:2px"><b>${n}</b><span>${l}</span></div>`)}</div>
           <div class="tiny muted" style="margin-top:10px">자료에 없는 것은 질의응답에서 [전임자에게 묻기]로 넣거나 질문함에 직접 적습니다. 같은 PC·같은 망이 아니면 전임자에게 따로 전해 주세요.</div></section>
+      </div></div>
+      <div class="su-panel" data-pane="issues" ${pane("issues")}>
+        <section class="card"><div class="card-head"><h2>진행 중인 현안</h2><span class="right count">${h.issues.length}건</span></div>
+          ${h.issues.length ? html`<div class="issue-list su-issues">${h.issues.map((it) => html`<div class="issue">${it.text}
+            ${(it.flags || []).filter((f) => FLAG[f]).map((f) => html` <span class="flag ${FLAG[f][0]}">${FLAG[f][1]}</span>`)}
+            <div class="srcs" style="margin-top:8px" data-entry="${put(it)}">${sourceChips(it.citations, 2)}</div></div>`)}</div>`
+            : html`<div class="small muted">현안이 없습니다.</div>`}</section>
       </div>
-      ${acks?.sections?.length ? ackCard(acks) : ""}`);
+      <div class="su-panel" data-pane="people" ${pane("people")}>
+        <section class="card"><div class="card-head"><h2>먼저 인사할 관계자</h2><span class="right count">${h.contacts.length}명</span></div>
+          ${h.contacts.length ? html`<div class="person-grid">${h.contacts.map(person)}</div>` : html`<div class="small muted">연락망이 없습니다.</div>`}</section>
+      </div>
+      <div class="su-panel" data-pane="acks" ${pane("acks")}>
+        ${acks?.sections?.length ? ackCard(acks) : html`<div class="card empty">인수 확인할 섹션이 아직 없습니다. 전임자가 인수인계서를 게시하면 여기서 섹션별로 읽고 확인합니다.</div>`}
+      </div>`);
     bind();
   }
 
@@ -141,7 +152,7 @@ export async function render(main, { project, refreshNav }) {
 
   function ackCard(acks) {
     const done = acks.sections.filter((s) => s.acked_by).length;
-    return html`<div class="card" id="ack-card" style="margin-top:20px">
+    return html`<div class="card" id="ack-card">
       <div class="card-head"><h2>인수 확인</h2>
         <span class="badge ${acks.acknowledged ? "ok" : done === acks.sections.length ? "info" : "muted"}">${acks.acknowledged ? "인수 확인 완료" : `${done}/${acks.sections.length} 섹션 확인`}</span>
         <div class="right row"><label class="small muted" for="ack-name">후임자</label>
@@ -155,6 +166,15 @@ export async function render(main, { project, refreshNav }) {
   }
 
   function bind() {
+    // 묶음을 바꿀 때는 다시 그리지 않고 보이기만 바꾼다(적던 후임자 이름이 남는다)
+    $$("#su-tabs button").forEach((b) => (b.onclick = () => {
+      tab = b.dataset.tab;
+      $$("#su-tabs button").forEach((x) => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-pressed", x === b ? "true" : "false");
+      });
+      $$(".su-panel", main).forEach((p) => (p.hidden = p.dataset.pane !== tab));
+    }));
     $$("[data-item]", main).forEach((b) => (b.onclick = () => detail(all[Number(b.dataset.item)])));
     $$("[data-entry]", main).forEach((box) => {
       const it = all[Number(box.dataset.entry)];
@@ -162,7 +182,6 @@ export async function render(main, { project, refreshNav }) {
       $$("[data-src-more]", box).forEach((chip) => (chip.onclick = () => showSource(pid, it.citations[2], it.text)));
     });
     $$("[data-read-sec]", main).forEach((b) => (b.onclick = () => readSection(b.dataset.readSec)));
-    if ($("#go-ack")) $("#go-ack").onclick = () => $("#ack-card")?.scrollIntoView({ block: "start", behavior: "smooth" });
     const name = () => ($("#ack-name")?.value || "").trim();
     $("#ack-name") && ($("#ack-name").onchange = (e) => setReviewer(e.target.value.trim()));
     $$("[data-ack]").forEach((c) => (c.onchange = async () => {

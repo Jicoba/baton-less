@@ -6,7 +6,10 @@ export async function render(main, { project, refreshNav }) {
   const pid = project.id;
   let data;
   let typeFilter = "";
+  let valueQuery = "";
   let showValues = false;
+  let panel = "values";  // 지금 보이는 묶음(동작 뒤 다시 그려도 그대로): values | include | policy | docs
+  const policyEdits = {};  // 저장 전에 고른 비식별 방식(다른 묶음에서 동작해도 사라지지 않게)
 
   async function load() {
     data = await api.get(`/projects/${pid}/pii`);
@@ -15,6 +18,8 @@ export async function render(main, { project, refreshNav }) {
 
   function draw() {
     const typesFound = data.types.filter((t) => t.count);
+    const tabs = [["values", "탐지 값 검토", data.values.length], ["include", "놓친 값 지정"], ["policy", "비식별 방식"], ["docs", "문서별 비식별본", data.documents.length]];
+    const pane = (k) => (panel === k ? "" : "hidden");
     mount(main, html`
       <div class="page-head">
         <div>
@@ -25,79 +30,83 @@ export async function render(main, { project, refreshNav }) {
           <a class="btn" href="/api/projects/${pid}/pii/export" title="다른 사람에게 자료를 줄 때만 필요합니다. 인수인계서를 만드는 데는 필요 없습니다">가린 사본 전체 내려받기(ZIP)</a>
         </div>
       </div>
-      <div class="stats">
+      <div class="stats pii-stats">
         <div class="stat"><div class="label">탐지 건수</div><div class="value">${fmtNum(data.total)}</div><div class="detail">문서 ${data.documents.filter((d) => d.count).length}개에서</div></div>
         <div class="stat"><div class="label">서로 다른 값</div><div class="value">${fmtNum(data.values.length)}</div><div class="detail">같은 값은 한 줄로 묶음</div></div>
         <div class="stat"><div class="label">검토 기록</div><div class="value">${fmtNum(data.rules.length)}</div><div class="detail">제외 ${data.rules.filter((r) => r.action === "exclude").length} · 지정 ${data.rules.filter((r) => r.action === "include").length}</div></div>
         <div class="stat"><div class="label">유형</div><div class="value">${typesFound.length}<span class="small muted"> / 14</span></div><div class="detail">발견된 유형 수</div></div>
       </div>
 
-      <div class="card" style="margin-bottom:16px">
-        <div class="card-head">
-          <h2>1. 탐지 값 검토</h2>
-          <div class="right">
-            <label class="check small"><input type="checkbox" id="show-values" ${showValues ? "checked" : ""}> 원래 값 보기</label>
-            <input class="input" id="value-filter" placeholder="값 거르기" style="width:160px;height:32px">
-          </div>
+      <div class="card">
+        <div class="tabs pii-tabs" id="pii-tabs" role="group" aria-label="개인정보 검토 항목">
+          ${tabs.map(([k, l, n]) => html`<button type="button" class="${panel === k ? "on" : ""}" data-panel="${k}" aria-pressed="${panel === k ? "true" : "false"}">${l}${n === undefined ? "" : ` ${fmtNum(n)}`}</button>`)}
         </div>
-        <div class="chips" id="type-chips" style="margin-bottom:12px">
-          <button class="chip ${typeFilter ? "" : "on"}" data-type="">전체 <span class="n">${data.total}</span></button>
-          ${typesFound.map((t) => html`<button class="chip ${typeFilter === t.type ? "on" : ""}" data-type="${t.type}"><span class="swatch pii-${t.type}"></span>${t.label} <span class="n">${t.count}</span></button>`)}
-        </div>
-        <div id="values"></div>
-      </div>
 
-      <div class="grid-2" style="margin-bottom:16px">
-        <div class="card">
-          <div class="card-head"><h2>2. 놓친 값 직접 지정</h2></div>
+        <section class="pii-panel" data-pane="values" aria-label="탐지 값 검토" ${pane("values")}>
+          <div class="pii-head">
+            <div class="chips" id="type-chips">
+              <button class="chip ${typeFilter ? "" : "on"}" data-type="">전체 <span class="n">${data.total}</span></button>
+              ${typesFound.map((t) => html`<button class="chip ${typeFilter === t.type ? "on" : ""}" data-type="${t.type}"><span class="swatch pii-${t.type}"></span>${t.label} <span class="n">${t.count}</span></button>`)}
+            </div>
+            <div class="row pii-head-right">
+              <label class="check small"><input type="checkbox" id="show-values" ${showValues ? "checked" : ""}> 원래 값 보기</label>
+              <input class="input" id="value-filter" value="${valueQuery}" placeholder="값 거르기" aria-label="값 거르기" style="width:160px;height:32px">
+            </div>
+          </div>
+          <div id="values"></div>
+        </section>
+
+        <section class="pii-panel" data-pane="include" aria-label="놓친 값 지정" ${pane("include")}>
           <form class="stack" id="include-form">
             <div class="row">
-              <select class="select input" id="inc-type" style="width:150px">${data.types.map((t) => html`<option value="${t.type}">${t.label}</option>`)}</select>
-              <input class="input" id="inc-value" placeholder="예: 홍길동, 010-0000-0000" style="flex:1" maxlength="300" required>
+              <select class="select input" id="inc-type" aria-label="유형" style="width:150px">${data.types.map((t) => html`<option value="${t.type}">${t.label}</option>`)}</select>
+              <input class="input" id="inc-value" placeholder="예: 홍길동, 010-0000-0000" aria-label="개인정보로 지정할 값" style="flex:1 1 200px;min-width:0" maxlength="300" required>
               <button class="btn primary">지정</button>
             </div>
             <p class="tiny muted">지정한 값은 프로젝트의 모든 문서에서 찾아 개인정보로 처리합니다. 원문 보기에서 글자를 끌어 선택해도 지정할 수 있습니다.</p>
           </form>
           <hr class="sep">
           <h3 style="margin-bottom:8px">검토 기록</h3>
-          ${data.rules.length ? html`<div class="table-wrap"><table class="tbl">
+          ${data.rules.length ? html`<div class="table-wrap pii-scroll"><table class="tbl">
             <thead><tr><th>처리</th><th>유형</th><th>값</th><th>날짜</th><th></th></tr></thead>
             <tbody>${data.rules.map((r) => html`<tr>
               <td>${r.action === "exclude" ? html`<span class="badge muted">개인정보 아님</span>` : html`<span class="badge warn">개인정보 지정</span>`}</td>
               <td>${r.label}</td><td class="mono">${showValues ? r.value : r.masked}</td><td class="tiny nowrap">${fmtDate(r.created_at)}</td>
               <td><button class="btn sm ghost" data-undo="${r.id}">되돌리기</button></td></tr>`)}</tbody></table></div>`
             : html`<p class="small muted">아직 없습니다.</p>`}
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>3. 비식별 방식</h2><div class="right"><button class="btn sm primary" id="save-policy">저장</button></div></div>
-          <div class="table-wrap"><table class="tbl">
-            <thead><tr><th>유형</th><th>방식</th><th>예시</th></tr></thead>
-            <tbody>${data.types.map((t) => html`<tr>
-              <td class="nowrap"><span class="swatch pii-${t.type}"></span>${t.label} ${t.count ? html`<span class="faint tiny">${t.count}</span>` : ""}</td>
-              <td><select class="select input" data-policy="${t.type}" style="height:30px">
-                ${Object.entries(data.methods).map(([k, l]) => html`<option value="${k}" ${data.policy[t.type] === k ? "selected" : ""}>${l}</option>`)}
-              </select></td>
-              <td class="tiny muted">${example(t.type, data.policy[t.type], t.label)}</td></tr>`)}</tbody>
-          </table></div>
-        </div>
-      </div>
+        </section>
 
-      <div class="card">
-        <div class="card-head"><h2>4. 문서별 비식별본</h2><span class="muted small">엑셀·CSV 는 같은 형식, PDF 는 검게 칠한 PDF, 한글·워드·ODT·PPTX 는 한글(HWPX), 그 밖은 텍스트로 만듭니다. 파일 이름의 이름·번호도 바꿉니다.</span></div>
-        <div class="table-wrap"><table class="tbl">
-          <thead><tr><th>문서</th><th>형식</th><th class="num">개인정보</th><th></th></tr></thead>
-          <tbody>${data.documents.map((d) => {
-            const [dir, name] = splitPath(d.rel_path);
-            return html`<tr>
-              <td><div class="filename">${name}</div><div class="path">${dir}</div></td>
-              <td>${fmtBadge(d.ext)}</td>
-              <td class="num">${d.count ? html`<span class="badge warn">${d.count}</span>` : html`<span class="faint">0</span>`}</td>
-              <td class="right-align nowrap">
-                <button class="btn sm" data-preview="${d.id}">미리보기</button>
-                <a class="btn sm" href="/api/documents/${d.id}/deidentified">내려받기</a>
-              </td></tr>`;
-          })}</tbody>
-        </table></div>
+        <section class="pii-panel" data-pane="policy" aria-label="비식별 방식" ${pane("policy")}>
+          <div class="pii-head"><p class="tiny muted">유형마다 가리는 방식을 고른 뒤 저장합니다.</p>
+            <div class="row pii-head-right"><button class="btn sm primary" id="save-policy">저장</button></div></div>
+          <div class="pii-pols">${data.types.map((t) => {
+            const now = policyEdits[t.type] ?? data.policy[t.type];
+            return html`<div class="pii-pol">
+              <label class="pii-pol-name" for="pol-${t.type}"><span class="swatch pii-${t.type}"></span>${t.label} ${t.count ? html`<span class="faint tiny">${t.count}</span>` : ""}</label>
+              <select class="select input" id="pol-${t.type}" data-policy="${t.type}">
+                ${Object.entries(data.methods).map(([k, l]) => html`<option value="${k}" ${now === k ? "selected" : ""}>${l}</option>`)}
+              </select>
+              <span class="tiny muted pii-pol-ex">${example(t.type, now, t.label)}</span></div>`;
+          })}</div>
+        </section>
+
+        <section class="pii-panel" data-pane="docs" aria-label="문서별 비식별본" ${pane("docs")}>
+          <p class="tiny muted pii-note">엑셀·CSV 는 같은 형식, PDF 는 검게 칠한 PDF, 한글·워드·ODT·PPTX 는 한글(HWPX), 그 밖은 텍스트로 만듭니다. 파일 이름의 이름·번호도 바꿉니다.</p>
+          <div class="table-wrap pii-scroll"><table class="tbl">
+            <thead><tr><th>문서</th><th>형식</th><th class="num">개인정보</th><th></th></tr></thead>
+            <tbody>${data.documents.map((d) => {
+              const [dir, name] = splitPath(d.rel_path);
+              return html`<tr>
+                <td><div class="filename">${name}</div><div class="path">${dir}</div></td>
+                <td>${fmtBadge(d.ext)}</td>
+                <td class="num">${d.count ? html`<span class="badge warn">${d.count}</span>` : html`<span class="faint">0</span>`}</td>
+                <td class="right-align nowrap">
+                  <button class="btn sm" data-preview="${d.id}">미리보기</button>
+                  <a class="btn sm" href="/api/documents/${d.id}/deidentified">내려받기</a>
+                </td></tr>`;
+            })}</tbody>
+          </table></div>
+        </section>
       </div>
       <div class="next-step" style="margin-top:20px"><div><b>다 살펴봤으면</b><span class="muted"> — 다음은 인수인계서 초안입니다.</span></div>
         <a class="btn primary" href="#/p/${pid}/handover">인수인계서로 →</a></div>`);
@@ -106,11 +115,11 @@ export async function render(main, { project, refreshNav }) {
   }
 
   function drawValues() {
-    const q = ($("#value-filter")?.value || "").trim();
+    const q = valueQuery.trim();
     const rows = data.values.filter((v) => (!typeFilter || v.type === typeFilter) && (!q || v.value.includes(q) || v.masked.includes(q)));
     const method = { rule: "규칙", name_pass: "이름 재탐지", manual: "사람 지정" };
     mount($("#values"), rows.length ? html`
-      <div class="table-wrap" style="max-height:440px;overflow:auto"><table class="tbl">
+      <div class="table-wrap pii-scroll"><table class="tbl">
         <thead><tr><th>유형</th><th>값</th><th class="num">건수</th><th class="num">문서</th><th>탐지 방법</th><th></th></tr></thead>
         <tbody>${rows.map((v) => html`<tr>
           <td class="nowrap"><span class="badge pii-${v.type}">${v.label}</span></td>
@@ -132,13 +141,27 @@ export async function render(main, { project, refreshNav }) {
   }
 
   function bind() {
+    // 묶음을 바꿀 때는 다시 그리지 않고 보이기만 바꾼다(저장 전에 고른 값·표 스크롤이 남는다)
+    $$("#pii-tabs button").forEach((b) => (b.onclick = () => {
+      panel = b.dataset.panel;
+      $$("#pii-tabs button").forEach((x) => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-pressed", x === b ? "true" : "false");
+      });
+      $$(".pii-panel").forEach((p) => (p.hidden = p.dataset.pane !== panel));
+    }));
     $$("#type-chips .chip").forEach((c) => (c.onclick = () => {
       typeFilter = c.dataset.type;
       $$("#type-chips .chip").forEach((x) => x.classList.toggle("on", x === c));
       drawValues();
     }));
-    $("#value-filter").oninput = () => drawValues();
+    $("#value-filter").oninput = (e) => { valueQuery = e.target.value; drawValues(); };
     $("#show-values").onchange = (e) => { showValues = e.target.checked; draw(); };
+    $$("[data-policy]").forEach((s) => (s.onchange = () => {
+      const t = data.types.find((x) => x.type === s.dataset.policy);
+      policyEdits[t.type] = s.value;
+      s.closest(".pii-pol").querySelector(".pii-pol-ex").textContent = example(t.type, s.value, t.label);
+    }));
     $("#include-form").onsubmit = (e) => {
       e.preventDefault();
       rule({ action: "include", pii_type: $("#inc-type").value, value: $("#inc-value").value });
@@ -157,6 +180,7 @@ export async function render(main, { project, refreshNav }) {
       try {
         data = await api.put(`/projects/${pid}/pii/policy`, { policy });
         toast("비식별 방식을 저장했습니다.");
+        Object.keys(policyEdits).forEach((k) => delete policyEdits[k]);
         draw();
       } catch (err) { toast(err.message, true); }
     };

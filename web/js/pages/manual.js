@@ -13,6 +13,8 @@ export async function render(main, { project }) {
   let manual = null;
   try { manual = JSON.parse(localStorage.getItem(keyOf(pid)) || "null"); } catch { manual = null; }
   const done = new Set();
+  let panel = "week";  // 지금 보이는 묶음: week | month | faq (인쇄하면 모두 나온다)
+  const weekProgress = (m) => `${m.first_week.filter((_, i) => done.has(`w${i}`)).length}/${m.first_week.length} 완료`;
 
   mount(main, html`
     <div class="page-head">
@@ -49,6 +51,8 @@ export async function render(main, { project }) {
     const m = manual;
     const refMap = {};
     const reg = (key, list) => { refMap[key] = list; return key; };
+    const tabs = [["week", "첫 주에 할 일", m.first_week.length], ["month", "달마다 할 일", m.monthly.reduce((n, mo) => n + mo.tasks.length, 0)], ["faq", "꼭 챙길 점", m.faq.length]];
+    const pane = (k) => (panel === k ? "" : "hidden");
     mount(box, html`
       <div class="card m-doc">
         <div class="row" style="margin-bottom:6px"><h2>${project.name} — 후임자 업무매뉴얼</h2><span class="spacer"></span>
@@ -56,19 +60,41 @@ export async function render(main, { project }) {
           <span class="tiny muted">${m.who} · 근거 ${m.basis}</span></div>
         ${m.notice ? html`<div class="tiny muted">${m.notice}</div>` : ""}
         ${m.summary ? html`<p class="small" style="margin:8px 0 4px">${m.summary}</p>` : ""}
-        <h3 style="margin-top:14px">첫 주에 할 일</h3>
-        <ul class="m-steps">${m.first_week.map((s, i) => step(s, reg(`w${i}`, s.refs)))}</ul>
-        <h3 style="margin-top:14px">달마다 할 일</h3>
-        ${m.monthly.length ? m.monthly.map((mo, mi) => html`<div class="m-month"><b>${mo.month}월</b>
-          <ul class="m-steps">${mo.tasks.map((s, i) => step(s, reg(`m${mi}-${i}`, s.refs)))}</ul></div>`) : html`<div class="tiny muted">일정 항목이 없습니다.</div>`}
-        ${m.faq.length ? html`<h3 style="margin-top:14px">자주 묻는 것 · 꼭 챙길 점</h3>
-          <dl class="m-faq">${m.faq.map((f, i) => html`<dt>${f.q}</dt><dd>${f.a} <span class="srcs" data-step="${reg(`f${i}`, f.refs)}">${refs(f.refs)}</span></dd>`)}</dl>` : ""}
+        <div class="tabs m-tabs" id="m-tabs" role="group" aria-label="매뉴얼 내용">
+          ${tabs.map(([k, l, n]) => html`<button type="button" class="${panel === k ? "on" : ""}" data-panel="${k}" aria-pressed="${panel === k ? "true" : "false"}">${l} ${n}${k === "week" && n ? html`<span class="m-prog" id="m-prog">${weekProgress(m)}</span>` : ""}</button>`)}
+        </div>
+        <section class="m-panel" data-pane="week" ${pane("week")}>
+          <h3 class="m-panel-title">첫 주에 할 일</h3>
+          ${m.first_week.length ? html`<ul class="m-steps">${m.first_week.map((s, i) => step(s, reg(`w${i}`, s.refs)))}</ul>` : html`<div class="tiny muted">첫 주 항목이 없습니다.</div>`}
+        </section>
+        <section class="m-panel" data-pane="month" ${pane("month")}>
+          <h3 class="m-panel-title">달마다 할 일</h3>
+          ${m.monthly.length ? html`<div class="m-months">${m.monthly.map((mo, mi) => html`<div class="m-month"><div class="m-month-h"><b>${mo.month}월</b><span class="tiny faint">${mo.tasks.length}건</span></div>
+            <ul class="m-steps">${mo.tasks.map((s, i) => step(s, reg(`m${mi}-${i}`, s.refs)))}</ul></div>`)}</div>` : html`<div class="tiny muted">일정 항목이 없습니다.</div>`}
+        </section>
+        <section class="m-panel" data-pane="faq" ${pane("faq")}>
+          <h3 class="m-panel-title">자주 묻는 것 · 꼭 챙길 점</h3>
+          ${m.faq.length ? html`<dl class="m-faq">${m.faq.map((f, i) => html`<dt>${f.q}</dt><dd>${f.a} <span class="srcs" data-step="${reg(`f${i}`, f.refs)}">${refs(f.refs)}</span></dd>`)}</dl>` : html`<div class="tiny muted">꼭 챙길 점이 없습니다.</div>`}
+        </section>
       </div>`);
+    $$("#m-tabs button", box).forEach((b) => (b.onclick = () => {
+      panel = b.dataset.panel;
+      $$("#m-tabs button", box).forEach((x) => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-pressed", x === b ? "true" : "false");
+      });
+      $$(".m-panel", box).forEach((p) => (p.hidden = p.dataset.pane !== panel));
+    }));
     $$("[data-step]", box).forEach((el) => {
       const key = el.dataset.step;
       $$("[data-ref]", el).forEach((b) => (b.onclick = (e) => { e.preventDefault(); showSource(pid, refMap[key][Number(b.dataset.ref)]); }));
       const cb = $("input[type=checkbox]", el);
-      if (cb) cb.onchange = () => { cb.checked ? done.add(key) : done.delete(key); el.classList.toggle("done", cb.checked); };
+      if (cb) cb.onchange = () => {
+        cb.checked ? done.add(key) : done.delete(key);
+        el.classList.toggle("done", cb.checked);
+        const prog = $("#m-prog", box);
+        if (prog) prog.textContent = weekProgress(m);
+      };
     });
   }
 
@@ -88,6 +114,7 @@ export async function render(main, { project }) {
       manual = final.result.manual;
       try { localStorage.setItem(keyOf(pid), JSON.stringify(manual)); } catch { /* 저장소를 못 쓰면 이번만 보여 준다 */ }
       done.clear();
+      panel = "week";
       draw();
       toast(final.message);
     } catch (err) { toast(err.message, true); } finally { btn.disabled = false; }

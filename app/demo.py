@@ -111,7 +111,7 @@ def fill_from_mock(db: Session, project: Project) -> tuple[Registered, int]:
 
 def demo_handover(db: Session, project: Project) -> None:
     """데모 인수인계서: v1 규칙 기반 초안(지금 만듦) → v2 미리 만든 AI 초안(있고 자료가 같으면). 이미 있으면 그대로 둔다."""
-    from .handover import draft, questions, store
+    from .handover import draft, plan, questions, store
 
     if store.get(db, project.id) is not None:
         return
@@ -120,6 +120,11 @@ def demo_handover(db: Session, project: Project) -> None:
         store.save_generated(db, project, results, DEMO_INFO, author="데모")
         snap = _load_handover_snapshot(db, project.id)
         if snap:
+            # 미리 만든 AI 초안에 없는 추천 섹션은 방금 만든 규칙 초안의 것을 문서 순서대로 끼운다
+            known = {s["key"] for s in snap["content"]["sections"]}
+            extra = [s for s in store.get(db, project.id).content.get("sections", []) if s["key"] not in known]
+            order = {k: i for i, k in enumerate(plan.order_keys(project))}
+            snap["content"]["sections"] = sorted([*snap["content"]["sections"], *extra], key=lambda s: order.get(s["key"], len(order)))
             store.replace_content(db, store.get(db, project.id), snap["content"], snap.get("generated_with", ""), "데모",
                                   f"AI 초안 — {snap.get('label', '')} (미리 만든 결과, {snap.get('created', '')[:10]})")
         questions.sync(db, project)  # 초안의 빈 곳(누락·충돌·불확실)으로 전임자 질문함을 채운다

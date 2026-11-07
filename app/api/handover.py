@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import llm
 from ..llm import capabilities
 from ..db import get_db
-from ..handover import draft, qa, questions, store, summarize
+from ..handover import draft, plan, qa, questions, store, summarize
 from ..handover.classify import KIND_LABELS, ensure_kinds
 from ..handover.dates import is_finished, overdue_date, upcoming
 from ..handover.export import (calendar_ics, contacts_xlsx, package_zip, report_hwpx, report_markdown, to_hwpx_bytes,
@@ -46,11 +46,41 @@ def _handover_or_404(db: Session, pid: int):
 def get_handover(pid: int, db: Session = Depends(get_db)):
     project = get_project_or_404(db, pid)
     h = store.get(db, pid)
-    sections = [{"key": s.key, "title": s.title, "mode": s.mode} for s in get_settings().handover.sections]
+    sections = [{"key": s.key, "title": s.title, "mode": s.mode, "core": s.core} for s in plan.resolve(db, project)]
+    info = plan.section_info(project)
     if h is None:
-        return {"exists": False, "info": store.default_info(project), "sections": sections,
+        return {"exists": False, "info": store.default_info(project), "sections": sections, "section_info": info,
                 "title": get_settings().handover.title}
-    return store.out(db, h) | {"exists": True, "sections": sections}
+    return store.out(db, h) | {"exists": True, "sections": sections, "section_info": info}
+
+
+class PlanCustomIn(BaseModel):
+    title: str = Field(max_length=40)
+    keywords: list[str] = Field(default_factory=list, max_length=10)
+
+
+class PlanIn(BaseModel):
+    on: list[str] = Field(default_factory=list)       # 켠 업무별 섹션
+    off: list[str] = Field(default_factory=list)      # 끈 표준 서식 섹션
+    custom: list[PlanCustomIn] = Field(default_factory=list, max_length=plan.MAX_CUSTOM)
+
+
+@router.get("/projects/{pid}/handover/plan")
+def get_plan(pid: int, db: Session = Depends(get_db)):
+    """섹션 구성: 표준 서식 + 자료에 맞춰 추천한 업무별 섹션 + 직접 더한 섹션."""
+    return plan.describe(db, get_project_or_404(db, pid))
+
+
+@router.put("/projects/{pid}/handover/plan")
+def put_plan(pid: int, body: PlanIn, db: Session = Depends(get_db)):
+    project = get_project_or_404(db, pid)
+    plan.save(project, body.on, body.off, [c.model_dump() for c in body.custom])
+    db.flush()
+    if not plan.resolve(db, project):
+        db.rollback()
+        raise HTTPException(400, "섹션을 하나 이상 켜 주세요.")
+    db.commit()
+    return plan.describe(db, project)
 
 
 @router.get("/projects/{pid}/handover/head")
@@ -95,7 +125,9 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
         raise HTTPException(400, "처리가 끝난 문서가 없습니다. 먼저 자료를 올리세요.")
     h = store.get(db, pid)
     info = store.clean_info(body.info or (h.info if h else store.default_info(project)))
-    keys = [k for k in body.sections if k in {s.key for s in get_settings().handover.sections}]
+    keys = [k for k in body.sections if k in plan.order_keys(project)]
+    if body.sections and not keys:  # 빈 목록은 '전체'다 — 지운 섹션만 골랐는데 문서 전체를 다시 만들면 안 된다
+        raise HTTPException(400, "섹션 구성에 없는 섹션이라 다시 만들 수 없습니다. [섹션 구성]을 확인하세요.")
 
     use_ai = (profile or llm.task_key("draft")) != "none"
     if use_ai:

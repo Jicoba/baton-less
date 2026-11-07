@@ -88,11 +88,13 @@
   **실제 데이터로 확인되는 관계만** 긋는다(출처·메일 첨부·폴더·같은 파일). API 응답 필드(`citations` · `meta`)를 바꾸면 `test_brain.py` 가 알려 준다.
   S12 처음 쓰는 비개발자 점검(`docs/07`, 11/6 완료): 넘기는 방법 안내(`web/js/handoff.js`) · 비개발자 안내 `사용안내.html`(더블클릭 · `/guide`, 화면 이름을 바꾸면 함께 고친다) · `stop.bat` ·
   창 닫기·정전 뒤 복구(`app/db.py` `_patch_pg_ctl`, `app/__main__.py`). 다음: S8 배포(Cloud Run+Neon)·구동안내서 PDF·시연영상(11/7~9).
+  S17(`docs/12`, 11/7): 일정 오탐 · 프로젝트별 섹션 구성(`handover/plan.py`) · 긴 화면 나누기(한 번에 하나만, 내용은 유형에 맞는 모양으로 — 인수인계서 계산은 `pages/handover_model.js`, 시험 `tests/handover_check.mjs`).
   S16(`docs/11`, 11/6): 사실표(`handover/factsheet.py` — 상용 API 초안: 경량 짝이 넓게 읽어 사실 추출 → 원문 대조로 거름 → 플래그십이 그 섹션 사실표로 작성, 최종 문장은 원문 청크로 재대조) ·
   프롬프트 캐싱(`llm/claude.py`, 시스템 지시가 길 때만 — 앞부분에 섹션마다 달라지는 내용을 넣지 않는다) · 응답 저장(`llm/cache.py`, 가명처리된 채 저장, 시험실·측정은 안 씀) · 어림 사용료(프로필 `price`) ·
   인증(`app/auth.py`) · 오프라인 꾸러미(`scripts/make_offline_bundle.py`) · 달력 계산(`pages/calendar_model.js`, 시험 `tests/calendar_check.mjs`).
 - **최우선 기준: 외부 서버·GPU 없이 이 PC CPU 로 정확도·품질·속도.** 바꾸면 `scripts/bench_handover.py`(정답셋 `app/handover/evaluate.py`)로
   규칙·Gemma·EXAONE(CPU)을 재서 확인한다. 결과는 `data/bench/`(저장소 제외). 정답셋은 모의데이터에서 뽑았으므로 모의데이터를 바꾸면 함께 고친다.
+- 일정 판별은 `app/handover/dates.py` 한 곳: 날짜가 아닌 숫자는 잡지 않고, 날짜지만 할 일이 아니면 `is_doc_date`(+`extra["skip"]`). 규칙을 바꾸면 `tests/test_dates.py`(훅 `.claude/hooks/check_rules.mjs` 가 바로 돌림)와 데모 일정 수를 본다. AI 일정은 `dates.supports` 로 원문과 대조.
 - 기능별 모델은 `llm.task_key('draft'|'review'|'qa'|'manual'|…)`(화면 > `config.yaml` `llm.tasks` > active — `summary`·`classify`·`facts` 는 active 의 경량 짝 `light` 먼저). 시험실은 `llm.capture()` 로 호출을 모은다. 스레드로 나눌 때는 `llm.pool_map`(capture·no_cache 가 이어진다).
 - 접근: 관리자 화면은 운영자 전용 — 메뉴·안내·링크에 넣지 않고 주소 `/admin` 으로만 들어간다. 화면·`/api/admin/*` 은 늘 코드(`APP_ADMIN_CODE`, 비우면 내장 코드). 내장 코드는 심사위원에게 알리지 않으므로 저장소·문서·기록에 글자로 적지 않는다(`auth.ADMIN_DIGEST` 해시만). 일반 코드(`APP_ACCESS_CODE`)는 정했을 때만 — 시험 클라이언트(conftest)는 관리자로 들어가 있다. AI 설정 변경은 관리자 또는 이 PC 브라우저(`auth.same_pc` — 터널·프록시는 제외). 모든 화면이 읽는 상태는 `/api/status`(관리자 아님).
 - AI 기능은 `app.llm.generate()` 만 부르고, `LLMUnavailable`·실패면 규칙 결과를 쓴다. AI 가 꼭 필요한 요청(API)은 먼저 `capabilities.require(기능, 프로필)` 로
@@ -101,7 +103,7 @@
   CPU 에서 AI 를 쓰지 않을 섹션은 `config.yaml` 의 `cpu: rules`, 이 PC 모델 응답 형식은 프로필의 `draft_format`(json|lines).
 - 기존 테이블에 열을 더하면 `app/db.py` 의 `ADDED_COLUMNS` 에 적는다(앱 시작 때 `ALTER TABLE … ADD COLUMN IF NOT EXISTS`).
   열 형식을 넓히면(integer → bigint 등) `WIDENED_COLUMNS`.
-- 인수인계서 섹션은 `config.yaml` 의 `handover.sections`('사무 인계·인수서' 표준 서식 + 시기별 할 일·R&R·노하우). 연락망·문서 목록·폴더·예산은
+- 인수인계서 섹션은 프로젝트마다 다르다(`app/handover/plan.py`, `projects.section_plan`): `config.yaml` 의 `handover.sections`('사무 인계·인수서' 표준 서식 + 시기별 할 일·R&R·노하우, 늘) + `optional_sections`(업무별 10종, 문서의 단서 낱말로 추천 — AI·인터넷 없이) + 직접 더한 섹션. 섹션 목록은 `plan.resolve`·`plan.all_sections` 로 얻고 `get_settings().handover.sections` 를 직접 돌지 않는다(시험실 제외). 연락망·문서 목록·폴더·예산은
   정확성을 위해 늘 규칙(mode: rules). 초안·답에는 주민번호·계좌·카드 같은 민감정보를 남기지 않는다(`draft.mask_sensitive`).
 - 시제품 커밋 `06f8e18`(로컬 태그 `prototype-v0`)은 4~7단계를 옮길 때 참고했다. 태그는 예전 의존성 때문에 GitLab 보안 검사에 걸려 원격에 올리지 않는다.
 - 구조는 단순하게 유지한다: 단계별 모듈(`app/extract`, `convert/`, `preview/`, `ocr/`, `ingest.py`, `embed.py`, `search.py`, `pii/`, `llm/`, `handover/`, `connectors.py`, `sysinfo.py`),

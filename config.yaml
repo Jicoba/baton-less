@@ -535,6 +535,8 @@ handover:
   sections:
     - key: overview
       title: 담당 사무
+      group: 업무 파악
+      desc: 이 업무가 무엇이고 왜 하는지 — 목적·근거·기간·예산 규모
       builder: cue
       queries: [추진 목적, 사업 개요, 추진 근거, 사업 기간, 예산 규모, 대상, 운영 방식, 담당 업무]
       cues: [목적, 개요, 근거, 배경, 사업명, 사업 기간, 예산, 추진 방향, 대상, 규모, 담당 업무, 운영 방식, 과정]
@@ -543,6 +545,8 @@ handover:
       max_items: 10
     - key: tasks
       title: 담당 업무 현황
+      group: 업무 파악
+      desc: 맡은 일별 내용과 추진 사항·애로
       builder: cue
       queries: [주요 업무, 업무 내용, 추진 사항, 추진 실적, 추진상 문제점, 애로사항]
       cues: [업무, 추진, 실적, 운영, 관리, 문제점, 애로]
@@ -552,22 +556,29 @@ handover:
       max_items: 8
     - key: issues
       title: 주요 현안 사항
+      group: 챙길 일
+      desc: 지금 진행 중이거나 답을 기다리는 일 — 후임자가 바로 이어받을 일
       builder: issues
       queries: [진행 중, 회신 대기, 확인 필요, 협의 필요, 조치 필요, 미완료, 지연, 현안]
       guide: "지금 진행 중이거나 회신·결정을 기다리는 일, 후임자가 이어서 처리할 일을 '현재 상태 → 다음 조치(기한)' 형태로 정리하세요."
       max_items: 12
     - key: schedule
       title: 시기별 할 일(연간 일정)
+      group: 챙길 일
+      desc: 1년 동안 언제 무엇을 해야 하는지 — 업무 달력의 원본
       builder: schedule
       queries: [일정, 기한, 까지 제출, 마감, 매년, 분기, 신청 기간, 교육 기간, 회의 개최]
       guide: >-
         1월부터 12월까지 시기별로 해야 할 일을 정리하세요. 항목마다 month(1~12), day(모르면 0),
         recurrence(매년 반복이면 yearly, 한 번이면 once, 매월이면 monthly, 분기면 quarterly)를 채우세요.
         문장 맨 앞에 시기를 쓰지 말고 할 일만 쓰세요. 마감이 있으면 '~까지 제출'처럼 적으세요.
+        법령 시행·개정일, 문서 작성일·기준일, 지난 실적의 날짜, 버전·모델 번호(3.5, 2.1~8B), 분수·쪽 번호(2/2)는 할 일이 아니니 넣지 마세요.
       max_items: 40
       cpu: rules               # CPU 에서는 규칙(날짜는 규칙이 정확하고, 항목이 많아 AI 출력이 길다 — 측정: AI 144초 · 규칙 12/12)
     - key: directives
       title: 중요 지시사항
+      group: 업무 파악
+      desc: 기관장·상급자의 지시와 이행 상황
       builder: cue
       queries: [지시사항, 지시, 당부, 강조, 검토 지시, 보고 지시]
       cues: [지시, 지시사항, 당부, 강조, 특별히]
@@ -575,6 +586,8 @@ handover:
       max_items: 5
     - key: budget
       title: 예산 집행 현황
+      group: 예산·계약
+      desc: 사업별 예산·집행·잔액
       mode: rules              # 금액은 표에 있는 그대로(작은 모델이 예산액·집행액을 바꿔 쓰는 일을 막는다)
       builder: budget
       queries: [예산, 집행액, 잔액, 배정액, 집행 현황, 소요 예산, 단가]
@@ -582,6 +595,8 @@ handover:
       max_items: 10
     - key: roles
       title: 업무 분장·협업 관계(R&R)
+      group: 사람·협업
+      desc: 누가 무엇을 맡는지 — 우리 부서·협업 부서·외부 기관
       builder: roles
       queries: [역할 분담, 업무 분장, 주관, 협조, 담당 부서, 위탁 운영, 협업]
       guide: "업무별로 누가(우리 부서·협업 부서·외부 기관) 무엇을 맡는지 '주체: 역할' 형태로 정리하세요."
@@ -589,21 +604,29 @@ handover:
       cpu: rules               # CPU 에서는 규칙(역할 분담표를 그대로 — 측정: AI 90초 · 규칙 5/5)
     - key: contacts
       title: 업무 관련 관계자 명단(연락망)
+      group: 사람·협업
+      desc: 연락할 사람과 연락처
       mode: rules
       builder: contacts
       max_items: 40
     - key: documents
       title: 관련 문서철 및 주요 문서 목록
+      group: 자료·시스템
+      desc: 넘겨받을 주요 문서 목록
       mode: rules
       builder: documents
       max_items: 40
     - key: folders
       title: 업무 관련 문서가 담긴 폴더·파일
+      group: 자료·시스템
+      desc: 자료가 어느 폴더에 있는지
       mode: rules
       builder: folders
       max_items: 30
     - key: tips
       title: 업무 노하우·유의사항
+      group: 경험·기타
+      desc: 공문에 남지 않는 요령과 주의할 점
       builder: cue
       queries: [주의할 점, 유의사항, 꼭 챙길 것, 노하우, 실수, 미리 준비, 팁]
       cues: [주의, 유의, 꼭, 반드시, 팁, 노하우, 실수, 잊지, 챙길, 챙겨, 중요, 권장, 요령, 조심, 미리]
@@ -612,11 +635,157 @@ handover:
       max_items: 10
     - key: others
       title: 소송 계류·대외비 문서 등 기타
+      group: 경험·기타
+      desc: 소송·행정심판·감사 지적·대외비 문서
       mode: rules
       builder: cue
       queries: [소송, 행정심판, 계류, 대외비, 비공개 문서, 감사 지적]
       cues: [소송, 행정심판, 계류, 대외비, 비공개, 감사 지적]
       max_items: 5
+
+  # 자료에 따라 더하는 업무별 섹션 — 문서의 파일 이름·제목 줄·본문에 signals 가 충분히 나오면 추천한다(AI·인터넷 없이, app/handover/plan.py).
+  #  기관에서 자주 쓰는 항목이 있으면 여기에 더한다. 화면 [섹션 구성]에서 프로젝트마다 켜고 끌 수 있다.
+  optional_sections:
+    - key: laws
+      title: 근거 법령·규정·지침
+      core: false
+      after: overview
+      group: 업무 파악
+      desc: 이 업무의 근거가 되는 법령·조례·지침과 지켜야 할 조항
+      cpu: rules
+      builder: cue
+      signals: [시행령, 시행규칙, 조례, 훈령, 예규, 고시, 운영지침, 운영규정, 관리규정, 법률, 법령]
+      queries: [관련 법령, 근거 규정, 운영 지침, 조례, 시행령, 고시]
+      cues: [법률, 법령, 시행령, 시행규칙, 조례, 규칙, 규정, 지침, 고시, 훈령, 예규]
+      prefer: [reference, official]
+      guide: 이 업무의 근거 법령·조례·지침과 후임자가 지켜야 할 조항을 정리하세요. 시행일·개정일은 일정이 아니라 근거의 설명으로 적으세요.
+      max_items: 8
+    - key: training
+      title: 교육·행사 운영
+      core: false
+      after: tasks
+      group: 업무 파악
+      desc: 운영하는 교육·행사의 과정·대상·방식과 운영 절차
+      cpu: rules
+      builder: cue
+      signals: [교육생, 강사, 수강, 연수, 행사, 설명회, 워크숍, 교육과정, 교재, 교육 운영]
+      queries: [교육 과정, 교육 운영, 행사 계획, 강사 섭외, 교육생 모집, 수강 신청, 운영 절차]
+      cues: [교육생, 강사, 수강, 연수, 행사, 설명회, 워크숍, 교재, 과정, 모집]
+      prefer: [official, email]
+      guide: 운영하는 교육·행사의 과정·대상·방식과 준비 절차를 정리하세요. 날짜는 시기별 할 일에 있으니 절차 중심으로 적으세요.
+      max_items: 8
+    - key: reporting
+      title: 정기 보고·실적 관리
+      core: false
+      after: schedule
+      group: 챙길 일
+      desc: 정해진 때마다 내는 보고와 실적·통계를 어디에 어떻게 입력하는지
+      cpu: rules
+      builder: cue
+      signals: [실적 보고, 통계, 성과지표, 정기 보고, 월간 보고, 분기 보고, 실적 입력, 성과보고, 지표]
+      queries: [정기 보고, 실적 입력, 성과 지표, 통계 작성, 분기 보고, 성과 보고]
+      cues: [실적, 통계, 지표, 정기 보고, 성과보고, 입력, 집계]
+      prefer: [official, memo]
+      guide: 정기적으로 내는 보고와 실적·통계 입력 방법(어디에, 언제, 누구에게)을 정리하세요.
+      max_items: 8
+    - key: contracts
+      title: 계약·용역·위탁
+      core: false
+      after: budget
+      group: 예산·계약
+      desc: 진행 중인 계약·용역·위탁과 상대방·기간·검수·정산
+      cpu: rules
+      builder: cue
+      signals: [계약서, 계약, 용역, 입찰, 낙찰, 검수, 나라장터, 위탁, 수의계약, 과업지시서]
+      queries: [계약 현황, 용역 계약, 위탁 운영, 계약 기간, 검수, 입찰, 과업 내용]
+      cues: [계약, 용역, 입찰, 낙찰, 검수, 위탁, 과업, 납품]
+      prefer: [official, email]
+      guide: "진행 중인 계약·용역·위탁을 '상대방: 내용 — 기간·금액·남은 절차(검수·정산)' 형태로 정리하세요. 숫자는 근거에 있는 그대로 쓰세요."
+      max_items: 8
+    - key: subsidy
+      title: 보조금·공모사업
+      core: false
+      after: budget
+      group: 예산·계약
+      desc: 보조금·공모사업의 교부·집행·정산 절차와 현황
+      cpu: rules
+      builder: cue
+      signals: [보조금, 보조사업, 교부, 공모사업, 국비, 도비, 매칭, 이나라도움, e나라도움, 정산보고]
+      queries: [보조금 교부, 보조사업 정산, 공모사업, 국비 도비, 집행 지침]
+      cues: [보조금, 보조사업, 교부, 공모, 국비, 도비, 매칭, 정산]
+      prefer: [official, reference]
+      guide: 보조금·공모사업별 교부·집행·정산 현황과 남은 절차를 정리하세요. 숫자는 근거에 있는 그대로 쓰세요.
+      max_items: 8
+    - key: committee
+      title: 위원회·협의체
+      core: false
+      after: roles
+      group: 사람·협업
+      desc: 운영하는 위원회·협의체의 구성·개최 주기·안건
+      cpu: rules
+      builder: cue
+      signals: [위원회, 협의체, 심의, 위원 위촉, 안건, 운영위, 자문단]
+      queries: [위원회 운영, 협의체, 심의 안건, 위원 위촉, 회의 결과]
+      cues: [위원회, 협의체, 심의, 위촉, 안건, 운영위, 자문]
+      prefer: [official, email]
+      guide: 운영하는 위원회·협의체별로 구성·개최 주기·다음 안건·결정 사항을 정리하세요.
+      max_items: 8
+    - key: civil
+      title: 민원·대외 협조
+      core: false
+      after: roles
+      group: 사람·협업
+      desc: 자주 들어오는 민원·문의와 대응 방법, 정보공개·이의신청
+      cpu: rules
+      builder: cue
+      signals: [민원, 국민신문고, 정보공개, 질의회신, 이의신청, 청구, 대외 협조]
+      queries: [민원 처리, 자주 묻는 질문, 정보공개 청구, 질의 회신, 이의신청, 대외 협조]
+      cues: [민원, 국민신문고, 정보공개, 질의, 이의신청, 청구, 문의]
+      prefer: [email, memo, official]
+      guide: 자주 들어오는 민원·문의와 처리 방법, 진행 중인 건을 정리하세요.
+      max_items: 8
+    - key: systems
+      title: 정보시스템·계정·권한
+      core: false
+      after: folders
+      group: 자료·시스템
+      desc: 쓰는 시스템과 넘겨받을 계정·권한, 유지보수 연락처(비밀번호는 옮기지 않습니다)
+      cpu: rules
+      builder: cue
+      signals: [시스템, 서버, 사용자 계정, 관리자 계정, 계정 연동, 계정 생성, 계정 발급, 접속, 관리자 권한, 유지보수, 홈페이지, 포털, 연동]
+      queries: [시스템 접속, 계정 권한, 관리자 계정, 유지보수 업체, 시스템 연동, 오류 처리]
+      cues: [시스템, 서버, 사용자 계정, 관리자 계정, 계정 연동, 계정 생성, 계정 발급, 접속, 권한, 유지보수, 홈페이지, 포털, 연동]
+      prefer: [memo, official, email]
+      guide: 쓰는 시스템별로 용도·넘겨받을 계정과 권한·문제가 생겼을 때 연락할 곳을 정리하세요. 비밀번호는 절대 적지 마세요.
+      max_items: 8
+    - key: assets
+      title: 물품·시설·장비
+      core: false
+      after: folders
+      group: 자료·시스템
+      desc: 관리하는 물품·시설·장비와 보관 위치, 인계 물품
+      cpu: rules
+      builder: cue
+      signals: [물품, 비품, 자산, 장비, 시설물, 열쇠, 보안카드, 대여, 재물조사, 대관]
+      queries: [물품 관리, 비품 목록, 장비 대여, 시설 관리, 대관, 보관 위치]
+      cues: [물품, 비품, 자산, 장비, 시설, 열쇠, 보안카드, 대여, 대관, 보관]
+      prefer: [official, memo]
+      guide: 관리하는 물품·시설·장비와 보관 위치·대여·대관 절차를 정리하세요.
+      max_items: 8
+    - key: audit
+      title: 감사·평가 대응
+      core: false
+      after: tips
+      group: 경험·기타
+      desc: 감사·평가 일정과 지적 사항, 이행 현황
+      cpu: rules
+      builder: cue
+      signals: [국정감사, 행정감사, 자체감사, 감사원, 감사 결과, 감사 지적, 지적사항, 시정 조치, 시정 요구, 합동평가, 성과평가, 평가 결과]
+      queries: [감사 지적, 시정 조치, 평가 결과, 합동평가, 이행 현황]
+      cues: [국정감사, 행정감사, 자체감사, 감사원, 감사 결과, 감사 지적, 지적사항, 시정 조치, 시정 요구, 합동평가, 평가 결과, 이행 현황]
+      prefer: [official]
+      guide: 받은 감사·평가의 지적 사항과 이행 현황, 다음 일정을 정리하세요.
+      max_items: 6
 
   # 전임자 질문함에 늘 넣는 질문 — 공문·자료에 잘 남지 않는 노하우를 전임자에게 직접 묻는다(답하면 '업무 노하우'에 반영)
   questions:

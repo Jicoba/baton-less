@@ -210,6 +210,7 @@ def init_db(retries: int = 30) -> None:
 # 기존 테이블에 나중에 더한 열(create_all 은 있는 테이블을 바꾸지 않는다). 열을 더할 때 여기에 한 줄을 보탠다.
 ADDED_COLUMNS = [
     ("projects", "owner", "VARCHAR(64) NOT NULL DEFAULT ''"),
+    ("projects", "section_plan", "JSONB NOT NULL DEFAULT '{}'::jsonb"),
     ("qa_logs", "unverified", "JSONB NOT NULL DEFAULT '[]'::jsonb"),
     ("document_files", "converted", "BYTEA"),
     ("llm_calls", "cached_tokens", "INTEGER NOT NULL DEFAULT 0"),

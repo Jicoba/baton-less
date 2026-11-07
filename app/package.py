@@ -134,7 +134,8 @@ def export_package(db: Session, project: Project, out: IO[bytes]) -> dict:
         rules = [{"pii_type": r.pii_type, "value": r.value, "action": r.action}
                  for r in db.scalars(select(PIIRule).where(PIIRule.project_id == project.id))]
         zf.writestr("project.json", json.dumps({
-            "project": {"name": project.name, "description": project.description, "pii_policy": project.pii_policy},
+            "project": {"name": project.name, "description": project.description, "pii_policy": project.pii_policy,
+                        "section_plan": project.section_plan or {}},
             "pii_rules": rules, "handover": handover, "qa": qa, "questions": questions}, ensure_ascii=False))
         counts = {"documents": len(docs), "originals": sum(1 for e in entries if "original" in e),
                   "chunks": sum(len(e["chunks"]) for e in entries), "qa": len(qa), "questions": len(questions),
@@ -186,7 +187,7 @@ def import_package(db: Session, src: IO[bytes], owner: str = "") -> tuple[Projec
         entries, body = _json(zf, "documents.json"), _json(zf, "project.json")
 
         info = body.get("project") or {}
-        p = Project(name=f"{(info.get('name') or '가져온 프로젝트').removesuffix(' (가져옴)')[:180]} (가져옴)", description=info.get("description") or "",
+        p = Project(name=f"{(info.get('name') or '가져온 프로젝트').removesuffix(' (가져옴)')[:180]} (가져옴)", description=info.get("description") or "", section_plan=info.get("section_plan") or {},
                     pii_policy=info.get("pii_policy") or {}, owner=owner)
         db.add(p)
         db.flush()

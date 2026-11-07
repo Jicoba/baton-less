@@ -1,10 +1,13 @@
 // ④ 인수인계서: 초안 만들기(규칙 · LLM 서버 · 외부 LLM API) → 항목 검토·수정(출처 확인) → 승인 → 후임자에게 게시
 //    → 판 기록(비교·복원) → 내려받기(한글 HWPX · 마크다운). 섹션마다 AI 검토(출처 대조 제안),
-//    같은 망의 다른 PC 에서 새 판을 저장하면 알려 준다(덮어쓰기는 서버가 base_version 으로 막는다)
+//    같은 망의 다른 PC 에서 새 판을 저장하면 알려 준다(덮어쓰기는 서버가 base_version 으로 막는다).
+//    화면: 왼쪽 섹션 목록 + 오른쪽은 한 번에 하나(한눈에 보기 · 확인할 곳 · 섹션 하나) — 내용은 유형에 맞게(달력·표·명함·폴더).
+//    계산은 handover_model.js(DOM 없음).
 import { api, waitJob } from "../api.js";
 import { aiOptions, aiSelect, capabilities, picksAI, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
 import { handoffDialog, packageDialog } from "../handoff.js";
-import { $, $$, esc, fmtDate, html, icon, modal, mount, progressBar, raw, ring, stepper, toast, pageChip } from "../ui.js";
+import { $, $$, docIcon, drawer, esc, fmtDate, html, icon, modal, mount, progressBar, raw, ring, stepper, toast, toneOf, pageChip } from "../ui.js";
+import { budgetTotal, dateTile, groupSections, issueGroups, issueParts, leadOf, monthGroups, parseBudget, parseDocRow, parseFolder, personOf, roleOf, spendRate, upcomingItems } from "./handover_model.js";
 
 const FLAG = {
   unverified: ["fail", "검증 필요", "AI 가 쓴 숫자·날짜·이름이 근거 원문에 없습니다. 원문과 대조하세요."],
@@ -13,31 +16,45 @@ const FLAG = {
   memo_only: ["ready", "개인메모 근거", "공식 문서가 아니라 개인 메모에서만 나온 내용입니다."],
   missing: ["muted", "누락", "자료에서 근거를 찾지 못했습니다. 직접 채우거나 '해당사항 없음'으로 고치세요."],
 };
-const ORIGIN = { llm: ["info", "AI"], rule: ["muted", "자동 정리"], user: ["ok", "직접 작성"] };
+const ORIGIN = { llm: ["info", "AI"], user: ["ok", "직접 작성"] };
+const KIND_LABEL = { official: "공식 문서", reference: "참고 자료", email: "업무 메일", memo: "개인 메모", external: "외부 자료", unknown: "미분류" };
 const EDIT_AFTER_PUBLISH = "이미 후임자에게 게시한 인수인계서입니다.\n\n계속하면 '검토 중'으로 돌아갑니다. 후임자 화면은 다시 승인·게시할 때까지 지금 게시한 판 그대로입니다.\n\n이어받은 분(후임자)이라면 [취소]를 누르고 후임자 홈을 쓰세요.";
 const STATUS = { draft: ["muted", "초안"], in_review: ["warn", "검토 중"], approved: ["ok", "승인"], published: ["info", "게시"],
   acknowledged: ["ok", "인수 확인"] };
 const INFO = [["org", "기관"], ["dept", "부서"], ["task", "담당 업무"], ["predecessor", "전임자(인계자)"], ["successor", "후임자(인수자)"], ["witness", "입회자(감독자)"], ["date", "인계일"]];
 const STEPS = [["draft", "초안"], ["in_review", "전임자 검토·수정"], ["approved", "승인"], ["published", "후임자에게 게시"],
   ["acknowledged", "후임자 인수 확인"]];
+const NO_MONTH = "늘 하는 일 · 시기 미정";
+const OVERVIEW = "overview:all";
+const QUEUE = "queue:flagged";
 
 export async function render(main, { project, refreshNav }) {
   const pid = project.id;
+  const viewKey = `baton.handover.view.${pid}`;
   let h = null;
   let sections = [];
   let info = {};
   let dirty = false;
-  let filter = "all";
+  let filter = "all";     // 섹션 안에서: all | flagged | todo
+  let month = 0;          // 시기별 할 일에서 고른 달(0: 전체 · -1: 늘 하는 일)
+  let view = OVERVIEW;    // OVERVIEW | QUEUE | 섹션 키
   let stopped = false;
   let caps = null;
+  let pointerDown = false;
+  const onPointerDown = () => { pointerDown = true; };
+  const onPointerUp = () => { pointerDown = false; };
+  document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("pointerup", onPointerUp, true);
   const expanded = new Set();
   const clone = (x) => JSON.parse(JSON.stringify(x));
+  try { view = sessionStorage.getItem(viewKey) || OVERVIEW; } catch { /* 처음 화면으로 */ }
 
   async function load() {
     [h, caps] = await Promise.all([api.get(`/projects/${pid}/handover`), capabilities().catch(() => null)]);
     sections = h.exists ? clone(h.content.sections) : [];
     info = clone(h.info || {});
     dirty = false;
+    if (![OVERVIEW, QUEUE].includes(view) && !sections.some((s) => s.key === view)) view = OVERVIEW;
     draw();
   }
 
@@ -47,15 +64,18 @@ export async function render(main, { project, refreshNav }) {
     if (bar) bar.classList.remove("hidden");
   }
 
+  const secInfo = (key) => h.section_info?.[key] || {};
+
   // ───────── 그리기 ─────────
   function draw() {
     mount(main, html`
       <div class="page-head">
         <div>
           ${pageChip("handover")}<h1>인수인계서</h1>
-          <p class="sub">자료에 근거한 초안을 만들고, 전임자가 항목마다 출처를 확인·수정한 뒤 승인해 후임자에게 게시합니다.</p>
+          ${h.exists ? "" : html`<p class="sub">자료에 근거한 초안을 만들고, 전임자가 항목마다 출처를 확인·수정한 뒤 승인해 후임자에게 게시합니다.</p>`}
         </div>
         <div class="actions">
+          <button class="btn" id="plan" title="이 업무에 맞는 섹션을 고르거나 직접 더합니다">섹션 구성</button>
           ${h.exists ? html`
             <button class="btn" id="history">판 기록 ${h.revisions.length}</button>
             <button class="btn" id="downloads" title="인수인계서(한글·마크다운) · 업무 달력 · 연락망 · 완료 보고 · 옮기기 파일">내려받기</button>` : ""}
@@ -67,21 +87,9 @@ export async function render(main, { project, refreshNav }) {
       ${h.exists ? statusCard() : emptyCard()}
       ${h.exists ? handoffCard() : ""}
       ${h.exists ? html`
-        <div class="ho-layout">
-          <nav class="ho-toc" id="toc" aria-label="섹션 목차">${tocHtml()}</nav>
-          <div class="stack" style="gap:16px">
-            ${infoCard()}
-            <div class="row">
-              <div class="tabs" id="filter">
-                ${[["all", "전체"], ["flagged", `확인할 곳 ${flaggedCount()}`], ["todo", "확인 안 한 항목"]].map(([k, l]) =>
-                  html`<button class="${filter === k ? "on" : ""}" data-filter="${k}">${l}</button>`)}
-              </div>
-              <span class="spacer"></span>
-              <span class="tiny muted">꼭 볼 곳은 [확인할 곳]입니다. 나머지는 훑어보고, 맞으면 왼쪽 칸에 표시하세요 · 항목을 누르면 고칩니다 · 출처를 누르면 원문이 옆에 열립니다
-                ${project.questions_open ? html` · <a href="#/p/${pid}/questions">전임자 질문 ${project.questions_open}개가 답을 기다립니다 →</a>` : ""}</span>
-            </div>
-            <div class="stack" style="gap:16px" id="sections">${sections.map(sectionCard)}</div>
-          </div>
+        <div class="ho-work" id="ho-work">
+          <nav class="ho-nav" id="ho-nav" aria-label="인수인계서 섹션">${navHtml()}</nav>
+          <div class="ho-pane" id="ho-pane">${paneHtml()}</div>
         </div>
         <div class="save-bar ${dirty ? "" : "hidden"}" id="save-bar" role="region" aria-label="저장">
           <span>저장하지 않은 수정이 있습니다.</span>
@@ -95,7 +103,7 @@ export async function render(main, { project, refreshNav }) {
   function emptyCard() {
     return html`<div class="card empty" style="padding:40px 20px">
       <div style="font-size:16px;font-weight:700;margin-bottom:6px">아직 인수인계서 초안이 없습니다</div>
-      <div class="muted small" style="margin-bottom:14px">올린 자료에서 담당 사무·현안·시기별 할 일·관계자·노하우를 찾아 사무 인계·인수서 서식으로 정리합니다.<br>
+      <div class="muted small" style="margin-bottom:14px">표준 서식(사무 인계·인수서)에 이 자료에 맞는 업무별 섹션을 더해 정리합니다.<br>
         AI 없이도 바로 만들 수 있습니다(자료의 문장·날짜·연락처를 그대로 정리). AI 를 연결하면 문장을 다듬습니다.</div>
       <button class="btn primary" id="generate2">초안 만들기</button></div>`;
   }
@@ -119,116 +127,357 @@ export async function render(main, { project, refreshNav }) {
       <div class="row" style="gap:8px"><button class="btn ${h.status === "published" ? "primary" : ""}" id="handoff">후임자에게 넘기는 방법</button><a class="btn" href="#/p/${pid}/home">후임자 홈</a></div></div>`;
   }
 
+  // 진행 상태: 한 장에 — 단계 · 다음 할 일 · 숫자 몇 개 · 인계 정보(눌러서 고침)
   function statusCard() {
     const st = h.stats;
     const [cls, label] = STATUS[h.status] || ["muted", h.status];
-    const flagChips = Object.entries(st.flags).filter(([, n]) => n);
     const pct = (a, b) => (b ? a / b : 0);
-    return html`<section class="card" style="margin-bottom:4px">
+    const who = [info.predecessor && `전임자 ${info.predecessor}`, info.successor && `후임자 ${info.successor}`, info.date && `인계일 ${info.date}`].filter(Boolean).join(" · ");
+    return html`<section class="card ho-status">
       <div class="ho-hero">
-        <div>${stepper(STEPS, h.status, { complete: h.status === "acknowledged" })}</div>
-        <div class="row" style="justify-content:flex-end">
+        <div>${stepper(STEPS, h.status, { complete: h.status === "acknowledged", compact: true })}</div>
+        <div class="row ho-hero-act">
           <label class="small muted" for="reviewer">검토자</label>
-          <input class="input" id="reviewer" value="${reviewer()}" placeholder="이름" style="width:120px;height:36px">
+          <input class="input" id="reviewer" value="${reviewer()}" placeholder="이름" style="width:104px;height:34px">
           ${h.status === "approved" ? html`<button class="btn primary" data-action="publish">후임자에게 게시</button>` : ""}
           ${["draft", "in_review"].includes(h.status) ? html`<button class="btn primary" data-action="approve" title="저장한 내용을 전임자가 확인했다고 표시">승인</button>` : ""}
           ${["approved", "published", "acknowledged"].includes(h.status) ? html`<button class="btn" data-action="reopen">검토 다시 열기</button>` : ""}
         </div>
       </div>
-      <div class="ho-metrics">
-        <div class="ho-metric">${ring(pct(st.cited, st.items), { label: `${Math.round(100 * pct(st.cited, st.items))}` })}<div><b>${st.cited}<small class="muted" style="font-size:14px">/${st.items}</small></b><span>출처가 붙은 항목(%)</span></div></div>
-        <div class="ho-metric">${ring(pct(st.confirmed, st.items), { label: `${Math.round(100 * pct(st.confirmed, st.items))}` })}<div><b>${st.confirmed}</b><span>전임자가 확인한 항목</span></div></div>
-        <div class="ho-metric">${ring(pct(st.reviewed, st.sections), { label: `${st.reviewed}` })}<div><b>${st.reviewed}<small class="muted" style="font-size:14px">/${st.sections}</small></b><span>검토 끝낸 섹션</span></div></div>
-        <div class="ho-metric"><div style="display:grid;gap:4px">${flagChips.length ? flagChips.map(([f, n]) => html`<span class="flag ${FLAG[f][0]}" title="${FLAG[f][2]}">${FLAG[f][1]} ${n}</span>`)
-          : html`<span class="flag muted">표시 없음</span>`}</div></div>
+      <div class="ho-facts">
+        <span class="ho-fact" title="출처가 붙은 항목">${ring(pct(st.cited, st.items), { size: 20, stroke: 3 })}출처 <b>${st.cited}/${st.items}</b></span>
+        <span class="ho-fact" title="전임자가 확인한 항목">${ring(pct(st.confirmed, st.items), { size: 20, stroke: 3 })}확인 <b>${st.confirmed}/${st.items}</b></span>
+        <span class="ho-fact" title="검토를 끝낸 섹션">${ring(pct(st.reviewed, st.sections), { size: 20, stroke: 3 })}검토 끝낸 섹션 <b>${st.reviewed}/${st.sections}</b></span>
+        <span class="ho-sep"></span>
+        <span class="badge ${cls}">${label}</span><b class="small">v${h.version_no}</b>
+        ${h.published_version ? html`<span class="badge info">후임자 화면: v${h.published_version}</span>` : html`<span class="tiny muted">아직 게시 전</span>`}
+        ${h.approved_by ? html`<span class="tiny muted">승인 ${h.approved_by} · ${fmtDate(h.approved_at)}</span>` : ""}
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost sm" id="info-open" title="기관 · 부서 · 전임자 · 후임자 · 인계일">${icon("doc")}인계·인수 정보${who ? html`<span class="tiny muted"> ${who}</span>` : html`<span class="flag warn">이름 비어 있음</span>`}</button>
       </div>
-      <div class="row tiny faint" style="margin-top:14px"><span class="badge ${cls}">${label}</span><b class="small" style="color:var(--ink)">v${h.version_no}</b>
-        ${h.published_version ? html`<span class="badge info">후임자 화면: 게시한 판 v${h.published_version}</span>` : html`<span class="badge outline">아직 게시 전</span>`}
-        ${h.approved_by ? html`<span>승인 ${h.approved_by} · ${fmtDate(h.approved_at)}</span>` : ""}
-        <span>· AI 작성 ${st.ai_items}개 · 만든 방법: ${(h.generated_with || "-").split(", ").map((x) => (x === "rules" ? "자동 정리" : x.split(":")[0])).join(" + ")}</span></div>
     </section>`;
   }
 
-  // 오른쪽 목차: 섹션마다 확인 진행 고리 · 확인할 곳 수(누르면 그 섹션으로)
-  function tocHtml() {
-    return html`<h3>섹션</h3>${sections.map((sec, si) => {
-      const n = sec.items.length;
-      const done = sec.items.filter((it) => it.review === "confirmed").length;
-      const look = sec.items.filter(needsLook).length;
-      return html`<a class="toc-link ${sec.review === "reviewed" ? "done" : ""}" href="#sec-${sec.key}" data-toc="${sec.key}">
-        <span class="toc-ring">${ring(sec.review === "reviewed" ? 1 : n ? done / n : 0, { size: 22, stroke: 3 })}</span>
-        <span class="t">${si + 1}. ${sec.title}</span>
-        <span class="c">${look ? html`<span class="flag warn">${look}</span>` : ""}${n}</span></a>`;
-    })}`;
+  function secProgress(sec) {
+    const n = sec.items.length;
+    const done = sec.items.filter((it) => it.review === "confirmed").length;
+    return { n, done, look: sec.items.filter(needsLook).length, pct: sec.review === "reviewed" ? 1 : n ? done / n : 0 };
   }
 
-  function infoCard() {
-    return html`<details class="card" id="info-card" style="padding:12px 16px" ${info.predecessor && info.successor ? "" : "open"}>
-      <summary class="small" style="cursor:pointer;font-weight:700">인계·인수 정보 <span class="muted" style="font-weight:400">${INFO.map(([k]) => info[k]).filter(Boolean).join(" · ")}</span></summary>
-      <div class="info-grid" style="margin-top:10px">${INFO.map(([k, l]) => html`
-        <div class="field"><label for="info-${k}">${l}</label><input class="input" id="info-${k}" data-info="${k}" value="${info[k] || ""}" type="${k === "date" ? "date" : "text"}"></div>`)}
-      </div></details>`;
+  // 왼쪽 목록: 한눈에 보기 · 확인할 곳 · 묶음별 섹션(진행 고리 · 확인할 곳 수)
+  function navHtml() {
+    const flagged = flaggedCount();
+    return html`
+      <button type="button" class="ho-nav-item ${view === OVERVIEW ? "on" : ""}" data-view="${OVERVIEW}" aria-current="${view === OVERVIEW ? "page" : null}">${icon("graph")}<span class="t">한눈에 보기</span></button>
+      <button type="button" class="ho-nav-item look ${view === QUEUE ? "on" : ""}" data-view="${QUEUE}" aria-current="${view === QUEUE ? "page" : null}">${icon("shield")}<span class="t">확인할 곳</span>${flagged ? html`<span class="ho-count warn">${flagged}</span>` : html`<span class="ho-count">0</span>`}</button>
+      ${groupSections(sections, h.section_info).map((g) => html`<div class="ho-nav-group">${g.name}</div>
+        ${g.rows.map(({ sec }) => {
+          const p = secProgress(sec);
+          const on = view === sec.key;
+          return html`<button type="button" class="ho-nav-item ${on ? "on" : ""} ${sec.review === "reviewed" ? "done" : ""}" data-view="${sec.key}" aria-current="${on ? "page" : null}" title="${sec.title}">
+            ${ring(p.pct, { size: 18, stroke: 3 })}<span class="t">${sec.title}</span>
+            ${p.look ? html`<span class="ho-count warn">${p.look}</span>` : html`<span class="ho-count">${p.n}</span>`}</button>`;
+        })}`)}`;
   }
 
+  function paneHtml() {
+    if (view === OVERVIEW) return overviewPane();
+    if (view === QUEUE) return queuePane();
+    const si = sections.findIndex((s) => s.key === view);
+    return si < 0 ? overviewPane() : sectionPane(sections[si], si);
+  }
+
+  // ───────── 한눈에 보기 ─────────
+  function overviewPane() {
+    const flagged = flaggedCount();
+    const total = sections.reduce((n, s) => n + s.items.filter((it) => !it.flags.includes("missing")).length, 0);
+    return html`<div class="ho-glance">
+      <div class="ho-glance-head">
+        <div><h2>한눈에 보기</h2><p class="small muted">섹션 ${sections.length}개 · 항목 ${total}개. 카드를 누르면 그 섹션을 봅니다. 맞으면 왼쪽 칸에 표시하세요.</p></div>
+        ${flagged ? html`<button type="button" class="btn primary" data-view="${QUEUE}">먼저 확인할 곳 ${flagged}개 보기 →</button>` : html`<span class="flag ok">확인할 곳이 없습니다</span>`}
+      </div>
+      ${project.questions_open ? html`<a class="ho-glance-note small" href="#/p/${pid}/questions">전임자 질문 ${project.questions_open}개가 답을 기다립니다 →</a>` : ""}
+      ${groupSections(sections, h.section_info).map((g) => html`<h3 class="ho-group-title">${g.name}</h3>
+        <div class="ho-cards">${g.rows.map(({ sec }) => glanceCard(sec))}</div>`)}
+    </div>`;
+  }
+
+  function glanceCard(sec) {
+    const p = secProgress(sec);
+    const real = sec.items.filter((it) => !it.flags.includes("missing"));
+    return html`<button type="button" class="ho-card ${sec.review === "reviewed" ? "done" : ""} ${real.length ? "" : "empty"}" data-view="${sec.key}">
+      <span class="ho-card-head">${ring(p.pct, { size: 22, stroke: 3 })}<b>${sec.title}</b>
+        <span class="ho-card-n">${p.look ? html`<span class="flag warn">${p.look}</span>` : ""}<span class="tiny muted">${real.length}개</span></span></span>
+      <span class="ho-card-body">${real.length ? preview(sec, real) : html`<span class="small muted">자료에서 찾지 못했습니다 — 직접 적거나 '해당사항 없음'으로 두세요</span>`}</span>
+    </button>`;
+  }
+
+  function preview(sec, real) {
+    const builder = secInfo(sec.key).builder || "cue";
+    if (builder === "schedule") {
+      const next = upcomingItems(real, new Date(), 3);
+      const list = next.length ? next : real.slice(0, 3);
+      return html`${list.map((it) => html`<span class="ho-pv-row"><span class="when">${it.data?.display || ""}</span><span class="clip">${it.text}</span></span>`)}`;
+    }
+    if (builder === "contacts") {
+      const people = real.map(personOf).filter(Boolean);
+      return html`<span class="ho-avatars">${people.slice(0, 6).map((x) => html`<span class="avatar sm tone-${toneOf(x.name)}">${x.name.slice(0, 1)}</span>`)}</span>
+        <span class="small muted clip">${people.slice(0, 3).map((x) => x.name).join(", ")}${people.length > 3 ? ` 외 ${people.length - 3}명` : ""}</span>`;
+    }
+    if (builder === "budget") {
+      const rows = real.map((it) => parseBudget(it.text)).filter(Boolean);
+      if (rows.length) return html`${(budgetTotal(rows) ? [budgetTotal(rows)] : rows.slice(0, 3)).map((r) => html`<span class="ho-pv-row"><span class="clip">${r.name}</span>${meter(spendRate(r))}</span>`)}`;
+    }
+    if (builder === "issues") {
+      return html`${issueGroups(real.map((it, i) => [it, i])).slice(0, 3).map((g) => html`<span class="ho-pv-row"><span class="flag ${g.cls}">${g.label} ${g.rows.length}</span></span>`)}`;
+    }
+    if (builder === "documents") {
+      const kinds = {};
+      real.forEach((it) => { const k = it.data?.kind || "unknown"; kinds[k] = (kinds[k] || 0) + 1; });
+      return html`<span class="chips">${Object.entries(kinds).map(([k, n]) => html`<span class="badge muted">${KIND_LABEL[k] || k} ${n}</span>`)}</span>`;
+    }
+    if (builder === "folders") {
+      return html`${real.slice(0, 3).map((it) => html`<span class="ho-pv-row"><span class="clip">${it.data?.folder || it.text}</span><span class="tiny muted">${it.data?.files ?? ""}</span></span>`)}`;
+    }
+    return html`${real.slice(0, 2).map((it) => html`<span class="clip2 small">${it.text}</span>`)}`;
+  }
+
+  const meter = (rate) => (rate === null ? "" : html`<span class="ho-meter ${rate > 1 ? "over" : ""}" title="집행률 ${Math.round(rate * 100)}%"><span style="width:${Math.min(100, Math.round(rate * 100))}%"></span></span><span class="tiny nowrap ${rate > 1 ? "ho-over" : "muted"}">${Math.round(rate * 100)}%</span>`);
+
+  // ───────── 확인할 곳: 섹션을 넘나들며 볼 곳만 ─────────
+  function queuePane() {
+    const groups = sections.map((sec, si) => ({ sec, si, rows: sec.items.map((it, ii) => [it, ii]).filter(([it]) => needsLook(it)) })).filter((g) => g.rows.length);
+    return html`<section class="card ho-sec">
+      <div class="card-head"><h2>확인할 곳</h2><span class="count">${groups.reduce((n, g) => n + g.rows.length, 0)}개</span></div>
+      <p class="small muted" style="margin-bottom:12px">충돌·검증 필요·불확실·누락과 원문이 바뀐 항목만 모았습니다. 출처를 눌러 원문과 대조하고, 맞으면 왼쪽 칸에 표시하거나 눌러서 고치세요.</p>
+      ${groups.length ? groups.map((g) => html`<div class="ho-group"><button type="button" class="ho-group-link" data-view="${g.sec.key}">${g.sec.title} <span class="tiny muted">${g.rows.length}개 →</span></button>
+        <div class="ho-items">${g.rows.map(([it, ii]) => plainRow(g.sec, g.si, it, ii))}</div></div>`)
+        : html`<div class="empty small muted">확인할 곳이 모두 정리되었습니다. 이제 [승인]할 수 있습니다.</div>`}
+    </section>`;
+  }
+
+  // ───────── 섹션 하나 ─────────
   function visible(it) {
     if (filter === "flagged") return needsLook(it);
     if (filter === "todo") return it.review !== "confirmed";
     return true;
   }
 
-  function sectionCard(sec, si) {
-    const items = sec.items.map((it, ii) => [it, ii]).filter(([it]) => visible(it));
+  function sectionPane(sec, si) {
+    const rows = sec.items.map((it, ii) => [it, ii]).filter(([it]) => visible(it));
     const by = sec.generated_by && sec.generated_by !== "rules" ? sec.generated_by.split(":")[0] : "";
+    const meta = secInfo(sec.key);
+    const p = secProgress(sec);
+    const order = groupSections(sections, h.section_info).flatMap((g) => g.rows.map((r) => r.sec.key));
+    const at = order.indexOf(sec.key);
+    const prev = sections.find((s) => s.key === order[at - 1]);
+    const next = sections.find((s) => s.key === order[at + 1]);
     return html`<section class="card ho-sec ${sec.review === "reviewed" ? "reviewed" : ""}" id="sec-${sec.key}">
-      <div class="card-head">
-        <span class="sec-no">${si + 1}</span><h2>${sec.title}</h2>
+      <div class="card-head ho-sec-head">
+        <h2>${sec.title}</h2>
         ${by ? html`<span class="badge info" title="${sec.generated_by}">AI · ${by}</span>` : html`<span class="badge muted" title="자료의 문장·표·날짜를 AI 없이 그대로 정리했습니다">자동 정리</span>`}
-        <span class="count">${sec.items.length}개</span>
+        ${meta.core === false ? html`<span class="badge outline" title="이 자료에 맞춰 더한 섹션입니다. [섹션 구성]에서 끌 수 있습니다">업무별</span>` : ""}
         <div class="right">
           <button class="btn ghost sm" data-review="${sec.key}" title="항목을 출처 원문과 대조해 맞지 않는 곳·고칠 문장을 제안합니다(저장된 판 기준)">${caps?.features?.review?.available ? "AI 검토" : "숫자·날짜 대조"}</button>
-          <button class="btn ghost sm" data-regen="${sec.key}" title="이 섹션만 다시 만듭니다(다른 섹션은 그대로)">다시 만들기</button>
-          <label class="check small"><input type="checkbox" data-sec-review="${si}" ${sec.review === "reviewed" ? "checked" : ""}> 검토 완료</label>
+          ${meta.title ? html`<button class="btn ghost sm" data-regen="${sec.key}" title="이 섹션만 다시 만듭니다(다른 섹션은 그대로)">이 섹션 다시 만들기</button>` : ""}
         </div>
       </div>
+      ${meta.desc ? html`<p class="small muted ho-desc">${meta.desc}</p>` : ""}
       ${sec.notice ? html`<div class="notice warn small" style="margin-bottom:10px">${sec.notice}</div>` : ""}
-      <div class="ho-items">${items.length ? items.map(([it, ii]) => itemRow(sec, si, it, ii)) : html`<div class="tiny muted" style="padding:6px 0">이 조건에 맞는 항목이 없습니다.</div>`}</div>
-      <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-add="${si}">+ 항목 추가</button></div>
+      <div class="row ho-sec-tools">
+        <div class="tabs" id="filter">${[["all", `전체 ${p.n}`], ["flagged", `확인할 곳 ${p.look}`], ["todo", `미확인 ${p.n - p.done}`]].map(([k, l]) =>
+          html`<button class="${filter === k ? "on" : ""}" data-filter="${k}">${l}</button>`)}</div>
+        <span class="spacer"></span>
+        <span class="tiny muted">항목을 누르면 고칩니다 · 출처를 누르면 원문이 옆에 열립니다</span>
+      </div>
+      ${rows.length ? sectionBody(sec, si, rows, meta.builder) : html`<div class="tiny muted" style="padding:12px 0">이 조건에 맞는 항목이 없습니다.</div>`}
+      <div class="ho-sec-foot">
+        <button class="btn ghost sm" data-add="${si}">+ 항목 추가</button>
+        <span class="spacer"></span>
+        <label class="check small"><input type="checkbox" data-sec-review="${si}" ${sec.review === "reviewed" ? "checked" : ""}> 이 섹션 검토 완료</label>
+        ${prev ? html`<button class="btn sm" data-view="${prev.key}" title="${prev.title}">← 이전</button>` : ""}
+        ${next ? html`<button class="btn primary sm" data-next="${next.key}" data-next-si="${si}" title="${next.title}">${sec.review === "reviewed" ? "다음 섹션 →" : "검토 완료하고 다음 →"}</button>` : html`<button class="btn primary sm" data-view="${OVERVIEW}">한눈에 보기로 →</button>`}
+      </div>
     </section>`;
   }
 
-  function itemRow(sec, si, it, ii) {
-    const when = sec.key === "schedule" ? (it.data?.display || "시기 미정") : "";
-    const notes = [it.data?.unverified, it.data?.uncertain, ...(it.data?.conflicts || [])].filter(Boolean);
+  function sectionBody(sec, si, rows, builder) {
+    if (builder === "schedule") return scheduleBody(sec, si, rows);
+    if (builder === "contacts") return peopleBody(sec, si, rows);
+    if (builder === "budget") return budgetBody(sec, si, rows);
+    if (builder === "issues") return issuesBody(sec, si, rows);
+    if (builder === "documents") return documentsBody(sec, si, rows);
+    if (builder === "folders") return foldersBody(sec, si, rows);
+    if (builder === "roles") return rolesBody(sec, si, rows);
+    return html`<div class="ho-items">${rows.map(([it, ii]) => plainRow(sec, si, it, ii))}</div>`;
+  }
+
+  // 항목 틀: 확인 칸 + 내용(눌러서 고침) + 표시·출처·동작
+  function shell(si, it, ii, inner, cls = "", extra = "") {
     const key = `${si}:${ii}`;
-    return html`<div class="ho-item ${it.flags.includes("missing") ? "missing" : ""} ${it.review === "confirmed" ? "confirmed" : ""}" data-item="${key}">
+    return html`<div class="ho-item ${cls} ${it.flags.includes("missing") ? "missing" : ""} ${it.review === "confirmed" ? "confirmed" : ""}" data-item="${key}">
       <input type="checkbox" class="ho-check" data-confirm="${key}" ${it.review === "confirmed" ? "checked" : ""} title="확인함" aria-label="확인함">
       <div class="ho-body">
-        <div class="ho-text" tabindex="0" role="button" data-edit="${key}" title="눌러서 고치기">${when ? html`<span class="when">${when}</span>` : ""}${it.text}</div>
-        <div class="row ho-meta">
-          <span class="badge ${ORIGIN[it.origin]?.[0] || "muted"}">${ORIGIN[it.origin]?.[1] || it.origin}</span>
-          ${it.review === "edited" || it.data?.original_text ? html`<span class="badge outline" title="${it.data?.original_text ? "원래 문장: " + it.data.original_text : ""}">고침</span>` : ""}
-          ${it.flags.map((f) => FLAG[f] ? html`<span class="badge ${FLAG[f][0]}" title="${FLAG[f][2]}">${FLAG[f][1]}</span>` : "")}
-          ${it.data?.citation_repaired ? html`<span class="badge outline" title="AI 가 붙인 근거 번호가 문장과 맞지 않아 가장 많이 겹치는 근거로 바로잡았습니다">출처 보정</span>` : ""}
-          ${(it.citations || []).some((c) => c.stale) ? html`<span class="badge warn" title="출처를 붙인 뒤 원문 파일이 바뀌었거나 지워졌습니다. 원문과 다시 대조하세요.">원문 바뀜</span>` : ""}
-          <span class="srcs">${sourceChips(it.citations, expanded.has(key) ? 99 : 3)}</span>
-          <span class="spacer"></span>
-          <button class="btn ghost sm" data-cite="${key}" title="검색해서 출처 붙이기">출처 추가</button>
-          <button class="btn ghost sm" data-del="${key}" title="항목 지우기" aria-label="항목 지우기">✕</button>
-        </div>
-        ${notes.length ? html`<div class="tiny ho-note">${notes.join(" · ")}</div>` : ""}
+        <div class="ho-text" tabindex="0" role="button" data-edit="${key}" title="눌러서 고치기">${inner}</div>
+        ${metaRow(it, key, extra)}
+      </div></div>`;
+  }
+
+  function metaRow(it, key, extra = "") {
+    const notes = [it.data?.unverified, it.data?.uncertain, ...(it.data?.conflicts || [])].filter(Boolean);
+    return html`<div class="row ho-meta">
+        ${ORIGIN[it.origin] ? html`<span class="badge ${ORIGIN[it.origin][0]}">${ORIGIN[it.origin][1]}</span>` : ""}
+        ${it.review === "edited" || it.data?.original_text ? html`<span class="badge outline" title="${it.data?.original_text ? "원래 문장: " + it.data.original_text : ""}">고침</span>` : ""}
+        ${it.flags.map((f) => (FLAG[f] ? html`<span class="badge ${FLAG[f][0]}" title="${FLAG[f][2]}">${FLAG[f][1]}</span>` : ""))}
+        ${it.data?.citation_repaired ? html`<span class="badge outline" title="AI 가 붙인 근거 번호가 문장과 맞지 않아 가장 많이 겹치는 근거로 바로잡았습니다">출처 보정</span>` : ""}
+        ${(it.citations || []).some((c) => c.stale) ? html`<span class="badge warn" title="출처를 붙인 뒤 원문 파일이 바뀌었거나 지워졌습니다. 원문과 다시 대조하세요.">원문 바뀜</span>` : ""}
+        <span class="srcs">${sourceChips(it.citations, expanded.has(key) ? 99 : 1)}</span>
+        ${extra}
+        <span class="spacer"></span>
+        <span class="ho-acts"><button class="btn ghost sm" data-cite="${key}" title="검색해서 출처 붙이기">출처 추가</button>
+        <button class="btn ghost sm" data-del="${key}" title="항목 지우기" aria-label="항목 지우기">✕</button></span>
       </div>
+      ${notes.length ? html`<div class="tiny ho-note">${notes.join(" · ")}</div>` : ""}`;
+  }
+
+  // 글 항목: '머리말: 본문' 이면 머리말을 굵게
+  function plainRow(sec, si, it, ii) {
+    if (it.flags.includes("missing")) return shell(si, it, ii, it.text);
+    const when = sec.key === "schedule" ? (it.data?.display || "시기 미정") : "";
+    const parts = leadOf(it.text);
+    return shell(si, it, ii, html`${when ? html`<span class="when">${when}</span>` : ""}${parts ? html`<b class="ho-lead">${parts.lead}</b> ${parts.body}` : it.text}`);
+  }
+
+  // 시기별 할 일: 달 고르기 + 달별 묶음 + 날짜 칸
+  function scheduleBody(sec, si, rows) {
+    const groups = monthGroups(rows);
+    const each = monthGroups(rows, true);
+    const picked = each.filter((g) => (g.month || -1) === month);
+    const shown = month && picked.length ? picked : groups;
+    return html`<div class="ho-months" role="group" aria-label="달 고르기">
+        <button type="button" class="chip ${month ? "" : "on"}" data-month="0">전체</button>
+        ${each.map((g) => html`<button type="button" class="chip ${month === (g.month || -1) ? "on" : ""}" data-month="${g.month || -1}">${g.month ? `${g.month}월` : NO_MONTH} <span class="n">${g.rows.length}</span></button>`)}
+        <span class="spacer"></span><a class="btn ghost sm" href="#/p/${pid}/calendar">${icon("calendar")}달력으로 보기</a>
+      </div>
+      <div class="ho-timeline">${(shown.length ? shown : groups).map((g) => html`<div class="ho-month">
+        <div class="ho-month-h"><b>${g.month ? `${g.month}월` : NO_MONTH}</b><span class="tiny muted">${g.rows.length}건</span></div>
+        <div class="ho-items">${g.rows.map(([it, ii]) => schedRow(si, it, ii))}</div></div>`)}</div>`;
+  }
+
+  function schedRow(si, it, ii) {
+    const t = dateTile(it);
+    const rec = it.data?.recurrence && it.data.recurrence !== "once";
+    return html`<div class="ho-sched">
+      <div class="ho-date ${it.data?.deadline ? "deadline" : ""}" title="${it.data?.display || "시기 미정"}"><b>${t.big}</b><span>${t.small}</span></div>
+      ${shell(si, it, ii, html`${it.data?.deadline ? html`<span class="flag fail">마감</span> ` : ""}${rec ? html`<span class="tiny muted">↻ ${it.data.display?.split(" ")[0] || "반복"}</span> ` : ""}${it.text}`)}
     </div>`;
+  }
+
+  // 연락망: 명함
+  function peopleBody(sec, si, rows) {
+    return html`<div class="ho-people">${rows.map(([it, ii]) => {
+      const x = personOf(it);
+      if (!x) return plainRow(sec, si, it, ii);
+      return shell(si, it, ii, html`<span class="ho-person"><span class="avatar tone-${toneOf(x.name)}">${x.name.slice(0, 1)}</span>
+        <span class="ho-person-main"><span class="nm">${x.name}${x.title ? html` <span class="muted small">${x.title}</span>` : ""}</span>
+          ${x.org ? html`<span class="small muted clip">${x.org}</span>` : ""}
+          ${x.phones.map((p) => html`<span class="small mono">${p}</span>`)}
+          ${x.emails.map((e) => html`<span class="tiny muted clip">${e}</span>`)}
+          ${x.role ? html`<span class="tiny muted clip2">${x.role}</span>` : ""}</span></span>`, "card-like");
+    })}</div>`;
+  }
+
+  // 예산: 표(합계 줄이 있으면 전체 집행률)
+  function budgetBody(sec, si, rows) {
+    const parsed = rows.map(([it, ii]) => [it, ii, parseBudget(it.text)]);
+    const table = parsed.filter(([, , r]) => r);
+    const rest = parsed.filter(([, , r]) => !r);
+    const total = budgetTotal(table.map(([, , r]) => r));
+    const won = (n) => (n === null ? "-" : n.toLocaleString("ko-KR"));
+    return html`${total ? html`<div class="ho-budget-sum"><span class="small muted">전체 집행률</span><b>${Math.round((spendRate(total) || 0) * 100)}%</b>${meter(spendRate(total))}<span class="tiny muted">예산 ${won(total.budget)} · 집행 ${won(total.spent)}</span></div>` : ""}
+      ${table.length ? html`<div class="ho-budget"><div class="ho-budget-h" aria-hidden="true"><span>항목</span><span class="num">예산</span><span class="num">집행</span><span class="num">잔액</span><span>집행률</span></div>
+        ${table.map(([it, ii, r]) => shell(si, it, ii, html`<span class="ho-bud-row"><span class="ho-bud-name"><b>${r.name}</b>${r.note ? html`<span class="tiny muted clip2">${r.note}</span>` : ""}</span>
+          <span class="num">${won(r.budget)}</span><span class="num">${won(r.spent)}</span><span class="num">${won(r.rest)}</span><span class="ho-bud-rate">${meter(spendRate(r))}</span></span>`, "bud"))}</div>` : ""}
+      ${rest.length ? html`<div class="ho-items">${rest.map(([it, ii]) => plainRow(sec, si, it, ii))}</div>` : ""}`;
+  }
+
+  // 현안: 급한 묶음부터, 지금 상태 → 다음 조치
+  function issuesBody(sec, si, rows) {
+    return html`${issueGroups(rows).map((g) => html`<div class="ho-group">
+      <div class="ho-group-h"><span class="flag ${g.cls}">${g.label}</span><span class="tiny muted">${g.rows.length}건</span></div>
+      <div class="ho-items">${g.rows.map(([it, ii]) => {
+        const p = issueParts(it.text);
+        return shell(si, it, ii, html`${p.now}${p.next ? html`<span class="ho-next"><b>다음</b> ${p.next}</span>` : ""}${it.data?.deadline ? html` <span class="badge fail">기한 ${it.data.deadline}</span>` : ""}`);
+      })}</div></div>`)}`;
+  }
+
+  // 문서 목록: 성격별
+  function documentsBody(sec, si, rows) {
+    const groups = new Map();
+    rows.forEach((row) => {
+      const k = row[0].data?.kind || "unknown";
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(row);
+    });
+    return html`${[...groups.entries()].map(([k, list]) => html`<div class="ho-group">
+      <div class="ho-group-h"><b class="small">${KIND_LABEL[k] || k}</b><span class="tiny muted">${list.length}건</span></div>
+      <div class="ho-items">${list.map(([it, ii]) => {
+        const d = parseDocRow(it);
+        const open = it.data?.document_id ? html`<a class="btn ghost sm" href="#/p/${pid}/doc/${it.data.document_id}">원문 보기</a>` : "";
+        return shell(si, it, ii, html`<span class="ho-doc">${docIcon(d.ext)}<span class="ho-doc-main"><b class="clip">${d.title}</b><span class="tiny muted clip">${d.path}</span></span></span>`, "", open);
+      })}</div></div>`)}`;
+  }
+
+  // 폴더: 카드
+  function foldersBody(sec, si, rows) {
+    return html`<div class="ho-people">${rows.map(([it, ii]) => {
+      const f = parseFolder(it);
+      if (!f) return plainRow(sec, si, it, ii);
+      return shell(si, it, ii, html`<span class="ho-folder"><span class="ho-folder-h">${icon("folder")}<b class="clip" title="${f.path}">${f.path}</b><span class="tiny muted nowrap">${f.files}개</span></span>
+        <span class="chips">${f.exts.map((e) => html`<span class="badge muted">${e}</span>`)}</span>
+        ${f.names ? html`<span class="tiny muted clip2">${f.names}</span>` : ""}</span>`, "card-like");
+    })}</div>`;
+  }
+
+  // 업무 분장: 주체 → 역할
+  function rolesBody(sec, si, rows) {
+    return html`<div class="ho-items">${rows.map(([it, ii]) => {
+      const r = roleOf(it);
+      if (!r) return plainRow(sec, si, it, ii);
+      return shell(si, it, ii, html`<span class="ho-role"><span class="ho-role-org tone-${toneOf(r.org)}">${r.org}</span><span>${r.duty}</span></span>`);
+    })}</div>`;
   }
 
   // ───────── 동작 ─────────
   const at = (key) => { const [si, ii] = key.split(":").map(Number); return [sections[si], sections[si].items[ii], si, ii]; };
 
   function redrawSections() {
-    const box = $("#sections");
-    if (box) mount(box, html`${sections.map(sectionCard)}`);
-    const toc = $("#toc");
-    if (toc) mount(toc, tocHtml());
+    const pane = $("#ho-pane");
+    if (pane) mount(pane, paneHtml());
+    const nav = $("#ho-nav");
+    if (nav) mount(nav, navHtml());
     bindItems();
+  }
+
+  function go(next) {
+    view = next;
+    filter = "all";
+    month = 0;
+    try { sessionStorage.setItem(viewKey, view); } catch { /* 이번만 */ }
+    redrawSections();
+    $("#ho-work")?.scrollIntoView({ block: "start" });
+  }
+
+  function openInfo(focus = "") {
+    drawer("인계·인수 정보", (body, close) => {
+      mount(body, html`<div class="stack" style="gap:12px">
+        <p class="small muted">한글 문서의 머리말과 서명란에 들어갑니다. 고친 뒤 [저장]하면 새 판으로 남습니다.</p>
+        ${INFO.map(([k, l]) => html`<div class="field"><label for="info-${k}">${l}</label><input class="input" id="info-${k}" data-info="${k}" value="${info[k] || ""}" type="${k === "date" ? "date" : "text"}"></div>`)}
+        <button type="button" class="btn" id="info-done">닫기</button></div>`);
+      $$("[data-info]", body).forEach((el) => (el.oninput = () => { info[el.dataset.info] = el.value; markDirty(); }));
+      $("#info-done", body).onclick = close;
+      if (focus) $(`#info-${focus}`, body)?.focus();
+    });
   }
 
   function bind() {
@@ -243,35 +492,39 @@ export async function render(main, { project, refreshNav }) {
     };
     $("#generate").onclick = gen;
     if ($("#generate2")) $("#generate2").onclick = gen;
+    $("#plan").onclick = planDialog;
     if (!h.exists) return;
     $("#history").onclick = historyDialog;
     $("#downloads").onclick = downloadsDialog;
     $("#reviewer").onchange = (e) => setReviewer(e.target.value.trim());
+    $("#info-open").onclick = () => openInfo();
     $$("[data-action]").forEach((b) => (b.onclick = () => setStatus(b.dataset.action)));
-    $$("[data-info]").forEach((el) => (el.oninput = () => { info[el.dataset.info] = el.value; markDirty(); }));
-    $$("#filter button").forEach((b) => (b.onclick = () => { filter = b.dataset.filter; $$("#filter button").forEach((x) => x.classList.toggle("on", x === b)); redrawSections(); }));
     $("#save").onclick = save;
-    $("#toc").onclick = (e) => {
-      const a = e.target.closest("[data-toc]");
-      if (!a) return;
-      e.preventDefault();  // 주소(#/p/…)는 그대로 두고 그 섹션으로만 움직인다
-      $(`#sec-${a.dataset.toc}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    };
     $("#revert").onclick = () => { if (confirm("저장하지 않은 수정을 버릴까요?")) load(); };
     bindItems();
   }
 
   function bindItems() {
+    $$("[data-view]").forEach((b) => (b.onclick = () => go(b.dataset.view)));
+    $$("#filter button").forEach((b) => (b.onclick = () => { filter = b.dataset.filter; redrawSections(); }));
+    $$("[data-month]").forEach((b) => (b.onclick = () => { month = Number(b.dataset.month); redrawSections(); }));
+    $$("[data-next]").forEach((b) => (b.onclick = () => {
+      const sec = sections[Number(b.dataset.nextSi)];
+      if (sec.review !== "reviewed") { sec.review = "reviewed"; markDirty(); }
+      go(b.dataset.next);
+    }));
     $$("[data-sec-review]").forEach((c) => (c.onchange = () => {
       sections[Number(c.dataset.secReview)].review = c.checked ? "reviewed" : "pending";
       markDirty();
-      c.closest(".ho-sec").classList.toggle("reviewed", c.checked);
+      redrawSections();
     }));
     $$("[data-confirm]").forEach((c) => (c.onchange = () => {
       const [, it] = at(c.dataset.confirm);
       it.review = c.checked ? "confirmed" : (it.data?.original_text ? "edited" : "draft");
       c.closest(".ho-item").classList.toggle("confirmed", c.checked);
       markDirty();
+      const nav = $("#ho-nav");  // 고리·수만 맞춘다(목록을 다시 그리면 보던 자리를 잃는다)
+      if (nav) { mount(nav, navHtml()); $$("[data-view]", nav).forEach((b) => (b.onclick = () => go(b.dataset.view))); }
     }));
     $$("[data-edit]").forEach((el) => {
       el.onclick = () => startEdit(el.dataset.edit);
@@ -287,6 +540,8 @@ export async function render(main, { project, refreshNav }) {
     $$("[data-add]").forEach((b) => (b.onclick = () => {
       const sec = sections[Number(b.dataset.add)];
       sec.items.push({ text: "", origin: "user", certainty: "high", flags: [], review: "edited", data: {}, citations: [], _new: true });
+      filter = "all";
+      month = 0;
       redrawSections();
       startEdit(`${Number(b.dataset.add)}:${sec.items.length - 1}`);
     }));
@@ -301,6 +556,69 @@ export async function render(main, { project, refreshNav }) {
     });
     $$("[data-regen]").forEach((b) => (b.onclick = () => generateDialog([b.dataset.regen])));
     $$("[data-review]").forEach((b) => (b.onclick = () => reviewDialog(b.dataset.review)));
+  }
+
+  // ───────── 섹션 구성: 표준 서식 + 자료에 맞춘 추천 + 직접 더하기 ─────────
+  async function planDialog() {
+    let plan;
+    try { plan = await api.get(`/projects/${pid}/handover/plan`); } catch (err) { return toast(err.message, true); }
+    const before = new Set(plan.sections.filter((s) => s.on).map((s) => s.key));
+    const rows = plan.sections.map((s) => ({ ...s }));
+    let newKey = 0;
+    modal("섹션 구성", (body, close) => {
+      const group = (name, list) => (list.length ? html`<div class="pl-group"><h3>${name}</h3>${list.map((s) => planRow(s))}</div>` : "");
+      const planRow = (s) => html`<label class="pl-row ${s.on ? "on" : ""}">
+        <input type="checkbox" data-plan="${s.key}" ${s.on ? "checked" : ""}>
+        <span class="pl-main"><b>${s.title}</b>${s.recommended ? html`<span class="badge info" title="${s.samples.join(", ")}">추천 · 문서 ${s.docs}개</span>` : s.docs && !s.core && !s.custom ? html`<span class="tiny muted">문서 ${s.docs}개에 나옴</span>` : ""}
+          ${s.custom ? html`<button type="button" class="btn ghost sm" data-plan-del="${s.key}">지우기</button>` : ""}
+          <span class="tiny muted pl-desc">${s.custom ? `찾을 말: ${s.keywords.join(", ")}` : s.desc}</span></span></label>`;
+      const draw = () => {
+        mount(body, html`<div class="stack pl-dialog" style="gap:12px">
+          <p class="small muted">표준 서식(사무 인계·인수서)은 늘 들어가고, 올린 문서의 파일 이름·제목·본문을 보고 이 업무에 맞는 섹션을 추천합니다. AI·인터넷 없이 이 PC 안에서 계산합니다.
+            ${plan.chosen ? "" : "아직 고르지 않아 자료가 바뀌면 추천도 바뀝니다."}</p>
+          <div class="pl-cols">
+            ${group("표준 서식", rows.filter((s) => s.core))}
+            <div>${group("이 업무에 더할 섹션", rows.filter((s) => !s.core && !s.custom))}${group("직접 더한 섹션", rows.filter((s) => s.custom))}</div>
+          </div>
+          <form id="pl-add" class="row pl-add" style="gap:8px">
+            <input class="input" id="pl-title" maxlength="40" placeholder="섹션 이름 (예: 재난 대응)" style="flex:1 1 180px;min-width:0" aria-label="섹션 이름">
+            <input class="input" id="pl-words" maxlength="120" placeholder="찾을 말, 쉼표로 (예: 재난, 비상연락, 대피)" style="flex:2 1 240px;min-width:0" aria-label="찾을 말">
+            <button class="btn">섹션 더하기</button></form>
+          <div class="foot pl-foot"><button type="button" class="btn" id="pl-cancel">취소</button><button type="button" class="btn primary" id="pl-save">저장</button></div></div>`);
+        $$("[data-plan]", body).forEach((c) => (c.onchange = () => { rows.find((s) => s.key === c.dataset.plan).on = c.checked; c.closest(".pl-row").classList.toggle("on", c.checked); }));
+        $$("[data-plan-del]", body).forEach((b) => (b.onclick = (e) => { e.preventDefault(); rows.splice(rows.findIndex((s) => s.key === b.dataset.planDel), 1); draw(); }));
+        $("#pl-cancel", body).onclick = close;
+        $("#pl-add", body).onsubmit = (e) => {
+          e.preventDefault();
+          const title = $("#pl-title", body).value.trim();
+          if (title.length < 2) return toast("섹션 이름을 두 글자 이상 적어 주세요.", true);
+          if (rows.some((s) => s.title === title)) return toast("같은 이름의 섹션이 있습니다.", true);
+          const keywords = $("#pl-words", body).value.split(/[,，、]/).map((w) => w.trim()).filter((w) => w.length >= 2).slice(0, 10);
+          rows.push({ key: `new-${newKey++}`, title, custom: true, core: false, on: true, keywords: keywords.length ? keywords : [title], docs: 0, samples: [], desc: "" });
+          draw();
+        };
+        $("#pl-save", body).onclick = async () => {
+          const on = rows.filter((s) => !s.core && !s.custom && s.on).map((s) => s.key);
+          const off = rows.filter((s) => s.core && !s.on).map((s) => s.key);
+          const custom = rows.filter((s) => s.custom && s.on).map((s) => ({ title: s.title, keywords: s.keywords }));
+          if (!rows.some((s) => s.on)) return toast("섹션을 하나 이상 켜 주세요.", true);
+          try {
+            const saved = await api.put(`/projects/${pid}/handover/plan`, { on, off, custom });
+            close();
+            const added = saved.sections.filter((s) => s.on && !before.has(s.key)).map((s) => s.key);
+            const dropped = [...before].filter((k) => !saved.sections.some((s) => s.key === k && s.on));
+            const fresh = await api.get(`/projects/${pid}/handover`);  // 섹션 목록만 새로 — 고치던 내용은 그대로 둔다
+            h.sections = fresh.sections;
+            h.section_info = fresh.section_info;
+            if (!h.exists) return toast("섹션 구성을 저장했습니다. [초안 만들기]에 반영됩니다.");
+            redrawSections();
+            if (added.length) return generateDialog(added);
+            toast(dropped.length ? "저장했습니다. 끈 섹션은 다음에 [다시 만들기] 할 때 빠집니다." : "섹션 구성을 저장했습니다.");
+          } catch (err) { toast(err.message, true); }
+        };
+      };
+      draw();
+    }, { wide: true });
   }
 
   // ───────── AI 검토(출처 대조 제안) ─────────
@@ -397,7 +715,7 @@ export async function render(main, { project, refreshNav }) {
     ta.rows = Math.min(8, Math.max(2, Math.ceil(it.text.length / 60)));
     row.replaceWith(ta);
     ta.focus();
-    const done = (commit) => {
+    const done = (commit, byPointer = false) => {
       const v = ta.value.trim();
       if (commit && v && v !== it.text) {
         it.text = v;
@@ -408,10 +726,12 @@ export async function render(main, { project, refreshNav }) {
         sec.items.splice(sec.items.indexOf(it), 1);
       }
       delete it._new;
-      redrawSections();
+      // 다른 곳을 누르느라 편집이 끝난 경우: 지금 다시 그리면 누른 단추가 사라져 그 클릭이 먹히지 않는다
+      if (byPointer && pointerDown) document.addEventListener("pointerup", () => setTimeout(redrawSections, 80), { once: true, capture: true });
+      else redrawSections();
     };
-    ta.oninput = () => $("#save-bar")?.classList.remove("hidden");  // 고치기 시작하면 저장 막대를 보인다
-    ta.onblur = () => done(true);
+    ta.oninput = () => markDirty();  // 고치기 시작하면 저장 막대를 보이고, 작업이 끝나도 다시 불러와 지우지 않는다
+    ta.onblur = () => done(true, true);
     ta.onkeydown = (e) => {
       if (e.key === "Escape") { ta.onblur = null; done(false); }
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { ta.onblur = null; done(true); }
@@ -491,9 +811,7 @@ export async function render(main, { project, refreshNav }) {
         if ($("#ap-info", body)) $("#ap-info", body).onclick = () => {
           close();
           resolve(null);
-          $("#info-card").open = true;
-          $("#info-card").scrollIntoView({ block: "center" });
-          $("#info-predecessor")?.focus();
+          openInfo("predecessor");
         };
         $("#ap-cancel", body).onclick = () => { close(); resolve(null); };
         $("#ap-ok", body).onclick = () => {
@@ -513,9 +831,7 @@ export async function render(main, { project, refreshNav }) {
   }
 
   function goToItem(key, id) {
-    filter = "all";
-    $$("#filter button").forEach((x) => x.classList.toggle("on", x.dataset.filter === "all"));
-    redrawSections();
+    go(key);
     const si = sections.findIndex((s) => s.key === key);
     const ii = si < 0 ? -1 : sections[si].items.findIndex((it) => it.id === id);
     const row = ii < 0 ? null : $(`[data-item="${si}:${ii}"]`);
@@ -531,15 +847,15 @@ export async function render(main, { project, refreshNav }) {
     if (h.published_version && ["published", "acknowledged"].includes(h.status) && !confirm(EDIT_AFTER_PUBLISH)) return;
     let opts;
     try { opts = await aiOptions(true); } catch (err) { return toast(err.message, true); }
-    modal(only ? "섹션 다시 만들기" : (h.exists ? "초안 다시 만들기" : "인수인계서 초안 만들기"), (body, close) => {
+    modal(only ? (only.length > 1 || !sections.some((x) => x.key === only[0]) ? "섹션 만들기" : "섹션 다시 만들기") : (h.exists ? "초안 다시 만들기" : "인수인계서 초안 만들기"), (body, close) => {
       mount(body, html`<form id="gen-form" class="stack" style="gap:12px">
         ${caps?.features?.draft && !caps.features.draft.available ? html`<div class="notice small"><b>AI 없이 바로 만들 수 있습니다.</b> 자료의 문장·날짜·연락처를 그대로 정리합니다. 문장 다듬기만 AI 연결이 필요합니다. <a href="#/settings">AI 설정 →</a></div>` : ""}
         <div class="field"><label for="gen-ai">쓸 AI</label>${aiSelect("gen-ai", opts, "", "draft")}
           <div class="tiny muted" id="gen-ai-note"></div></div>
-        ${only ? html`<div class="small">다시 만들 섹션: <b>${h.sections.find((s) => s.key === only[0])?.title}</b> — 다른 섹션(고친 내용 포함)은 그대로 둡니다.</div>` : html`
-          <div class="field"><label>섹션</label>
-            <div class="chips">${h.sections.map((s) => html`<label class="chip on" style="cursor:pointer"><input type="checkbox" data-gsec="${s.key}" checked hidden>${s.title}${s.mode === "rules" ? html`<span class="faint">(자료 그대로)</span>` : ""}</label>`)}</div>
-            <div class="tiny muted">연락망·문서 목록·폴더·예산은 정확성을 위해 늘 자료 그대로 정리합니다.</div></div>
+        ${only ? html`<div class="small">만들 섹션: <b>${only.map((k) => h.section_info?.[k]?.title || k).join(", ")}</b> — 다른 섹션(고친 내용 포함)은 그대로 둡니다.</div>` : html`
+          <div class="field"><label>섹션 ${h.sections.length}개 <span class="tiny muted" style="font-weight:400">— 표준 서식에 이 자료에 맞춰 추천한 섹션을 더했습니다</span></label>
+            <div class="chips">${h.sections.map((s) => html`<label class="chip on" style="cursor:pointer"><input type="checkbox" data-gsec="${s.key}" checked hidden>${s.title}${s.mode === "rules" ? html`<span class="faint">(자료 그대로)</span>` : ""}${s.core === false ? html`<span class="faint">(업무별)</span>` : ""}</label>`)}</div>
+            <div class="tiny muted">연락망·문서 목록·폴더·예산은 정확성을 위해 늘 자료 그대로 정리합니다. 섹션을 더하거나 빼려면 <button type="button" class="link-btn" id="gen-plan">섹션 구성</button>을 여세요.</div></div>
           <details><summary class="small">인계·인수 정보</summary>
             <div class="info-grid" style="margin-top:8px">${INFO.map(([k, l]) => html`<div class="field"><label>${l}</label><input class="input" data-ginfo="${k}" value="${info[k] || ""}" type="${k === "date" ? "date" : "text"}"></div>`)}</div></details>`}
         ${h.exists ? html`<label class="check small"><input type="checkbox" id="gen-keep" checked> 고치거나 확인한 항목은 그대로 두기</label>
@@ -561,6 +877,7 @@ export async function render(main, { project, refreshNav }) {
       note();
       $$("[data-gsec]", body).forEach((c) => (c.closest("label").onclick = (e) => { e.preventDefault(); c.checked = !c.checked; c.closest("label").classList.toggle("on", c.checked); }));
       $("#gen-cancel", body).onclick = close;
+      if ($("#gen-plan", body)) $("#gen-plan", body).onclick = () => { close(); planDialog(); };
       $("#gen-form", body).onsubmit = async (e) => {
         e.preventDefault();
         const keys = only || $$("[data-gsec]", body).filter((c) => c.checked).map((c) => c.dataset.gsec);
@@ -568,6 +885,7 @@ export async function render(main, { project, refreshNav }) {
         const all = !only && keys.length === h.sections.length;
         $$("[data-ginfo]", body).forEach((el) => (info[el.dataset.ginfo] = el.value));
         close();
+        dirty = false;  // 앞에서 '버리고 다시 만들기'에 동의했다 — 끝나면 결과를 불러온다(그사이 고치면 다시 수정 상태가 된다)
         try {
           const r = await api.post(`/projects/${pid}/handover/generate`, { profile: $("#gen-ai", body).value || null,
             sections: all ? [] : keys, info, author: reviewer(), keep_edits: $("#gen-keep", body)?.checked ?? true, fresh: $("#gen-fresh", body)?.checked ?? false });
@@ -594,8 +912,8 @@ export async function render(main, { project, refreshNav }) {
     jobRunning = false;
     if (stopped) return;
     toast(final.status === "done" ? final.message : `초안 만들기 실패: ${final.message}`, final.status !== "done");
-    if (dirty && final.status === "done") {  // 고치던 내용은 그대로 두고, 저장하면 서버가 AI 결과와 합친다
-      toast("AI 다듬기가 끝났습니다. [저장]하면 지금 고친 내용이 AI 결과와 합쳐집니다.");
+    if (dirty) {  // 고치던 내용은 그대로 두고, 저장하면 서버가 AI 결과와 합친다(작업이 실패해도 지우지 않는다)
+      if (final.status === "done") toast("AI 다듬기가 끝났습니다. [저장]하면 지금 고친 내용이 AI 결과와 합쳐집니다.");
       $("#job") && mount($("#job"), "");
       return refreshNav();
     }
@@ -720,5 +1038,11 @@ export async function render(main, { project, refreshNav }) {
     if (p.job && p.job.kind === "handover") follow(p.job);
   } catch { /* 상태를 못 읽어도 화면은 쓸 수 있다 */ }
   headTimer = setTimeout(watchHead, 15000);
-  return () => { stopped = true; clearTimeout(headTimer); window.removeEventListener("beforeunload", onLeave); };
+  return () => {
+    stopped = true;
+    clearTimeout(headTimer);
+    window.removeEventListener("beforeunload", onLeave);
+    document.removeEventListener("pointerdown", onPointerDown, true);
+    document.removeEventListener("pointerup", onPointerUp, true);
+  };
 }
