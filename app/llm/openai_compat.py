@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from ..settings import ROOT_DIR, get_settings, is_same_pc_url
-from .base import LLM, LLMError, LLMResponse, check_shape, parse_json, schema_instruction
+from .base import LLM, LLMError, LLMResponse, check_shape, key_status, parse_json, schema_instruction
 
 
 MIN_OUTPUT_TOKENS = 4000
@@ -23,16 +23,28 @@ LLM_SERVER_PORTS = range(8100, 8110)  # Baton LLM 서버가 자동으로 고르�
 LLM_SERVER_PORT_FILE = ROOT_DIR / "llm-server" / "data" / "port"
 
 
+def _error_body(resp: httpx.Response) -> tuple[str, str]:
+    """오류 응답에서 (메시지, 오류 코드). OpenAI 는 {"error": {...}}, Gemini 는 [{"error": {...}}] 목록으로 준다."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return resp.text[:300], ""
+    if isinstance(body, list):
+        body = body[0] if body else {}
+    err = body.get("error", body) if isinstance(body, dict) else body
+    if isinstance(err, dict):
+        return str(err.get("message") or "")[:500], str(err.get("code") or err.get("status") or err.get("type") or "")
+    return str(err)[:500], ""
+
+
 def _raise_for(resp: httpx.Response, who: str) -> None:
     if resp.status_code < 400:
         return
-    try:
-        detail = resp.json().get("error", {})
-        detail = detail.get("message", "") if isinstance(detail, dict) else str(detail)
-    except ValueError:
-        detail = resp.text[:300]
+    detail, code = _error_body(resp)
     if resp.status_code == 401:
-        raise LLMError(f"{who} 인증 실패(API 키 확인).")
+        raise LLMError(f"{who} 인증 실패(API 키 확인). {detail}".strip())
+    if resp.status_code == 402 or code == "insufficient_quota":  # Gemini 선불 잔액 소진 · OpenAI 사용 한도 소진
+        raise LLMError(f"{who}: 크레딧(잔액)이 없습니다 — API 콘솔의 결제 화면에서 충전·결제 수단을 확인하세요. {detail}".strip())
     if resp.status_code == 404:
         raise LLMError(f"{who}: 모델 또는 주소를 찾을 수 없습니다. {detail}")
     if resp.status_code == 429:
@@ -74,9 +86,7 @@ class OpenAILLM(LLM):
             return {"state": "ready", "message": f"{where}의 LLM 서버 {self.profile.base_url} (연결은 호출할 때 확인)"}
         if get_settings().app.offline:
             return {"state": "error", "message": "오프라인 모드에서는 외부 API 를 쓰지 않습니다."}
-        if self.profile.api_key_env and not self.profile.api_key:
-            return {"state": "error", "message": f".env 에 {self.profile.api_key_env} 가 없습니다."}
-        return {"state": "ready", "message": "API 키 있음(연결은 호출할 때 확인)"}
+        return key_status(self.profile)
 
     def list_models(self, timeout: float | httpx.Timeout = 5.0) -> list[dict]:
         """서버가 제공하는 모델 목록(GET /models). 내 PC LLM 서버는 적합성(fit)·용량 같은 덧붙인 정보도 준다."""
@@ -159,7 +169,10 @@ class OpenAILLM(LLM):
         except httpx.HTTPError as e:
             raise LLMError(f"{who}에 연결할 수 없습니다: {e}") from e
         _raise_for(resp, who)
-        payload = resp.json()
+        try:
+            payload = resp.json()
+        except ValueError as e:
+            raise LLMError(f"{who}: JSON 이 아닌 응답입니다: {resp.text[:200]}") from e
         try:
             choice = payload["choices"][0]
             text = choice["message"].get("content") or ""

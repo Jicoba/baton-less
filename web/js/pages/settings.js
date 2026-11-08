@@ -20,6 +20,7 @@ const WHERE = [
   ["remote", "다른 PC · LLM 서버", "GPU 가 있는 다른 PC·기관 서버의 주소와 키를 넣습니다. 개인정보는 가명으로 바꿔 보냅니다."],
 ];
 const MARK = { claude: "C", openai: "G", gemini: "◆" };
+const KEY_NAME = { ANTHROPIC_API_KEY: "Claude", OPENAI_API_KEY: "ChatGPT", GEMINI_API_KEY: "Gemini" };
 const FIT = { gpu: ["ok", "GPU 전부"], partial: ["warn", "일부 CPU"], no: ["fail", "메모리 부족"], unknown: ["muted", "알 수 없음"] };
 const mb = (n) => (n >= 1000 ? `${(n / 1024).toFixed(1)}GB` : `${fmtNum(n)}MB`);
 const SAME_PC_URL = "http://127.0.0.1:8100/v1";
@@ -31,6 +32,7 @@ export async function render(main) {
   let test = null;
   let remote = null;   // LLM 서버가 알려 준 모델 목록 { models, error }
   let diag = null;     // 이 PC 진단(따로 불러 채운다 — GPU 확인에 시간이 걸릴 수 있음)
+  let proc = null;     // 이 PC 의 LLM 서버 프로그램: 켜짐 · 켜는 중 · 꺼짐 · Ollama 유무(따로 불러 채운다)
   let ocrBusy = "";
   let sub = whereOf(st.active) || (st.profiles.find((x) => x.key === st.server_profile)?.same_pc === false ? "remote" : "here");
 
@@ -65,6 +67,7 @@ export async function render(main) {
             <h1>${cur && cur.kind !== "none" ? cur.name : "AI 없이(규칙 기능만)"}</h1>
             ${cur && cur.kind !== "none" ? html`<div class="small muted" style="margin:-4px 0 8px">${MODES.find(([k]) => k === kindOf(cur.key))?.[2]} · ${cur.place}</div>` : ""}
             <p class="lead muted">${caps.all ? "모든 AI 기능을 쓸 수 있습니다." : caps.any ? `AI 기능 ${feats.length}개 중 ${ok}개를 쓸 수 있습니다. 나머지는 기능별 AI 를 확인하세요.`
+              : st.provided?.available && !st.provided.expired && !st.provided.unlocked ? "AI 기능은 제한됩니다. 제공 키 코드(받은 폴더 맨 위 제공키_코드.txt)를 아래 외부 LLM API 에 넣으면 됩니다. 규칙 기능은 그대로 씁니다."
               : "AI 기능은 제한됩니다. 아래에서 외부 LLM API 키를 넣거나 LLM 서버를 연결하세요. 규칙 기능은 그대로 씁니다."}</p></div>
           <div class="row" style="justify-content:flex-end">${st.active !== st.config_default ? html`<span class="badge outline" style="color:var(--on-dark-muted)">화면에서 고름 · 설정 파일: ${st.config_default}</span>` : html`<span class="badge outline" style="color:var(--on-dark-muted)">설정 파일 기본값(LLM_ACTIVE)</span>`}</div>
         </div>
@@ -123,6 +126,27 @@ export async function render(main) {
     </div>`;
   }
 
+  // 제공 키: 운영자가 넣어 둔 키를 암호화해 둔 파일(app/provided_keys.json)을 코드(제공키_코드.txt)로 연다(app/keybox.py)
+  function providedBox() {
+    const b = st.provided;
+    if (!b || !b.available) return "";
+    const off = !st.can_edit;
+    if (b.expired) return html`<div class="notice warn small" style="margin-bottom:16px">운영자 제공 키는 ${b.until}까지였습니다. 아래에 내 API 키를 넣어 쓰세요.</div>`;
+    if (b.unlocked) {
+      const own = (b.offered || []).filter((n) => !b.names.includes(n)).map((n) => KEY_NAME[n] || n);
+      return html`<div class="notice small" style="margin-bottom:16px"><div class="row">
+      <span class="flag ok">제공 키 사용 중</span><span>${b.names.map((n) => KEY_NAME[n] || n).join(" · ") || "없음"} 은(는) 운영자의 키로 씁니다 · ${b.until}까지${b.days_left != null ? `(${b.days_left}일 남음)` : ""}</span>
+      <span class="spacer"></span><button class="btn ghost sm" id="prov-off" ${off ? "disabled" : ""}>제공 키 끄기</button></div>
+      ${own.length ? html`<div class="tiny muted" style="margin-top:6px">${own.join(" · ")} 은(는) 이 PC 에 넣어 둔 내 키를 씁니다. 제공 키로 쓰려면 아래 그 API 의 [지우기]로 내 키를 지우세요.</div>` : ""}</div>`;
+    }
+    return html`<div class="card" style="margin-bottom:16px"><h3>운영자 제공 키로 쓰기</h3>
+      <p class="small muted" style="margin:6px 0 10px">API 키가 없어도 <b>제공 키 코드</b>(받은 폴더 맨 위 <code>제공키_코드.txt</code>)를 넣으면 Claude · ChatGPT · Gemini 를 바로 씁니다(${b.until}까지).
+        사용료는 운영자의 선불 크레딧에서 나가니 체험·시연 위주로 써 주세요. 내 키를 넣은 API 는 늘 내 키를 씁니다. 보내는 글의 개인정보는 가명으로 바꿉니다.</p>
+      <div class="row"><input class="input" id="prov-code" type="password" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" style="flex:1;min-width:200px" ${off ? "disabled" : ""}>
+        <button class="btn sm primary" id="prov-on" ${off ? "disabled" : ""}>코드 넣기</button></div>
+      ${b.error ? html`<div class="tiny" style="color:var(--warn);margin-top:6px">${b.error}</div>` : ""}</div>`;
+  }
+
   async function loadDiag() {
     try { diag = await api.get("/settings/diagnosis"); } catch { return; }
     const box = $("#diag");
@@ -163,9 +187,14 @@ export async function render(main) {
         // 초안과 같은 외부 API 를 고르면 사실표로 줄일 까닭이 없어 앱이 이 단계를 건너뛴다(handover/factsheet.py) — 고른 것이 그대로 쓰인다고 오해하지 않게
         const draft = st.tasks.find((x) => x.key === "draft");
         const skipped = t.key === "facts" && draft?.profile === t.profile && st.profiles.find((p) => p.key === t.profile)?.kind === "api";
+        // 많이 읽고 짧게 쓰는 일(요약 · 분류 · 사실표)에 상위 모델을 직접 고르면 같은 회사의 경량 모델을 권한다(비우면 자동으로 씀)
+        const chosen = st.profiles.find((p) => p.key === t.profile);
+        const light = ["summary", "classify", "facts"].includes(t.key) && t.source === "screen" && chosen?.kind === "api" && chosen.light
+          ? st.profiles.find((p) => p.key === chosen.light) : null;
         return html`<div class="task-row">
         <div><b>${t.label}</b> ${f ? html`<span class="flag ${f.available ? "muted" : "fail"}">${f.available ? "사용 가능" : "제한"}</span>` : ""}<div class="tiny muted">${hint[t.key] || ""}</div>
-          ${skipped ? html`<div class="tiny" style="color:var(--warn)">초안과 같은 AI 라 이 단계는 건너뜁니다. 초안 AI 가 원문을 바로 읽어 씁니다.</div>` : ""}</div>
+          ${skipped ? html`<div class="tiny" style="color:var(--warn)">초안과 같은 AI 라 이 단계는 건너뜁니다. 초안 AI 가 원문을 바로 읽어 씁니다.</div>` : ""}
+          ${light && !skipped ? html`<div class="tiny" style="color:var(--warn)">많이 읽고 짧게 쓰는 일이라 같은 회사의 경량 모델(${light.name})로도 충분하고 사용료가 훨씬 적습니다(목록에서 고름).</div>` : ""}</div>
         <select class="select input" data-task="${t.key}" aria-label="${t.label}에 쓸 AI" ${st.can_edit ? "" : "disabled"}>
           <option value="" ${t.source !== "screen" ? "selected" : ""}>${t.source === "light" ? "자동(경량 모델)" : "지금 쓰는 AI 따름"}${t.config ? ` (설정 파일: ${t.config})` : ""}</option>
           <option value="none" ${t.source === "screen" && t.profile === "none" ? "selected" : ""}>AI 없이(규칙 기반)</option>
@@ -201,13 +230,15 @@ export async function render(main) {
         <button class="btn sm" data-savekey="${p.key_env}" data-input="key-${p.key}" ${st.can_edit ? "" : "disabled"}>저장</button>
         ${k.set ? html`<button class="btn ghost sm" data-delkey="${p.key_env}" ${st.can_edit ? "" : "disabled"}>지우기</button>` : ""}
       </div>
-      <div class="tiny muted">${k.set ? html`<span class="flag muted">키 있음 ${k.masked}</span>` : html`<span class="flag warn">키 없음</span>`}
+      <div class="tiny muted">${k.set ? html`<span class="flag muted">키 있음 ${k.masked}</span>${st.provided?.unlocked ? html` <span class="faint">· 내 키를 씀</span>` : ""}`
+        : p.provided ? html`<span class="flag ok">제공 키 사용 중</span> <span class="faint">· 내 키를 넣으면 내 키를 씀</span>` : html`<span class="flag warn">키 없음</span>`}
         ${k.url ? html` · <a href="${k.url}" target="_blank" rel="noopener noreferrer">키 발급 ↗</a>` : ""}</div></div>`;
   }
 
   function apiBody() {
     const apis = st.profiles.filter((p) => p.kind === "api" && p.role !== "light");
     return html`
+      ${providedBox()}
       <div class="notice small" style="margin-bottom:16px">API 키는 이 PC 의 <code>${st.env_path}</code> 에만 저장되고(저장소·DB 에 남지 않음), 화면에는 끝 4자리만 보입니다.
         ${st.calls_per_hour ? `외부 API 는 시간당 ${st.calls_per_hour}회까지 부릅니다.` : ""} 보내는 글의 개인정보는 [인물1] 같은 가명으로 바꾸고 답에서 되돌립니다.</div>
       <div class="provider-grid">${apis.map((p) => html`<div class="card provider ${p.active ? "active" : ""}">
@@ -230,6 +261,47 @@ export async function render(main) {
       <div style="margin-top:16px">${sub === "builtin" ? localBody() : serverBody()}</div>`;
   }
 
+  // 이 PC 의 LLM 서버 켜기·끄기 — 앱이 Ollama 와 llm-server 를 창 없이 띄운다(app/llm/server_proc.py)
+  function powerBox() {
+    if (!proc) return html`<div class="notice small" id="power-box">이 PC 의 LLM 서버 상태를 확인하는 중…</div>`;
+    const off = !st.can_edit;
+    if (proc.running) return html`<div class="notice small row" id="power-box"><span class="flag ok">서버 켜짐 · 포트 ${proc.port}</span>
+      <a href="http://127.0.0.1:${proc.port}" target="_blank" rel="noopener noreferrer">서버 상태 화면(모델 받기) ↗</a><span class="spacer"></span>
+      <button class="btn ghost sm" id="srv-stop" ${off ? "disabled" : ""}>서버 끄기</button></div>`;
+    if (proc.starting) return html`<div class="notice small" id="power-box"><span class="flag ready">서버 켜는 중… ${proc.elapsed || 0}초</span>
+      <span class="tiny muted">처음에는 필요한 패키지를 받느라 1~2분 걸립니다.</span>${proc.log ? html`<pre class="tiny faint" style="white-space:pre-wrap;margin:6px 0 0">${proc.log}</pre>` : ""}</div>`;
+    return html`<div class="notice ${proc.error || !proc.ollama ? "warn" : ""} small" id="power-box">
+      <div class="row"><span class="flag muted">서버 꺼짐</span>
+        ${proc.ollama ? html`<span class="tiny muted">Ollama ${proc.ollama_running ? "켜짐" : "있음(같이 켭니다)"}</span>`
+          : html`<span class="tiny">Ollama 가 없습니다 — <a href="${proc.download}" target="_blank" rel="noopener noreferrer">내려받아 설치 ↗</a> 한 뒤 누르세요.</span>`}
+        <span class="spacer"></span><button class="btn sm primary" id="srv-start" ${off || !proc.ollama ? "disabled" : ""}>서버 켜기</button></div>
+      ${proc.error ? html`<div class="small" style="margin-top:6px">${proc.error}</div>` : ""}
+      ${proc.log ? html`<pre class="tiny faint" style="white-space:pre-wrap;margin:6px 0 0">${proc.log}</pre>` : ""}</div>`;
+  }
+
+  // 켜는 중이면 2초마다 다시 본다. 켜지면 서버 모델 목록과 AI 상태를 새로 읽는다
+  async function loadProc() {
+    const was = proc?.running;
+    try { proc = await api.get("/settings/ai/server/process"); } catch { return; }
+    if (stopped) return;
+    if (proc.running && !was && mode === "server" && sub === "here") { remote = null; await loadRemote(); await reload(); return; }
+    const box = $("#power-wrap");
+    if (box) { mount(box, powerBox()); bindPower(); }
+    if (proc.starting) setTimeout(loadProc, 2000);
+  }
+
+  function bindPower() {
+    const run = async (action) => {
+      try {
+        proc = await api.post(`/settings/ai/server/${action}`);
+        toast(action === "start" ? "LLM 서버를 켜는 중입니다." : "LLM 서버를 껐습니다.");
+      } catch (err) { toast(err.message, true); }
+      if (action === "stop") { remote = null; await reload(); } else loadProc();
+    };
+    if ($("#srv-start")) $("#srv-start").onclick = () => run("start");
+    if ($("#srv-stop")) $("#srv-stop").onclick = () => run("stop");
+  }
+
   function serverBody() {
     const p = st.profiles.find((x) => x.key === st.server_profile);
     const others = st.profiles.filter((x) => x.kind === "server" && x.key !== st.server_profile);
@@ -246,14 +318,15 @@ export async function render(main) {
     return html`
       <div class="card provider ${p.active ? "active" : ""}">
         <div class="ph"><span class="mark-ico">${icon("server")}</span><div style="flex:1;min-width:0"><h3>${here ? "이 PC 의 LLM 서버" : "다른 PC 의 LLM 서버"}</h3>
-          <div class="tiny muted"><code>llm-server\run.bat</code> 으로 켠 서버가 Ollama 위에서 OpenAI 호환 API(/v1)를 제공합니다.${saved ? html` 지금 모델: <code>${p.model}</code>` : ""}</div></div>
+          <div class="tiny muted">앱의 [서버 켜기] 또는 <code>llm-server\\run.bat</code> 으로 켠 서버가 Ollama 위에서 OpenAI 호환 API(/v1)를 제공합니다.${saved ? html` 지금 모델: <code>${p.model}</code>` : ""}</div></div>
           ${saved ? useBtn(p) : ""}</div>
         ${saved ? "" : html`<div class="notice small">${here
           ? html`저장된 서버 주소가 다른 PC(<code>${p.base_url}</code>)입니다. <button class="btn sm primary" id="srv-here" ${st.can_edit ? "" : "disabled"}>이 PC 의 서버로 바꾸기</button>`
           : "아래에 서버 PC 의 주소를 넣고 [저장]하세요. 저장하면 이 PC 의 서버 대신 그 서버를 씁니다."}</div>`}
+        ${here ? html`<div id="power-wrap">${powerBox()}</div>` : ""}
         <div class="small muted">${here
-          ? html`GPU·RAM 이 넉넉한 이 PC 에서 <code>llm-server\run.bat</code> 을 더블클릭해 따로 켜 두세요. 주소는 <code>${SAME_PC_URL}</code>, API 키 없이 연결됩니다.`
-          : html`서버 PC 에서 <code>llm-server\run.bat lan</code> 으로 켜면 창에 주소(<code>http://내부IP:8100/v1</code>)와 API 키를 알려 줍니다. 같은 망 밖이면 터널 주소(<code>https://…/v1</code>)를 넣습니다.`}</div>
+          ? html`[서버 켜기]를 누르면 앱이 Ollama 와 LLM 서버를 뒤에서 켭니다(<code>llm-server\\run.bat</code> 을 더블클릭해도 같습니다). 주소는 <code>${SAME_PC_URL}</code>, API 키 없이 연결됩니다.`
+          : html`서버 PC 에서 <code>llm-server\\run.bat lan</code> 으로 켜면 창에 주소(<code>http://내부IP:8100/v1</code>)와 API 키를 알려 줍니다. 같은 망 밖이면 터널 주소(<code>https://…/v1</code>)를 넣습니다.`}</div>
         <div class="grid-2" style="gap:14px">
           <div class="field"><label for="srv-url">서버 주소</label>
             <div class="row"><input class="input" id="srv-url" value="${here || !p.same_pc ? p.base_url : ""}" placeholder="http://192.168.0.10:8100/v1" style="flex:1;min-width:180px" ${st.can_edit && !here ? "" : "disabled"}>
@@ -419,6 +492,19 @@ export async function render(main) {
       row.onclick = pick;
       row.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
     });
+    bindPower();
+    if ($("#prov-on")) $("#prov-on").onclick = async () => {
+      try {
+        st = await api.put("/settings/ai/provided", { code: $("#prov-code").value });
+        toast("제공 키를 켰습니다.");
+        await reload();
+      } catch (err) { toast(err.message, true); }
+    };
+    if ($("#prov-off")) $("#prov-off").onclick = async () => {
+      if (!confirm("제공 키를 끌까요? 내 키를 넣지 않은 API 는 쓸 수 없게 됩니다.")) return;
+      try { st = await api.put("/settings/ai/provided", { code: "" }); toast("제공 키를 껐습니다."); await reload(); }
+      catch (err) { toast(err.message, true); }
+    };
     const lab = $("#lab-link");
     if (lab) lab.onclick = async (e) => {
       e.preventDefault();
@@ -433,5 +519,6 @@ export async function render(main) {
   if (mode === "server" && sub !== "builtin") await loadRemote();
   draw();
   loadDiag();
+  loadProc();
   return () => { stopped = true; };
 }

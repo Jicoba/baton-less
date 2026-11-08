@@ -22,6 +22,7 @@ os.environ["LLM_ACTIVE"] = "none"
 os.environ["OCR_ENGINE"] = os.environ.get("TEST_OCR_ENGINE", "off")  # 켜면 모델을 받으러 감
 os.environ["LLM_CALLS_PER_HOUR"] = "0"
 os.environ["DEV_DOCS_DIR"] = ""
+os.environ["BATON_PROVIDED_CODE"] = ""  # 제공 키는 시험에서 쓰지 않는다(개발 PC .env 의 코드로 열지 않게)
 
 MOCK = Path(__file__).resolve().parents[1] / "demo" / "mock_data"
 

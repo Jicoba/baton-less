@@ -14,7 +14,7 @@ from __future__ import annotations
 import time
 
 from ..settings import get_settings
-from .base import LLM, LLMError, LLMResponse, check_shape, parse_json
+from .base import LLM, LLMError, LLMResponse, check_shape, key_status, parse_json
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 CACHE_MIN_CHARS = 900  # 이보다 짧은 시스템 지시는 최소 길이(512토큰)에 못 미친다(한국어는 대략 1토큰 ≈ 1~1.5글자)
@@ -29,19 +29,46 @@ class ClaudeLLM(LLM):
     def status(self) -> dict:
         if get_settings().app.offline:
             return {"state": "error", "message": "오프라인 모드에서는 외부 API 를 쓰지 않습니다."}
-        if not self.profile.api_key:
-            return {"state": "error", "message": f".env 에 {self.profile.api_key_env} 가 없습니다."}
-        return {"state": "ready", "message": "API 키 있음(연결은 호출할 때 확인)"}
+        if not self.profile.api_key_env and not self.profile.api_key:
+            return {"state": "error", "message": "API 키 이름(api_key_env)이 없습니다."}
+        return key_status(self.profile)
 
     def client(self):
-        if self._client is None:
+        # 키가 바뀌면(내 키를 넣거나 지움 · 제공 키를 켜거나 끔) 새로 만든다
+        sig = (self.profile.api_key, self.profile.base_url)
+        built = getattr(self, "_built", None)
+        if self._client is not None and (built is None or built[1] is not self._client):
+            return self._client  # 밖에서 넣어 준 클라이언트(시험의 대역)
+        if self._client is None or built[0] != sig:
             import anthropic
 
-            kwargs = {"api_key": self.profile.api_key, "timeout": float(self.timeout), "max_retries": 2}
-            if self.profile.base_url:
-                kwargs["base_url"] = self.profile.base_url
+            kwargs = {"api_key": sig[0], "timeout": float(self.timeout), "max_retries": 2}
+            if sig[1]:
+                kwargs["base_url"] = sig[1]
             self._client = anthropic.Anthropic(**kwargs)
+            self._built = (sig, self._client)
         return self._client
+
+    def _status_error(self, e) -> str:
+        """API 오류를 사람이 할 일로 바꾼다(크레딧 부족 · 키 오류 · 한도)."""
+        import anthropic
+
+        body = getattr(e, "body", None)
+        err = body.get("error") if isinstance(body, dict) else None
+        msg = str(err["message"]) if isinstance(err, dict) and err.get("message") else str(getattr(e, "message", "") or e)
+        if "credit balance is too low" in msg:
+            return "Anthropic 크레딧(잔액)이 부족합니다 — Claude Console 의 결제 화면에서 충전하세요."
+        if isinstance(e, anthropic.AuthenticationError):
+            return "Anthropic API 키가 올바르지 않습니다(.env 의 ANTHROPIC_API_KEY 확인)."
+        if isinstance(e, anthropic.PermissionDeniedError):
+            return f"API 키에 권한이 없습니다: {msg}"
+        if isinstance(e, anthropic.NotFoundError):
+            return f"모델을 찾을 수 없습니다({self.profile.model})."
+        if isinstance(e, anthropic.RateLimitError):
+            return "API 호출 한도를 넘었습니다. 잠시 후 다시 시도하세요."
+        if isinstance(e, anthropic.BadRequestError):
+            return f"요청 형식 오류: {msg}"
+        return f"Anthropic API 오류({getattr(e, 'status_code', '?')}): {msg}"
 
     def generate(self, messages, system="", schema=None, max_tokens=None) -> LLMResponse:
         import anthropic
@@ -73,18 +100,8 @@ class ClaudeLLM(LLM):
             else:
                 with self.client().messages.stream(**kwargs) as stream:
                     msg = stream.get_final_message()
-        except anthropic.AuthenticationError as e:
-            raise LLMError("Anthropic API 키가 올바르지 않습니다(.env 의 ANTHROPIC_API_KEY 확인).") from e
-        except anthropic.PermissionDeniedError as e:
-            raise LLMError(f"API 키에 권한이 없습니다: {e.message}") from e
-        except anthropic.NotFoundError as e:
-            raise LLMError(f"모델을 찾을 수 없습니다({self.profile.model}).") from e
-        except anthropic.RateLimitError as e:
-            raise LLMError("API 호출 한도를 넘었습니다. 잠시 후 다시 시도하세요.") from e
-        except anthropic.BadRequestError as e:
-            raise LLMError(f"요청 형식 오류: {e.message}") from e
         except anthropic.APIStatusError as e:
-            raise LLMError(f"Anthropic API 오류({e.status_code}): {e.message}") from e
+            raise LLMError(self._status_error(e)) from e
         except anthropic.APIConnectionError as e:
             raise LLMError("Anthropic API 에 연결할 수 없습니다(인터넷 연결 확인).") from e
 

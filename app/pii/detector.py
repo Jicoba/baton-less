@@ -118,7 +118,9 @@ _VERSION_CTX = re.compile(r"(?:\b[vV]|[vV]er\.?|[vV]ersion|버전|판)\s?\.?\s?$
 _ADDRESS_CTX = re.compile(r"(주소|거주|자택|주거지|현주소|소재지\(개인\))")
 # 이름·직위 뒤에 붙는 조사까지는 낱말 경계로 본다(예: '주무관과', '최유진에게').
 PARTICLE_END = (r"(?=$|[^가-힣]|(?:은|는|이|가|을|를|에게서|에게|께서는|께서|께|의|와|과|님|씨|도|만|에서|에|한테서|한테|이랑|랑|"
-                r"으로|로|부터|까지|처럼|보다|입니다|입니까|이며|이고|이다|이라고|라고|이에요|예요)(?![가-힣]))")
+                r"으로|로|부터|까지|처럼|보다|입니다|입니까|이며|이고|이다|이라고|라고|이에요|예요|"
+                # 개조식 끝맺음: '대체 근무자는 홍길동임'(인수인계서 문체 — AI 가 쓴 항목이 질의응답·매뉴얼 근거로 다시 나간다)
+                r"임|이었음|였음)(?![가-힣]))")
 _CTX_WORDS = ("성명|이름|성함|담당자명|담당자|작성자|보고자|신청인|신청자|대표자명|대표자|수신자|발신자|민원인|예금주|보호자|참석자|강사명|강사|교육생"
               "|전임자|후임자|인계자|인수자|입회자|기안자|검토자|대리인|주무관|사무관")
 _LABEL_NOTE = r"(?:\([^()\n]{0,40}\))?"  # 서식의 머리 칸에 붙는 괄호 설명: '성명(법인명 및 대표자 성명): …'
@@ -147,6 +149,15 @@ _ADDRESS_BROAD = re.compile(
 _ROAD_ONLY = re.compile(r"(?<![가-힣])[가-힣]{2,}(?:대로|로|길)\s*\d{1,4}(?:-\d{1,4})?(?![\d가-힣.])")
 # '서민재 디지털역량팀장'처럼 부서명이 붙은 직위
 _NAME_ORG_TITLE = re.compile(r"(?<![가-힣])([가-힣]{3})\s+[가-힣A-Za-z0-9]{1,12}(?:팀장|과장|국장|실장|센터장|소장|원장|본부장|단장)" + PARTICLE_END)
+# 넓게 찾을 때만 ─ 엑셀 칸처럼 붙임표 없이 적은 주민번호(날짜 꼴 + '주민·등록번호' 문맥)
+_RRN_PLAIN = re.compile(r"(?<!\d)(\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))([1-8]\d{6})(?!\d)")
+_RRN_CTX = re.compile(r"(주민|등록번호|외국인)")
+_CARD_CTX = re.compile(r"카드")
+# 이름으로 확인한 값과 쉼표·가운뎃점으로 나란히 적은 이름꼴: '김민수, 이지은, 박지성 참석'
+_LIST_SEP = r"\s*[,·ㆍ/、]\s*"
+_LIST_NEXT = re.compile(_LIST_SEP + r"([가-힣]{3})" + PARTICLE_END)
+_LIST_PREV = re.compile(r"(?<![가-힣])([가-힣]{3})" + _LIST_SEP + "$")
+_NAME_WROTE = re.compile(r"\(\s*([가-힣]{3})\s*(?:작성|씀|정리|기록)\s*\)")  # '회의록(정민아 작성)'
 
 
 def plausible_name(name: str) -> bool:
@@ -193,6 +204,13 @@ class PIIDetector:
                 if on(kind):
                     # 2020.10 이후 발급 번호는 검증번호가 없으므로 형식만 맞아도 탐지한다.
                     add(PIIMatch(kind, m.start(), m.end(), m.group(0), 0.99 if _rrn_valid(digits) else 0.85))
+            if self.broad:
+                for m in _RRN_PLAIN.finditer(text):
+                    digits = m.group(1) + m.group(2)
+                    kind = "RRN" if m.group(2)[0] in "1234" else "FRN"
+                    # 검증번호만으로는 정하지 않는다 — 상품 바코드(880…, 13자리)도 열 개 중 하나는 맞는다
+                    if on(kind) and _RRN_CTX.search(text[max(0, m.start() - 20): m.start()]):
+                        add(PIIMatch(kind, m.start(), m.end(), m.group(0), 0.7))
         for t in ("MOBILE", "PHONE", "EMAIL", "DRIVER", "IP"):
             if on(t):
                 for m in _RE[t].finditer(text):
@@ -205,6 +223,8 @@ class PIIDetector:
                 digits = re.sub(r"\D", "", m.group(0))
                 if _luhn(digits):
                     add(PIIMatch("CARD", m.start(), m.end(), m.group(0), 0.95))
+                elif self.broad and _CARD_CTX.search(text[max(0, m.start() - 12): m.start()]):
+                    add(PIIMatch("CARD", m.start(), m.end(), m.group(0), 0.7))  # 외부 전송: '카드' 문맥이면 검증번호가 틀려도
         if on("BIZNO"):
             for m in _RE["BIZNO"].finditer(text):
                 if _bizno_valid(re.sub(r"\D", "", m.group(0))):
@@ -235,6 +255,8 @@ class PIIDetector:
                     add(PIIMatch("BIRTH", m.start(1), m.end(1), m.group(1).rstrip(), 0.9))
         if on("PERSON"):
             self._names(text, known_names, add)
+            if self.broad:
+                _name_lists(text, found, add)
         for pii_type, value in include:
             if not value:
                 continue
@@ -281,6 +303,28 @@ class PIIDetector:
         for m in _LABEL_VALUE.finditer(text):
             if _plausible_name(m.group(1)):
                 add(PIIMatch("PERSON", m.start(1), m.end(1), m.group(1), 0.6))
+        for m in _NAME_WROTE.finditer(text):
+            if _plausible_name(m.group(1)):
+                add(PIIMatch("PERSON", m.start(1), m.end(1), m.group(1), 0.6))
+
+
+def _name_lists(text: str, found: list[PIIMatch], add) -> None:
+    """외부로 보낼 때만: 이름으로 찾은 값의 앞뒤에 쉼표·가운뎃점으로 이어 적은 이름꼴도 이름이다(참석자 명단)."""
+    queue = [m for m in found if m.type == "PERSON" and len(m.value.replace(" ", "")) == 3]
+    seen = {(m.start, m.end) for m in queue}
+    while queue:
+        m = queue.pop()
+        cands = []
+        if nxt := _LIST_NEXT.match(text, m.end):
+            cands.append((nxt.start(1), nxt.end(1), nxt.group(1)))
+        if prev := _LIST_PREV.search(text, max(0, m.start - 12), m.start):
+            cands.append((prev.start(1), prev.end(1), prev.group(1)))
+        for start, end, name in cands:
+            if (start, end) not in seen and _plausible_name(name):
+                seen.add((start, end))
+                hit = PIIMatch("PERSON", start, end, name, 0.6)
+                add(hit)
+                queue.append(hit)
 
 
 def _resolve(matches: list[PIIMatch]) -> list[PIIMatch]:

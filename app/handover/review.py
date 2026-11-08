@@ -26,7 +26,7 @@ MAX_ITEMS = 40
 EV_CHARS = 700   # 항목 하나에 붙이는 근거 글자 수(상용 API)
 
 SYSTEM_REVIEW = (
-    "당신은 공공기관 업무 인수인계서를 검토하는 감사관입니다. [항목]마다 함께 준 [근거] 원문만 보고, 항목 문장이 근거로 "
+    "당신은 공공기관 업무 인수인계서를 검토하는 감사관입니다. [항목]마다 그 항목에 적힌 근거 번호(R1 …)의 원문만 보고, 항목 문장이 근거로 "
     "뒷받침되는지 판정합니다. verdict: ok(근거와 맞음) · partial(일부 맞지만 근거에 없는 숫자·날짜·이름·사실이 섞임) · "
     "unsupported(근거와 다르거나 근거에 없음). reason 은 한 문장으로, 무엇이 맞지 않는지 구체적으로. "
     "fix 는 근거에 맞게 고친 문장(맞으면 빈 글). 근거에 없는 내용을 지어내지 마세요.")
@@ -92,12 +92,29 @@ def _batches(rows: list[dict], budget: int) -> list[list[dict]]:
     return out
 
 
-def _prompt(rows: list[dict]) -> str:
-    parts = []
+def _prompt(rows: list[dict], shared: bool = True) -> str:
+    """shared: 근거를 한 번씩만 [R번호]로 싣고 항목이 번호로 가리킨다 — 여러 항목이 같은 원문을 출처로 삼는 일이 많아
+    (측정: 데모 초안 근거의 62%가 중복) 보내는 양이 절반 가까이 준다. 작은 이 PC 모델은 항목 바로 밑에 근거를 둔다."""
+    if not shared:
+        parts = []
+        for r in rows:
+            ev = "\n".join(f"  - {e}" for e in r["_ev"]) or "  (근거 없음)"
+            parts.append(f"[항목 {r['id']}] ({r['section_title']}) {r['text']}\n[근거]\n{ev}")
+        return "\n\n".join(parts) + "\n\n위 항목마다 판정하세요."
+    ids: dict[str, str] = {}
+    items = []
     for r in rows:
-        ev = "\n".join(f"  - {e}" for e in r["_ev"]) or "  (근거 없음)"
-        parts.append(f"[항목 {r['id']}] ({r['section_title']}) {r['text']}\n[근거]\n{ev}")
-    return "\n\n".join(parts) + "\n\n위 항목마다 판정하세요."
+        refs = [ids.setdefault(e, f"R{len(ids) + 1}") for e in r["_ev"]]
+        items.append(f"[항목 {r['id']}] ({r['section_title']}) {r['text']}\n  근거: {', '.join(dict.fromkeys(refs)) or '없음'}")
+    pool = "\n".join(f"[{rid}] {text}" for text, rid in ids.items())
+    return f"[근거]\n{pool}\n\n" + "\n\n".join(items) + "\n\n위 항목마다 그 항목의 근거 번호가 가리키는 원문만 보고 판정하세요."
+
+
+def _priority(r: dict) -> int:
+    """항목이 많아 일부만 AI 로 볼 때의 순서: 값·출처 확인이 필요한 항목 → AI 가 쓴 항목 → 나머지(규칙으로 원문에서 뽑은 항목)."""
+    if r["rule"]["verdict"] != "ok" or r["flags"] & {"unverified", "uncited", "conflict"}:
+        return 0
+    return 1 if r["origin"] != "rule" else 2
 
 
 def review(db: Session, project: Project, section_key: str | None = None, profile: str | None = None,
@@ -117,24 +134,30 @@ def review(db: Session, project: Project, section_key: str | None = None, profil
         if section_key and sec["key"] != section_key:
             continue
         for it in sec.get("items", []):
-            if "missing" in (it.get("flags") or []) or len(rows) >= MAX_ITEMS:
+            if "missing" in (it.get("flags") or []):
                 continue
             ev = _evidence(db, it.get("citations") or [], ev_chars)
             rows.append({"id": f"I{len(rows) + 1}", "item_id": it.get("id"), "section": sec["key"], "section_title": sec["title"],
                          "text": it["text"], "citations": len(it.get("citations") or []), "review": it.get("review", ""),
-                         "rule": _rule(it["text"], ev), "ai": None, "_ev": ev})
+                         "rule": _rule(it["text"], ev), "ai": None, "_ev": ev,
+                         "flags": set(it.get("flags") or []), "origin": it.get("origin") or "rule"})
     progress(0.1, f"규칙 대조 {len(rows)}개 항목")
     notice, model, calls = "", "", 0
     if profile != "none" and rows:
         lines = llm.get_llm(profile).profile.draft_format == "lines"  # 작은 모델은 JSON 대신 줄 형식
         budget = evidence_budget(profile, 1200)[0] if local else 60_000
-        targets = [r for r in rows if r["_ev"]]
+        # 규칙 대조는 모든 항목, AI 는 확인이 필요한 항목부터 MAX_ITEMS 개(보이는 순서는 섹션 순서 그대로)
+        picked = {id(r) for r in sorted((r for r in rows if r["_ev"]), key=_priority)[:MAX_ITEMS]}
+        targets = [r for r in rows if id(r) in picked]
+        if len(targets) < sum(bool(r["_ev"]) for r in rows):
+            notice = (f"항목이 많아 확인이 필요한 항목(값·출처 불일치 · AI 가 쓴 항목)부터 {len(targets)}개를 AI 로 검토했습니다. "
+                      "나머지는 규칙 판정입니다 — 섹션을 골라 검토하면 그 섹션을 AI 로 봅니다.")
         batches = _batches(targets, budget)
         by_id = {r["id"]: r for r in rows}
         for i, batch in enumerate(batches):
             progress(0.1 + 0.85 * i / max(len(batches), 1), f"AI 검토 중 ({i + 1}/{len(batches)})")
             try:
-                res = llm.generate(_prompt(batch), system=SYSTEM_REVIEW_LINES if lines else SYSTEM_REVIEW,
+                res = llm.generate(_prompt(batch, shared=not lines), system=SYSTEM_REVIEW_LINES if lines else SYSTEM_REVIEW,
                                    schema=None if lines else REVIEW_SCHEMA, profile=profile, task="초안 검토",
                                    project_id=project.id, max_tokens=1200 if local else None)
             except llm.LLMUnavailable as e:
@@ -160,7 +183,8 @@ def review(db: Session, project: Project, section_key: str | None = None, profil
                 r["ai"] = {"verdict": verdict, "reason": str(d.get("reason") or "").strip()[:400], "fix": fix[:600],
                            "fix_unverified": unsupported_facts(fix, r["_ev"]) if fix else []}
     for r in rows:
-        r.pop("_ev", None)
+        for k in ("_ev", "flags", "origin"):
+            r.pop(k, None)
         final = (r["ai"] or {}).get("verdict") or r["rule"]["verdict"]
         r["verdict"] = final
         # 규칙(값 대조)과 AI(뜻 대조)가 엇갈리면 사람이 원문을 보게 표시한다

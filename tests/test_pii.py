@@ -147,6 +147,22 @@ def test_external_text_hides_cell_names_addresses_and_birth():
     assert "[인물" in sent and "[주소" in sent and "[생년월일" in sent
 
 
+def test_external_text_hides_plain_rrn_card_and_name_lists():
+    sent = _pseudo("주민번호 9001011234567 | 외국인 등록번호 9001015234567\n"
+                   "법인카드 1234-5678-9012-3456 사용\n"
+                   "참석자: 김민수·이지은·박지성(외부)\n"
+                   "회의록(정민아 작성)")[0]
+    for value in ("9001011234567", "9001015234567", "1234-5678-9012-3456", "김민수", "이지은", "박지성", "정민아"):
+        assert value not in sent, value
+    # 인수인계서 문체(~임)로 끝난 이름: AI 가 쓴 항목이 질의응답·매뉴얼 근거로 다시 나간다
+    sent = _pseudo("성과보고는 서민재 주무관 담당이며, 대체 근무자는 이하늘임. 전임 담당은 박지훈이었음",
+                   known=["이하늘", "박지훈", "서민재"])[0]
+    assert "이하늘" not in sent and "박지훈" not in sent and "서민재" not in sent
+    assert ("PERSON", "이하늘") in types("대체 근무자는 이하늘임", known_names=["이하늘"])
+    kept = _pseudo("품목코드 8801234567890 · 문서번호 1234-5678-9012-3456 · 상반기, 하반기 운영")[0]
+    assert "8801234567890" in kept and "1234-5678-9012-3456" in kept and "상반기, 하반기" in kept  # 문맥 없는 번호·낱말
+
+
 def test_general_detection_stays_narrow_for_the_pii_screen():
     """화면의 개인정보 목록은 넓히지 않는다: 표 칸의 낱말 · 문맥 없는 주소는 외부 전송 때만 가린다."""
     assert not [v for k, v in types("구분 | 신청서 | 제출") if k == "PERSON"]

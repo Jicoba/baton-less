@@ -196,6 +196,7 @@ class LLMProfile(BaseModel):
 
     @property
     def api_key(self) -> str:
+        """.env 에 넣은 내 키, 없으면 제공 키(app/keybox.py — 코드를 넣으면 이 실행 동안 환경변수에 둔다)."""
         return os.environ.get(self.api_key_env, "") if self.api_key_env else ""
 
     @property
@@ -335,6 +336,9 @@ def load_dotenv(path: Path) -> None:
 
 def load_settings(config_path: str | os.PathLike | None = None) -> Settings:
     load_dotenv(ROOT_DIR / ".env")
+    from . import keybox
+
+    keybox.apply()  # 제공 키: .env 의 코드로 열어 비어 있는 키 자리만 채운다(내 키가 있으면 내 키)
     path = Path(config_path or os.environ.get("CONFIG_PATH") or ROOT_DIR / "config.yaml")
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     return Settings.model_validate(_substitute_env(raw))

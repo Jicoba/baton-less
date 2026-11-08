@@ -14,6 +14,20 @@ from ..settings import LLMProfile
 Message = dict
 
 
+def key_status(profile: LLMProfile) -> dict:
+    """외부 API 프로필의 키 상태: 내 키 · 제공 키(app/keybox.py) · 없음."""
+    from .. import keybox
+
+    if not profile.api_key_env:
+        return {"state": "ready", "message": "API 키 없이 연결"}
+    if keybox.in_use(profile.api_key_env):
+        info = keybox.info()
+        return {"state": "ready", "message": f"제공 키 사용 중({info['until']} 까지)", "provided": True}
+    if profile.api_key:
+        return {"state": "ready", "message": "API 키 있음(연결은 호출할 때 확인)"}
+    return {"state": "error", "message": f"API 키가 없습니다 — 키를 넣거나 제공 키 코드(제공키_코드.txt)를 넣으세요({profile.api_key_env})."}
+
+
 class LLMError(Exception):
     """호출 실패(키·네트워크·모델 파일·응답 형식 등). 폴백 모델이 있으면 다음 모델로 넘어간다."""
 

@@ -27,10 +27,11 @@ SUMMARY_SCHEMA = {
         "points": {"type": "array", "items": {"type": "object", "properties": {
             "text": {"type": "string", "description": "요약 문장"},
             "refs": {"type": "array", "items": {"type": "string"}, "description": "근거 번호 S1 …"},
-        }, "required": ["text", "refs"]}},
+        }, "required": ["text", "refs"], "additionalProperties": False}},
         "actions": {"type": "array", "items": {"type": "string"}, "description": "후임자가 할 일(근거 번호 포함)"},
     },
     "required": ["one_line", "points", "actions"],
+    "additionalProperties": False,  # Claude·OpenAI 의 JSON 형식 응답(structured outputs)은 객체마다 이것을 요구한다
 }
 
 SYSTEM_SUMMARY = """당신은 공공기관 업무 인수인계를 돕는 보조자입니다. 주어진 문서 하나를 후임자가 빨리 파악하도록 요약합니다.
@@ -53,6 +54,7 @@ CLASSIFY_SCHEMA = {
         "reason": {"type": "string", "description": "판단 근거 한 문장"},
     },
     "required": ["kind", "reason"],
+    "additionalProperties": False,
 }
 
 SYSTEM_CLASSIFY = """공공기관 업무 자료의 성격을 하나로 고릅니다.

@@ -975,12 +975,18 @@ def dedupe_across(results: list[SectionResult], sections: list[HandoverSectionCf
 _DRAFT_NAME = re.compile(r"\s*[(_\[]?\s*(초안|가안|draft|안)\s*[)\]]?\s*$", re.I)
 
 
+def superseded_drafts(docs) -> set[int]:
+    """최종판이 따로 있는 초안 문서(예: '계획(초안).hwpx' 와 '계획.hwpx')의 id."""
+    docs = list(docs)
+    stems = {PurePosixPath(d.rel_path).stem for d in docs}
+    return {d.id for d in docs if (m := _DRAFT_NAME.search(PurePosixPath(d.rel_path).stem))
+            and PurePosixPath(d.rel_path).stem[:m.start()].strip() in stems}
+
+
 def make_context(db: Session, project: Project, info: dict) -> Context:
     kinds = ensure_kinds(db, project.id)
     docs = {d.id: d for d in db.scalars(select(Document).where(Document.project_id == project.id, Document.status == "done"))}
-    stems = {PurePosixPath(d.rel_path).stem: d.id for d in docs.values()}
-    drafts = {d.id for d in docs.values() if (m := _DRAFT_NAME.search(PurePosixPath(d.rel_path).stem))
-              and PurePosixPath(d.rel_path).stem[:m.start()].strip() in stems}
+    drafts = superseded_drafts(docs.values())
     # 최종판이 있는 초안(결재 전 문서)의 일정·현안·연락처는 쓰지 않는다 — 예산·일정이 최종판과 달라 틀린 값이 섞인다
     facts = {k: [f for f in v if f.document_id not in drafts] for k, v in collect(db, project.id, kinds).items()}
     return Context(db, project, info, kinds, docs, facts, get_embedder(), drafts)

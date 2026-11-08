@@ -277,6 +277,9 @@ llm:
   timeout_sec: 300
   calls_per_hour: ${LLM_CALLS_PER_HOUR:-0}   # 외부 API 시간당 호출 상한(0: 제한 없음). 공개 URL 로 운영할 때 비용 보호
   response_cache_hours: ${LLM_RESPONSE_CACHE_HOURS:-72}  # 상용 API 응답 저장 시간: 같은 요청은 다시 보내지 않아 사용료가 들지 않음(0: 끔)
+  # 제공 키: 운영자가 넣어 둔 Claude·ChatGPT·Gemini 키를 암호화해 둔 파일(app/provided_keys.json, app/keybox.py).
+  #  코드(저장소 맨 위 제공키_코드.txt)를 화면 [AI 설정 → 외부 LLM API]에 넣으면(.env 의 BATON_PROVIDED_CODE) 키가 없는 API 에 그 키를 씁니다.
+  #  내 키를 넣으면 늘 내 키를 쓰고, 파일에 적힌 마지막 날이 지나면 쓰지 않습니다.
   # 이 PC 모델 실행 장치. auto: GPU 판 런타임으로 실행하면 CUDA, 아니면 CPU (NVIDIA GPU PC 는 run.bat 이 GPU 판으로 켬. 또는
   #   uv run --with "onnxruntime-gpu[cuda,cudnn]" baton). cpu: 늘 CPU
   local_device: ${LLM_DEVICE:-auto}

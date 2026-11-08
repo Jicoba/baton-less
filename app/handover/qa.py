@@ -13,13 +13,13 @@ from sqlalchemy.orm import Session
 
 from .. import llm
 from ..embed import get_embedder
-from ..models import Project, QALog
+from ..models import Document, Project, QALog
 from ..pii import Deidentifier
 from ..pii.service import detector
 from ..search import search, tokens
 from ..settings import get_settings
 from . import store
-from .draft import FLAG_LABELS, evidence_budget
+from .draft import FLAG_LABELS, evidence_budget, superseded_drafts
 from .questions import evidence_for
 from .classify import KIND_LABELS, ensure_kinds
 from .verify import best_quote, overlap, similar, split_sentences, unsupported_facts, unsupported_terms
@@ -227,7 +227,10 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
     h = store.get(db, project.id)
     content, basis = store.published_content(db, h)
     kinds = ensure_kinds(db, project.id)
-    hits = search(db, project.id, question, get_embedder(), mode="hybrid", limit=8).hits
+    # 최종판이 따로 있는 초안은 근거로 쓰지 않는다(값이 최종판과 달라 틀린 답이 섞이고, 같은 글을 두 번 보내게 된다)
+    drafts = superseded_drafts(db.scalars(select(Document).where(Document.project_id == project.id, Document.status == "done")))
+    hits = [h for h in search(db, project.id, question, get_embedder(), mode="hybrid", limit=12).hits
+            if h.document_id not in drafts][:8]
     # 근거: 인수인계서 항목 · 전임자 질문함에서 답했지만 아직 반영하지 않은 답 · 원문 검색 결과
     evidence = _handover_evidence(content, question, 5) + evidence_for(db, project.id, question)
     for hit in hits:
@@ -372,7 +375,9 @@ def manual(db: Session, project: Project, level: str = "new", note: str = "", pr
     evidence = [{"eid": f"E{i + 1}", "sec": sec, "item": it, "text": f"[{sec['title']}] "
                  f"{((it.get('data') or {}).get('display', '') + ' — ') if sec['key'] == 'schedule' and (it.get('data') or {}).get('display') else ''}"
                  f"{it['text']}"} for i, (sec, it) in enumerate(items[:120])]
-    max_tokens = 1500 if local else 8000  # 생각도 한도에 든다 — 항목이 많으면 4000 으로는 답이 잘린다
+    # 생각도 한도에 든다 — 항목이 많으면 4000 으로는 답이 잘리고, Opus 는 8000 에서도 잘렸다(측정: 데모 133항목). 상용 API 는 프로필 한도(16000)
+    prof = get_settings().llm.profiles.get(profile)
+    max_tokens = 1500 if local else max(8000, prof.max_tokens if prof else 0)
     if local:  # 문맥에 들어가는 만큼만(앞 섹션부터)
         chars, kept, total = evidence_budget(profile, max_tokens)[0], [], 0
         for e in evidence:

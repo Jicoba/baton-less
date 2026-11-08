@@ -34,6 +34,7 @@ SECRETS=""
 secret baton-database-url "$DATABASE_URL" DATABASE_URL
 secret baton-anthropic-key "${ANTHROPIC_API_KEY:-}" ANTHROPIC_API_KEY
 secret baton-openai-key "${OPENAI_API_KEY:-}" OPENAI_API_KEY
+secret baton-gemini-key "${GEMINI_API_KEY:-}" GEMINI_API_KEY
 secret baton-admin-code "${APP_ADMIN_CODE:-}" APP_ADMIN_CODE
 secret baton-access-code "${APP_ACCESS_CODE:-}" APP_ACCESS_CODE
 

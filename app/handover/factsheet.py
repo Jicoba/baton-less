@@ -23,7 +23,7 @@ from .verify import unsupported_facts, unsupported_terms
 
 log = logging.getLogger(__name__)
 
-FACT_TOKENS = 4000
+FACT_TOKENS = 8000  # 경량 모델 출력 한도(생각 포함) — 4000 에서는 근거가 많은 섹션의 사실표가 잘렸다(측정). 경량 모델 출력은 값이 싸다
 MAX_FACTS = 30
 
 SYSTEM_FACTS = """당신은 공공기관 인수인계 자료에서 사실을 뽑는 보조자입니다. 뽑은 사실은 다른 작성자가 인수인계서를 쓸 때 원문 대신 읽습니다.

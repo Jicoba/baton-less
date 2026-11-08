@@ -1,0 +1,14 @@
+{
+ "v": 1,
+ "until": "2026-12-05",
+ "names": [
+  "ANTHROPIC_API_KEY",
+  "GEMINI_API_KEY",
+  "OPENAI_API_KEY"
+ ],
+ "kdf": "scrypt",
+ "n": 32768,
+ "salt": "aiSHa7qJw7yDms0uLat5zQ==",
+ "nonce": "JrPTSR/p6FC9VFt6",
+ "ct": "tXrpSYEBTIum41xShpjRN4AcpkuPMq0TlrF5r8FrzAb26SDABD2p4423Pl/XhASyTcWrTpRjHe0ILVie9bkSasRA7uzBxusebjUEo2Nfco8ASGTmwoMoppYuhFxrTT5vmjI/ijtmNGUqgPR+H3MF2F8wXYjsaeoPixGMlTFk7wwIF/xuShacAGuFRpBhc1TvHxZ8qU6YzLLLv9lWhmuCxr4V+umFFfJkShZGBxQaP/lPCkVuqmxbgyPPPKI2Cd5DQm880blvwCZbILvhISQ0a+8lpgsRLRd/zJNahMjaBWm5MubbAfcfUIsN/wiIqomRbKII3/rrTR4DTpOTtDjdHdP9ggt/bH/ezdui0EtZS7AOaT4Rvd95Z6yTtwGmxqz8fxA/6kz7xRp5K3T89Z5wOSquQDzACI6B+JC6oNtWgTeuctOesDg/7vEjRdQACunxprofF6K4PAsLznTbINIxReEVsj8pESEVMyGnXnB1Xohp4ucIET8rry2bwJTpjIP3XXHm29MeUjrU2YH4zhWkGSAJSuTYBimM"
+}

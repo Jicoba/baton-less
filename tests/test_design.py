@@ -54,3 +54,14 @@ def test_shell_elements_exist_for_app_js():
         if el in {"gate-code", "gate-form", "ai-strip-close"}:  # 그때그때 그리는 요소
             continue
         assert f'id="{el}"' in html, el
+
+
+def test_windows_paths_in_screen_text_are_escaped():
+    r"""화면 글의 윈도 경로(llm-server\run.bat)는 JS 문자열에서 역슬래시를 두 번 쓴다 — '\r' 은 줄바꿈 문자라 'un.bat' 으로 보인다."""
+    import re
+    from pathlib import Path
+
+    bad = re.compile(r"(?<!\\)\\(?:run|stop)\.bat")
+    hits = [f"{p}:{i}" for p in Path("web/js").rglob("*.js")
+            for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if bad.search(line)]
+    assert not hits, hits

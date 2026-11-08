@@ -34,7 +34,7 @@ def masked(name: str) -> str:
 
 
 # 키가 아닌데 화면에서 바꿀 수 있는 설정(내 PC LLM 서버 주소·모델 · 접근 코드 · 관리자 코드). 값 형식은 화면 API 에서 따로 검사한다.
-SETTING_NAMES = {"BATON_LLM_URL", "BATON_LLM_MODEL", "APP_ACCESS_CODE", "APP_ADMIN_CODE"}
+SETTING_NAMES = {"BATON_LLM_URL", "BATON_LLM_MODEL", "APP_ACCESS_CODE", "APP_ADMIN_CODE", "BATON_PROVIDED_CODE"}
 
 
 def set_value(name: str, value: str) -> None:

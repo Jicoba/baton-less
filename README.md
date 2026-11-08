@@ -131,9 +131,10 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 
 1. **AI 없이** — 모델·키·인터넷 없이 규칙 기능(규칙 초안·검색·달력·개인정보·내려받기)이 동작. AI 기능은 '제한'으로 막힘(버튼 🔒, 화면 위 'AI 연결 안 됨' 띠, API 409)
 2. **외부 LLM API** — Claude · ChatGPT · Gemini. **'API 키' 칸에 붙여 넣고 [저장] → [연결 시험] → [이 AI 쓰기]**. 키는 `.env` 에만 저장되고 화면에는 끝 4자리만 보입니다
+   - **운영자 제공 키**: 키가 없어도 **제공 키 코드**(저장소 맨 위 `제공키_코드.txt`)를 외부 LLM API 화면 맨 위 칸에 넣으면 Claude · ChatGPT · Gemini 를 바로 씁니다(정해진 날까지). 운영자의 키는 암호화된 파일(`app/provided_keys.json`)로 저장소에 있고 그 코드로 열립니다. 코드는 이 PC 의 `.env`(`BATON_PROVIDED_CODE`)에 저장되고, 내 키를 넣은 API 는 늘 내 키를 씁니다. 보내는 글은 똑같이 가명처리합니다. 운영자가 파일을 만드는 법: `uv run python scripts/seal_keys.py`
 3. **LLM 서버** — 오픈모델을 직접 돌려 씁니다(사용료 없음). 모델이 도는 곳을 고릅니다:
    - **이 PC · 바로 실행** — Gemma 3 1B · EXAONE 3.5 2.4B 를 앱이 직접 실행(설치 없음, 처음 실행 때 미리 받아 둠)
-   - **이 PC · LLM 서버** — [`llm-server/`](llm-server/README.md)(Ollama 위의 OpenAI 호환 API)를 따로 켜고 **[서버 모델 불러오기]** 로 더 큰 모델을 고름(16GB GPU: EXAONE 3.5 7.8B · Gemma 4 12B · GPT-OSS 20B · Llama 3.1 8B · Solar · HyperCLOVA X SEED · Qwen 3.5)
+   - **이 PC · LLM 서버** — [`llm-server/`](llm-server/README.md)(Ollama 위의 OpenAI 호환 API)를 **[서버 켜기]** 로 켜고(앱이 Ollama 와 서버를 창 없이 띄움, 앱을 꺼도 서버는 남음 — [서버 끄기]로 끔. `llm-server\run.bat` 을 더블클릭해도 같음, Ollama 는 먼저 설치) **[서버 모델 불러오기]** 로 더 큰 모델을 고름(16GB GPU: EXAONE 3.5 7.8B · Gemma 4 12B · GPT-OSS 20B · Llama 3.1 8B · Solar · HyperCLOVA X SEED · Qwen 3.5)
    - **다른 PC · LLM 서버** — 서버 PC 의 주소와 키를 넣음. 자료가 이 PC 밖으로 나가므로 외부 API 처럼 개인정보를 가명처리해 보냄
 
 질의응답·업무매뉴얼 답에는 쓴 모델이 '모델 · 도는 곳'(예: `exaone3.5:7.8b · 이 PC LLM 서버`)으로 붙습니다. 자료에 없는 질문은 AI 를 부르지 않고 'AI 호출 안 함'으로 표시합니다.
@@ -286,6 +287,7 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 |---|---|
 | `LLM_ACTIVE` | 쓸 AI: `none`(기본) · `claude` · `openai` · `gemini` · `mypc` · `gemma3-1b` · `exaone3.5-2.4b` · `local-server`. 화면 [AI 설정]이 우선 |
 | `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` · `GEMINI_API_KEY` | 상용 API 키(화면에서 넣어도 여기에 저장). 모델 이름은 `ANTHROPIC_MODEL` · `OPENAI_MODEL` · `GEMINI_MODEL` |
+| `BATON_PROVIDED_CODE` | 운영자 제공 키를 여는 코드(화면 [AI 설정 → 외부 LLM API]에서 넣으면 여기에 저장) |
 | `BATON_LLM_URL` · `BATON_LLM_API_KEY` · `BATON_LLM_MODEL` | LLM 서버(`llm-server/`) 주소(`…/v1`) · 키 · 모델(화면 [AI 설정 → LLM 서버]에서 넣어도 여기에 저장) |
 | `LLM_TASK_DRAFT` · `LLM_TASK_REVIEW` · `LLM_TASK_QA` · `LLM_TASK_MANUAL` · `LLM_TASK_SUMMARY` · `LLM_TASK_CLASSIFY` | 기능별 AI(비우면 `LLM_ACTIVE`). 화면 [AI 설정 → 기능별 AI]가 우선 |
 | `PREPARE_MODELS` | `false` 면 처음 실행 때 모델을 미리 받지 않음(처음 쓸 때 받음) |
