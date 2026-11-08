@@ -24,7 +24,7 @@ export async function render(main, { project, refreshNav }) {
       <div class="page-head">
         <div>
           ${pageChip("pii")}<h1>개인정보 탐지 · 비식별화</h1>
-          <p class="sub">이 PC 에서 14종을 찾았습니다. 잘못 찾은 값은 빼고 놓친 값은 지정하세요. 초안에는 주민번호·계좌·카드 번호를 남기지 않고, 외부 AI 로는 가린 글만 보냅니다. 자료를 다른 사람에게 줄 때는 가린 사본을 내려받으세요.</p>
+          <p class="sub">이 PC 에서 15종을 찾았습니다. 잘못 찾은 값은 빼고 놓친 값은 지정하세요. 초안에는 주민번호·계좌·카드 번호를 남기지 않고, 외부 AI 로는 가린 글만 보냅니다. 자료를 다른 사람에게 줄 때는 가린 사본을 내려받으세요.</p>
         </div>
         <div class="actions">
           <a class="btn" href="/api/projects/${pid}/pii/export" title="다른 사람에게 자료를 줄 때만 필요합니다. 인수인계서를 만드는 데는 필요 없습니다">가린 사본 전체 내려받기(ZIP)</a>

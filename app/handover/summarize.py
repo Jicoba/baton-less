@@ -142,7 +142,7 @@ def classify_with_ai(db: Session, project_id: int, profile: str | None = None, p
             if (d.meta or {}).get("kind_by") not in ("user", "source")]
     if only_uncertain:
         docs = [d for d in docs if (d.meta or {}).get("kind", "unknown") == "unknown"
-                or float((d.meta or {}).get("kind_conf") or 0) < LOW_CONFIDENCE]
+                or float((d.meta or {}).get("kind_conf") or 1) < LOW_CONFIDENCE]  # 확신도를 재기 전에 올린 문서는 애매한 것으로 치지 않는다(전부 AI 로 보내게 된다)
     changed, checked, failed = [], 0, []
     for i, doc in enumerate(docs):
         progress(0.05 + 0.9 * i / max(len(docs), 1), f"AI 분류 중 ({i + 1}/{len(docs)}): {doc.filename}")

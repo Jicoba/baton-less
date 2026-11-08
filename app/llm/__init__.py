@@ -273,6 +273,19 @@ def _rules(project_id: int | None):
         db.close()
 
 
+def _project_names(project_id: int | None) -> frozenset[str]:
+    if not project_id or not state.enabled():
+        return frozenset()
+    from ..db import SessionLocal
+    from ..pii.service import project_names
+
+    db = SessionLocal()
+    try:
+        return project_names(db, project_id)
+    finally:
+        db.close()
+
+
 def estimate_cost(prof: LLMProfile, input_tokens: int | None, output_tokens: int | None, cached: int = 0, written: int = 0) -> float | None:
     """어림 사용료(달러). 가격을 적지 않은 모델(이 PC·LLM 서버)은 None."""
     p = prof.price
@@ -413,7 +426,7 @@ def generate(prompt: str | None = None, *, messages: list[Message] | None = None
             cache_key = ""
             if prof.external:
                 include, exclude = _rules(project_id)
-                pseudo = Pseudonymizer(detector(), get_settings().pii.llm_restore_types, include, exclude)
+                pseudo = Pseudonymizer(detector(broad=True), get_settings().pii.llm_restore_types, include, exclude, _project_names(project_id))
                 texts = pseudo.apply_all([system, *(m["content"] for m in msgs)])
                 # 안내는 늘 붙인다 — 개인정보 유무에 따라 시스템 지시가 달라지면 프롬프트 캐시가 맞지 않는다
                 sys_text = texts[0] + PII_NOTICE

@@ -1,4 +1,4 @@
-"""인수인계서 내보내기: 한글(HWPX) · 마크다운. 항목마다 출처(파일 · 위치)를 함께 적는다.
+"""인수인계서 내보내기: 한글(HWPX) · 마크다운. 항목마다 출처(파일 · 위치)를 함께 적는다. 한글 파일의 글꼴·기호는 프로젝트 서식(doc_style.py).
 
 산출물은 내려받기로만 만든다(원본 자료는 바꾸지 않는다). 연락망·일정은 표로, 나머지는 개조식 문단으로 쓴다.
 """
@@ -51,11 +51,12 @@ def version_label(h, published: bool) -> str:
     return f"v{h.version_no} ({STATUS_LABELS.get(h.status, h.status)})"
 
 
-def to_hwpx_bytes(h, content: dict, published: bool) -> bytes:
-    """인수인계서 한글 파일 — 공문서 서식(표지 상자 · 요약 · 장 띠 · □ 항목 · ※ 출처 · 서명란, hwpx_doc.py)."""
+def to_hwpx_bytes(h, content: dict, published: bool, style: dict | None = None) -> bytes:
+    """인수인계서 한글 파일 — 공문서 서식(표지 상자 · 요약 · 장 제목 · □ 항목 · ※ 출처 · 서명란, hwpx_doc.py).
+    style: 프로젝트의 한글 서식(doc_style.py, 비면 기본 서식)."""
     info = h.info or {}
     return hwpx_doc.build(h.title, info, content, version_label(h, published), flag_labels=FLAG_LABELS,
-                          info_rows=INFO_ROWS, blocking=readiness(content)["blocking"], sign=sign_rows(info))
+                          info_rows=INFO_ROWS, blocking=readiness(content)["blocking"], sign=sign_rows(info), style=style)
 
 
 def to_markdown(h, content: dict, published: bool) -> str:
@@ -215,15 +216,77 @@ def report_markdown(h, content: dict, version: str, questions_open: int = 0, ack
     return "\n".join(lines).rstrip() + "\n"
 
 
-def package_zip(h, content: dict, published: bool, name: str, questions_open: int = 0, ack: dict | None = None) -> bytes:
-    """결과물 묶음: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글) 한 번에."""
+def manual_label(m: dict) -> str:
+    return f"v{m['version_no']} · {m.get('model_label') or '규칙'}"
+
+
+def _ref_names(refs: list[dict] | None) -> str:
+    names = [f"{(r.get('rel_path') or '').rsplit('/', 1)[-1]} · {r.get('label', '')}".strip(" ·") for r in (refs or [])[:3]]
+    return "; ".join(n for n in names if n)
+
+
+def manual_hwpx(name: str, info: dict, m: dict, style: dict | None = None) -> bytes:
+    """후임자 업무매뉴얼 한글 파일 — 인수인계서와 같은 공문서 서식(같은 프로젝트 서식)."""
+    return hwpx_doc.build_manual(name, info, m, manual_label(m), style)
+
+
+def manual_markdown(name: str, info: dict, m: dict) -> str:
+    lines = [f"# 후임자 업무매뉴얼 — {(info or {}).get('task') or name}", "", f"> {manual_label(m)} · {dt.date.today().isoformat()} 내보냄", "",
+             "| 항목 | 내용 |", "| --- | --- |", f"| 대상 | {m.get('who') or '-'} |", f"| 근거 | {m.get('basis') or '-'} |",
+             f"| 작성 | {m.get('model_label') or '규칙'} |", ""]
+    if m.get("summary"):
+        lines += [m["summary"], ""]
+
+    def step(s: dict, prefix: str = "-") -> list[str]:
+        head = f"**{s['title']}** " if s.get("title") else ""
+        out = [f"{prefix} {head}{s.get('text', '')}".rstrip()]
+        if src := _ref_names(s.get("refs")):
+            out.append(f"  - <small>출처: {src}</small>")
+        return out
+
+    lines += ["## 첫 주에 할 일", ""]
+    for i, s in enumerate(m.get("first_week", []), 1):
+        lines += step(s, f"{i}.")
+    lines += ["", "## 달마다 할 일", ""]
+    for mo in m.get("monthly", []):
+        lines += [f"### {mo.get('month')}월", ""]
+        for s in mo.get("tasks", []):
+            lines += step(s)
+        lines.append("")
+    lines += ["## 꼭 챙길 점", ""]
+    for f in m.get("faq", []):
+        lines += [f"**{f.get('q', '')}**", "", f.get("a", "")]
+        if src := _ref_names(f.get("refs")):
+            lines.append(f"<small>출처: {src}</small>")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def package_zip(h, content: dict, published: bool, name: str, questions_open: int = 0, ack: dict | None = None,
+                manual: dict | None = None, style: dict | None = None) -> bytes:
+    """결과물 묶음: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글) · 업무매뉴얼(만들었으면) 한 번에."""
     version = version_label(h, published)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(f"{name}.hwpx", to_hwpx_bytes(h, content, published))
+        zf.writestr(f"{name}.hwpx", to_hwpx_bytes(h, content, published, style))
         zf.writestr(f"{name}.md", to_markdown(h, content, published))
         zf.writestr("업무_달력.ics", calendar_ics(content, h.info or {}, f"{(h.info or {}).get('task') or name} 업무 달력"))
         zf.writestr("연락망.xlsx", contacts_xlsx(content))
         zf.writestr("인수인계_결과_보고.hwpx", report_hwpx(h, content, version, questions_open, ack))
+        if manual:
+            zf.writestr("후임자_업무매뉴얼.hwpx", manual_hwpx(h.title, h.info or {}, manual, style))
     return buf.getvalue()
 
+
+
+def style_sample(style: dict, doc: str = "handover", h=None, manual: dict | None = None, name: str = "") -> bytes:
+    """[한글 서식]의 견본 파일: 이 프로젝트의 인수인계서·매뉴얼이 있으면 그 내용을, 없으면 모의 내용을 고른 서식으로 쓴다."""
+    if doc == "manual":
+        if manual:
+            return manual_hwpx(name, (h.info if h else {}) or {}, manual, style)
+        return hwpx_doc.build_manual(name or "견본", hwpx_doc.SAMPLE_INFO, hwpx_doc.SAMPLE_MANUAL, "견본", style)
+    if h is not None and (h.content or {}).get("sections"):
+        return to_hwpx_bytes(h, h.content, False, style)
+    info = hwpx_doc.SAMPLE_INFO
+    return hwpx_doc.build("사무 인계·인수서(견본)", info, hwpx_doc.SAMPLE_CONTENT, "견본", flag_labels=FLAG_LABELS, info_rows=INFO_ROWS,
+                          blocking=[], sign=sign_rows(info), style=style)

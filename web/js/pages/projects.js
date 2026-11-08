@@ -25,7 +25,7 @@ export async function render(main) {
       </div>
       <div class="card span-4 cap-card">
         ${[["doc", "폴더째 투입", "한글·PDF·엑셀·워드·메일 — HWP 는 HWPX 로 바꿔 처리"], ["check", "항목마다 출처", "누르면 원문 위치로, 근거에 없는 값은 '검증 필요'"],
-           ["shield", "개인정보 보호", "14종 탐지·비식별, 외부 AI 로는 가명으로만"]].map(capTile)}
+           ["shield", "개인정보 보호", "15종 탐지·비식별, 외부 AI 로는 가명으로만"]].map(capTile)}
         <div id="ai-cap">${capTile(aiTile(null))}</div>
       </div>
     </section>

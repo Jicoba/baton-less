@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import threading
 import zipfile
 from collections import defaultdict
 from pathlib import PurePosixPath
@@ -18,8 +19,29 @@ from .deidentify import METHODS, Deidentifier, mask_value
 from .detector import PIIDetector, PIIMatch, TYPE_LABELS
 
 
-def detector() -> PIIDetector:
-    return PIIDetector(get_settings().pii.enabled_types or None)
+def detector(broad: bool = False) -> PIIDetector:
+    return PIIDetector(get_settings().pii.enabled_types or None, broad=broad)
+
+
+_names_cache: dict[int, tuple[tuple, frozenset[str]]] = {}
+_names_lock = threading.Lock()
+
+
+def project_names(db: Session, project_id: int) -> frozenset[str]:
+    """이 프로젝트 어디선가 문맥으로 이름임을 확인한 값. 외부 AI 로 보낼 때 문맥 없이 나온 곳까지 가리는 데 쓴다.
+
+    요청 하나만 보면 같은 사람이 어느 글에서는 가려지고 어느 글에서는 그대로 나간다. 문서가 바뀔 때만 다시 센다."""
+    where = (Document.project_id == project_id, Document.status == "done")
+    sign = tuple(db.execute(select(func.count(Segment.id), func.max(Segment.id)).join(Document, Document.id == Segment.document_id).where(*where)).one())
+    with _names_lock:
+        hit = _names_cache.get(project_id)
+        if hit and hit[0] == sign:
+            return hit[1]
+        det = detector()
+        names = {m.value.replace(" ", "") for text in db.scalars(select(Segment.text).join(Document, Document.id == Segment.document_id).where(*where))
+                 for m in det.detect(text) if m.type == "PERSON"}
+        _names_cache[project_id] = (sign, frozenset(names))
+        return _names_cache[project_id][1]
 
 
 def project_policy(project: Project) -> dict[str, str]:

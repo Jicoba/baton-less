@@ -5,6 +5,7 @@
 //    계산은 handover_model.js(DOM 없음).
 import { api, waitJob } from "../api.js";
 import { aiOptions, aiSelect, capabilities, picksAI, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
+import { docStyleDialog, docStyleLine } from "../docstyle.js";
 import { handoffDialog, packageDialog } from "../handoff.js";
 import { $, $$, docIcon, drawer, esc, fmtDate, html, icon, modal, mount, progressBar, raw, ring, stepper, toast, toneOf, pageChip } from "../ui.js";
 import { budgetTotal, dateTile, groupSections, issueGroups, issueParts, leadOf, monthGroups, parseBudget, parseDocRow, parseFolder, personOf, roleOf, spendRate, upcomingItems } from "./handover_model.js";
@@ -76,6 +77,7 @@ export async function render(main, { project, refreshNav }) {
         </div>
         <div class="actions">
           <button class="btn" id="plan" title="이 업무에 맞는 섹션을 고르거나 직접 더합니다">섹션 구성</button>
+          <button class="btn" id="doc-style" title="한글 파일의 글꼴·크기·앞 기호(□ - *) — 기관 양식을 올려 맞출 수 있습니다">한글 서식</button>
           ${h.exists ? html`
             <button class="btn" id="history">판 기록 ${h.revisions.length}</button>
             <button class="btn" id="downloads" title="인수인계서(한글·마크다운) · 업무 달력 · 연락망 · 완료 보고 · 옮기기 파일">내려받기</button>` : ""}
@@ -493,6 +495,7 @@ export async function render(main, { project, refreshNav }) {
     $("#generate").onclick = gen;
     if ($("#generate2")) $("#generate2").onclick = gen;
     $("#plan").onclick = planDialog;
+    $("#doc-style").onclick = () => docStyleDialog(pid);
     if (!h.exists) return;
     $("#history").onclick = historyDialog;
     $("#downloads").onclick = downloadsDialog;
@@ -970,10 +973,12 @@ export async function render(main, { project, refreshNav }) {
     modal("내려받기", (body, close) => {
       mount(body, html`<div class="stack" style="gap:8px">
         <div class="small muted">${h.published_version ? `게시한 판 v${h.published_version} 기준입니다(인수인계서 한글·마크다운은 지금 판 v${h.version_no}).` : `지금 판 v${h.version_no} 기준입니다(아직 게시 전).`}</div>
+        <div id="dl-style"></div>
         <button type="button" class="hit-pick" id="dl-move" style="text-align:left"><div class="small"><b>후임자 PC 로 옮기는 파일 — 옮기기 파일(.baton.zip)</b></div><div class="tiny muted">후임자가 프로그램에서 이어 씁니다. 원본·개인정보가 함께 담깁니다</div></button>
         ${files.map(([href, label, desc]) => html`<a class="hit-pick" href="${href}"><div class="small"><b>${label}</b></div><div class="tiny muted">${desc}</div></a>`)}
         <div class="foot"><button class="btn" id="dl-close">닫기</button></div></div>`);
       $("#dl-close", body).onclick = close;
+      docStyleLine($("#dl-style", body), pid);
       $("#dl-move", body).onclick = () => { close(); packageDialog(pid, project.stats?.pii); };
     });
   }
@@ -982,17 +987,20 @@ export async function render(main, { project, refreshNav }) {
   function historyDialog() {
     modal("판 기록", (body, close) => {
       mount(body, html`<div class="stack" style="gap:10px">
-        <div class="small muted">생성·저장·승인·게시·복원 때마다 그때의 내용 전체를 남깁니다. 지금 내용과 비교하거나 이전 판으로 되돌릴 수 있습니다.</div>
+        <div class="small muted">생성·저장·승인·게시·복원 때마다 그때의 내용 전체를 남깁니다. 지금 내용과 비교하거나 이전 판으로 되돌릴 수 있습니다.
+          <a href="/p/${pid}/versions?doc=handover" data-close-hist>모델별 차이를 나란히 보기 →</a></div>
         <div class="table-wrap"><table class="tbl"><thead><tr><th>판</th><th>한 일</th><th>누가</th><th>언제</th><th></th></tr></thead><tbody>
           ${h.revisions.map((r) => html`<tr><td><b>v${r.version_no}</b>${r.version_no === h.published_version ? html` <span class="badge info">게시</span>` : ""}</td>
-            <td class="small">${r.action_label}<div class="tiny faint">${r.comment}</div></td><td class="small">${r.author || "-"}</td>
+            <td class="small">${r.action_label}<div class="tiny faint">${r.comment}</div><div class="tiny muted">${(r.models || []).map((m) => m.label).join(" + ")}</div></td><td class="small">${r.author || "-"}</td>
             <td class="tiny nowrap">${fmtDate(r.created_at)}</td>
             <td class="nowrap">${r.version_no !== h.version_no ? html`<button class="btn sm" data-diff="${r.version_no}">지금과 비교</button>
+              <a class="btn ghost sm" href="/p/${pid}/versions?doc=handover&a=${r.version_no}&b=${h.version_no}" data-close-hist>나란히</a>
               <button class="btn ghost sm" data-restore="${r.version_no}">복원</button>` : html`<span class="tiny muted">지금</span>`}</td></tr>`)}
         </tbody></table></div>
         <div id="diff-box"></div>
         <div class="foot"><button class="btn" id="hist-close">닫기</button></div></div>`);
       $("#hist-close", body).onclick = close;
+      $$("[data-close-hist]", body).forEach((a) => a.addEventListener("click", () => close()));
       $$("[data-diff]", body).forEach((b) => (b.onclick = async () => {
         const d = await api.get(`/projects/${pid}/handover/diff?a=${b.dataset.diff}`);
         mount($("#diff-box", body), diffView(d));

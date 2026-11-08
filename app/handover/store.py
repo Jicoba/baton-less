@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Document, Handover, HandoverAck, HandoverRevision, Project
 from ..settings import get_settings
-from . import plan
+from . import plan, versions
 from .draft import FLAG_LABELS, SectionResult, new_id
 from .verify import similar
 
@@ -496,6 +496,15 @@ def mark_stale(db: Session, project_id: int, content: dict) -> dict:
     return content
 
 
+def version_row(r: HandoverRevision) -> dict:
+    """판 하나의 요약: 어떤 AI 가 썼고 항목·출처·글자 수가 얼마인지(판 목록·비교 머리글)."""
+    models = versions.models_of(r.content)
+    return {"version_no": r.version_no, "action": r.action, "action_label": ACTION_LABELS.get(r.action, r.action),
+            "status": r.status, "author": r.author, "comment": r.comment, "created_at": r.created_at, "models": models,
+            "main_model": versions.main_model(models), "stats": stats(r.content), "chars": versions.char_count(r.content),
+            "usage": r.usage or {}}
+
+
 def out(db: Session, h: Handover) -> dict:
     revs = db.scalars(select(HandoverRevision).where(HandoverRevision.handover_id == h.id)
                       .order_by(HandoverRevision.version_no.desc())).all()
@@ -507,6 +516,7 @@ def out(db: Session, h: Handover) -> dict:
         "published_at": h.published_at, "updated_at": h.updated_at, "stats": stats(h.content),
         "flag_labels": FLAG_LABELS,
         "revisions": [{"version_no": r.version_no, "action": r.action, "action_label": ACTION_LABELS.get(r.action, r.action),
-                       "status": r.status, "author": r.author, "comment": r.comment, "created_at": r.created_at}
+                       "status": r.status, "author": r.author, "comment": r.comment, "created_at": r.created_at,
+                       "models": versions.models_of(r.content)}
                       for r in revs],
     }

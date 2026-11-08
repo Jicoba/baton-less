@@ -621,7 +621,21 @@ def check_brain(db: Session) -> CheckResult:
                        + (f" · 끊어진 출처 {len(broken)}" if broken else "") + (f" · 외부 주소: {external}" if external else ""))
 
 
+def check_versions(db: Session) -> CheckResult:
+    """다른 모델이 쓴 문장 짝짓기를 합성 문장으로 재 본다(AI·DB 없이)."""
+    from .handover import versions
+
+    a = {"sections": [{"key": "t", "title": "업무", "generated_by": "rules", "items": [
+        {"text": "강사 위촉 계약은 매년 2월까지 체결해야 함"}, {"text": "연수원 대강당 대관 신청은 연수 3주 전에 합니다"}]}]}
+    b = {"sections": [{"key": "t", "title": "업무", "generated_by": "claude:claude-opus-5-5", "items": [
+        {"text": "매년 2월까지 강사 위촉 계약을 체결합니다"}, {"text": "예산 집행 결과는 분기마다 보고합니다"}]}]}
+    s = versions.compare(a, b)["summary"]
+    ok = (s["changed"], s["only_a"], s["only_b"]) == (1, 1, 1)
+    return CheckResult("ok" if ok else "fail", f"표현이 달라짐 {s['changed']} · 한쪽에만 {s['only_a'] + s['only_b']}")
+
+
 CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
+    "versions": ("판 비교 짝짓기", check_versions),
     "dates": ("일정 오탐 거르기", check_dates),
     "section_plan": ("섹션 구성 추천", check_section_plan),
     "db": ("DB · pgvector", check_db),

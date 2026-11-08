@@ -3,6 +3,7 @@
 - 정형 정보(주민·외국인등록번호, 전화, 이메일, 카드, 계좌, 여권, 운전면허, 사업자번호, 차량번호, IP)는
   정규식으로 찾고 검증번호가 있는 유형은 검증해서 신뢰도를 매긴다.
 - 사람 이름은 '성명:' 같은 문맥이나 '김민수 주무관'처럼 직위가 붙은 형태로만 찾는다(오탐 방지).
+- broad=True(외부 AI 로 보낼 때): 틀려도 뜻만 조금 흐려지므로 넓게 찾는다 — 표 칸 전체가 이름꼴 · 띄어 쓴 이름꼴 · 문맥 없는 주소.
 - 계좌번호·주소는 숫자·지명 형태가 흔하므로 '계좌', '주소' 같은 문맥 단어가 있을 때만 잡는다.
 사람이 검토한 결과(PIIRule)는 detect(include=…, exclude=…)로 반영한다.
 모델 기반 탐지기(예: 한국어 PII 모델)는 detect() 결과에 후보를 '추가'하는 방식으로 붙일 수 있다.
@@ -16,15 +17,15 @@ from typing import Iterable
 TYPE_LABELS = {
     "RRN": "주민등록번호", "FRN": "외국인등록번호", "MOBILE": "휴대전화", "PHONE": "전화번호", "EMAIL": "이메일",
     "CARD": "카드번호", "ACCOUNT": "계좌번호", "PASSPORT": "여권번호", "DRIVER": "운전면허번호",
-    "BIZNO": "사업자등록번호", "CAR": "차량번호", "IP": "IP주소", "PERSON": "이름", "ADDRESS": "주소",
+    "BIZNO": "사업자등록번호", "CAR": "차량번호", "IP": "IP주소", "PERSON": "이름", "ADDRESS": "주소", "BIRTH": "생년월일",
 }
 TOKEN_NAMES = {
     "RRN": "주민번호", "FRN": "외국인번호", "MOBILE": "휴대전화", "PHONE": "전화", "EMAIL": "이메일", "CARD": "카드",
     "ACCOUNT": "계좌", "PASSPORT": "여권", "DRIVER": "면허", "BIZNO": "사업자번호", "CAR": "차량", "IP": "IP",
-    "PERSON": "인물", "ADDRESS": "주소",
+    "PERSON": "인물", "ADDRESS": "주소", "BIRTH": "생년월일",
 }
 # 겹칠 때 우선하는 순서(앞일수록 우선)
-PRIORITY = ["RRN", "FRN", "CARD", "DRIVER", "PASSPORT", "ACCOUNT", "BIZNO", "EMAIL", "MOBILE", "PHONE", "IP", "CAR", "ADDRESS", "PERSON"]
+PRIORITY = ["RRN", "FRN", "BIRTH", "CARD", "DRIVER", "PASSPORT", "ACCOUNT", "BIZNO", "EMAIL", "MOBILE", "PHONE", "IP", "CAR", "ADDRESS", "PERSON"]
 
 SURNAMES = set(
     "김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위표명반왕금옥육인맹제모탁국어은편용예봉경부"
@@ -118,12 +119,32 @@ _ADDRESS_CTX = re.compile(r"(주소|거주|자택|주거지|현주소|소재지\
 # 이름·직위 뒤에 붙는 조사까지는 낱말 경계로 본다(예: '주무관과', '최유진에게').
 PARTICLE_END = (r"(?=$|[^가-힣]|(?:은|는|이|가|을|를|에게서|에게|께서는|께서|께|의|와|과|님|씨|도|만|에서|에|한테서|한테|이랑|랑|"
                 r"으로|로|부터|까지|처럼|보다|입니다|입니까|이며|이고|이다|이라고|라고|이에요|예요)(?![가-힣]))")
-_CTX_WORDS = "성명|이름|성함|담당자명|담당자|작성자|보고자|신청인|신청자|대표자명|대표자|수신자|발신자|민원인|예금주|보호자|참석자|강사명|강사|교육생"
-_NAME_CTX_COLON = re.compile(rf"(?:{_CTX_WORDS})\s*[:：]\s*([가-힣]{{2,4}}){PARTICLE_END}")
+_CTX_WORDS = ("성명|이름|성함|담당자명|담당자|작성자|보고자|신청인|신청자|대표자명|대표자|수신자|발신자|민원인|예금주|보호자|참석자|강사명|강사|교육생"
+              "|전임자|후임자|인계자|인수자|입회자|기안자|검토자|대리인|주무관|사무관")
+_LABEL_NOTE = r"(?:\([^()\n]{0,40}\))?"  # 서식의 머리 칸에 붙는 괄호 설명: '성명(법인명 및 대표자 성명): …'
+_NAME_CTX_COLON = re.compile(rf"(?:{_CTX_WORDS}){_LABEL_NOTE}\s*[:：]\s*([가-힣]{{2,4}}){PARTICLE_END}")
 _NAME_CTX_SPACE = re.compile(rf"(?:{_CTX_WORDS})\s+([가-힣]{{3}}){PARTICLE_END}")
 _NAME_TITLE_SPACED = re.compile(rf"(?<![가-힣])([가-힣]{{2,4}})\s+(?:{TITLES}){PARTICLE_END}")
 _NAME_TITLE_ATTACHED = re.compile(rf"(?<![가-힣])([가-힣]{{3}})(?:{TITLES}){PARTICLE_END}")
 _NAME_EMAIL = re.compile(r"(?<![가-힣])([가-힣]{2,4})\s*<[^<>@\s]+@")
+# 표에서 머리 칸 다음 칸에 값이 오는 줄: '성명 | 홍길동 | 소속 | …'
+_NAME_CTX_CELL = re.compile(rf"(?:{_CTX_WORDS}){_LABEL_NOTE}\s*\|\s*([가-힣]{{2,4}})\s*(?=\||$)", re.M)
+# 직위가 앞에 오는 표기: '주무관 홍길동', '팀장: 홍길동'
+_NAME_AFTER_TITLE = re.compile(r"(?<![가-힣])(?:주무관|사무관|서기관|주사보|주사|연구사|연구관|팀장|과장|국장|실장|부장|차장|대리|주임)\s*[:：]?\s+([가-힣]{3})" + PARTICLE_END)
+_NAME_PAREN_TITLE = re.compile(rf"(?<![가-힣])([가-힣]{{3}})\s*\((?:{TITLES})\)")
+# 연락처가 바로 뒤에 붙은 이름: '홍길동 010-…', '홍길동(02-…)', '홍길동 / abc@…'
+_NAME_BEFORE_CONTACT = re.compile(r"(?<![가-힣])([가-힣]{3})\s*[(/,·:]?\s*(?:0\d{1,2}[-.)\s]\s?\d{3,4}[-.\s]\d{4}|[A-Za-z0-9._%+-]+@)")
+# 글자를 띄어 쓴 머리 낱말과 이름: '성 명 : 홍 길 동'
+_NAME_SPACED_CTX = re.compile(r"(?:성\s*명|이\s*름|담\s*당\s*자|작\s*성\s*자|대\s*표\s*자|신\s*청\s*인|민\s*원\s*인|대\s*리\s*인)\s*[:：|]?\s*([가-힣](?: [가-힣]){1,3})(?![가-힣])")
+_NAME_SPACED = re.compile(r"(?<![가-힣])[가-힣] [가-힣] [가-힣](?![가-힣 ])")  # 넓게 찾을 때만
+_LABEL_VALUE = re.compile(r"[가-힣)]\s*[:：]\s*([가-힣]{3})\s*(?=\||$)", re.M)  # 넓게 찾을 때만: '구분: ○○○' 처럼 칸 끝까지 이름꼴
+_BIRTH = re.compile(r"(?:생\s*년\s*월\s*일|출\s*생\s*일|출생)(?:\([^()\n]{0,40}\))?\s*[:：|]?\s*((?:19|20)?\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*일?\.?|(?:19|20)?\d{6})(?!\d)")
+_BIRTH_SUFFIX = re.compile(r"(?<!\d)((?:19|20)\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*일?\.?)\s*\(?생\)?(?![가-힣])")
+# 지역 이름으로 시작하는 도로명·지번 주소(문맥 없이 찾을 때 — 일반 탐지의 ADDRESS 보다 넓다)
+_ADDRESS_BROAD = re.compile(
+    rf"(?:{REGIONS})[가-힣]*(?:\s+[가-힣]+(?:시|군|구))*(?:\s+[가-힣]+(?:읍|면|동|가|리))*\s+[가-힣0-9]+"
+    r"(?:(?:대로|로|길)\s*\d+(?:번?길\s*\d+)?(?:-\d+)?|(?:동|읍|면|리|가)\s+\d+(?:-\d+)?(?:번지)?)(?:\s*,?\s*\d+동)?(?:\s*\d+호)?")
+_ROAD_ONLY = re.compile(r"(?<![가-힣])[가-힣]{2,}(?:대로|로|길)\s*\d{1,4}(?:-\d{1,4})?(?![\d가-힣.])")
 # '서민재 디지털역량팀장'처럼 부서명이 붙은 직위
 _NAME_ORG_TITLE = re.compile(r"(?<![가-힣])([가-힣]{3})\s+[가-힣A-Za-z0-9]{1,12}(?:팀장|과장|국장|실장|센터장|소장|원장|본부장|단장)" + PARTICLE_END)
 
@@ -147,8 +168,9 @@ def _plausible_name(name: str) -> bool:
 
 
 class PIIDetector:
-    def __init__(self, enabled_types: Iterable[str] | None = None):
+    def __init__(self, enabled_types: Iterable[str] | None = None, broad: bool = False):
         self.enabled = set(enabled_types or PRIORITY)
+        self.broad = broad  # 외부 AI 로 보내는 글: 틀리게 가려도 뜻만 조금 흐려지지만, 놓치면 개인정보가 나간다
 
     def detect(self, text: str, known_names: Iterable[str] = (),
                include: Iterable[tuple[str, str]] = (), exclude: Iterable[tuple[str, str]] = ()) -> list[PIIMatch]:
@@ -203,6 +225,14 @@ class PIIDetector:
             for m in _RE["ADDRESS"].finditer(text):
                 if _ADDRESS_CTX.search(text[max(0, m.start() - 12): m.start()]):
                     add(PIIMatch("ADDRESS", m.start(), m.end(), m.group(0), 0.8))
+            if self.broad:
+                for pattern in (_ADDRESS_BROAD, _ROAD_ONLY):
+                    for m in pattern.finditer(text):
+                        add(PIIMatch("ADDRESS", m.start(), m.end(), m.group(0), 0.6))
+        if on("BIRTH"):
+            for pattern in (_BIRTH, _BIRTH_SUFFIX):
+                for m in pattern.finditer(text):
+                    add(PIIMatch("BIRTH", m.start(1), m.end(1), m.group(1).rstrip(), 0.9))
         if on("PERSON"):
             self._names(text, known_names, add)
         for pii_type, value in include:
@@ -215,22 +245,42 @@ class PIIDetector:
             found = [m for m in found if (m.type, m.value) not in excluded]
         return _resolve(found)
 
-    @staticmethod
-    def _names(text: str, known_names: Iterable[str], add) -> None:
+    def _names(self, text: str, known_names: Iterable[str], add) -> None:
         # 외자 이름(두 글자)은 '성명:'·메일 주소처럼 이름이 분명한 문맥에서만 찾는다
         # (직위 앞 두 글자는 '정규 교수', '주식회사 ○○ 대표'처럼 낱말·회사 이름인 경우가 많다).
-        for pattern, conf, min_len in ((_NAME_CTX_COLON, 0.9, 2), (_NAME_EMAIL, 0.9, 2), (_NAME_CTX_SPACE, 0.8, 3),
+        for pattern, conf, min_len in ((_NAME_CTX_COLON, 0.9, 2), (_NAME_EMAIL, 0.9, 2), (_NAME_CTX_CELL, 0.85, 2), (_NAME_CTX_SPACE, 0.8, 3),
                                        (_NAME_TITLE_SPACED, 0.8, 3), (_NAME_TITLE_ATTACHED, 0.75, 3),
-                                       (_NAME_ORG_TITLE, 0.75, 3)):
+                                       (_NAME_ORG_TITLE, 0.75, 3), (_NAME_AFTER_TITLE, 0.75, 3), (_NAME_PAREN_TITLE, 0.8, 3),
+                                       (_NAME_BEFORE_CONTACT, 0.8, 3)):
             for m in pattern.finditer(text):
                 name = m.group(1)
                 if len(name) >= min_len and _plausible_name(name):
                     add(PIIMatch("PERSON", m.start(1), m.end(1), name, conf))
-        for name in known_names:
-            if len(name) < 2:
-                continue
-            for m in re.finditer(rf"(?<![가-힣]){re.escape(name)}{PARTICLE_END}", text):
-                add(PIIMatch("PERSON", m.start(), m.end(), name, 0.7, "name_pass"))
+        for m in _NAME_SPACED_CTX.finditer(text):
+            if _plausible_name(m.group(1).replace(" ", "")):
+                add(PIIMatch("PERSON", m.start(1), m.end(1), m.group(1), 0.85))
+        if self.broad:
+            self._broad_names(text, add)
+        names = sorted({n for n in known_names if len(n) >= 2}, key=len, reverse=True)
+        if names:  # 한 번에 찾는다 — 프로젝트의 이름이 수백 개여도 빠르다. 직위가 바로 붙어도('홍길동주무관') 이름이다
+            for m in re.finditer(rf"(?<![가-힣])(?:{'|'.join(map(re.escape, names))})(?:{PARTICLE_END}|(?=(?:{TITLES})))", text):
+                add(PIIMatch("PERSON", m.start(), m.end(), m.group(0), 0.7, "name_pass"))
+
+    @staticmethod
+    def _broad_names(text: str, add) -> None:
+        """외부로 보낼 때만: 표 칸 전체가 이름꼴 · 띄어 쓴 이름꼴 · '머리: 이름꼴'."""
+        for line in re.finditer(r"^.*\|.*$", text, re.M):
+            for cell in re.finditer(r"[^|]+", line.group(0)):
+                value = cell.group(0).strip()
+                if re.fullmatch(r"[가-힣]{3}", value) and _plausible_name(value):
+                    start = line.start() + cell.start() + cell.group(0).index(value)
+                    add(PIIMatch("PERSON", start, start + 3, value, 0.6))
+        for m in _NAME_SPACED.finditer(text):
+            if _plausible_name(m.group(0).replace(" ", "")):
+                add(PIIMatch("PERSON", m.start(), m.end(), m.group(0), 0.6))
+        for m in _LABEL_VALUE.finditer(text):
+            if _plausible_name(m.group(1)):
+                add(PIIMatch("PERSON", m.start(1), m.end(1), m.group(1), 0.6))
 
 
 def _resolve(matches: list[PIIMatch]) -> list[PIIMatch]:

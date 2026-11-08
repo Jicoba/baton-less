@@ -160,8 +160,12 @@ export async function render(main) {
       <p class="small muted" style="margin:0 0 10px">비워 두면 위에서 고른 AI 를 씁니다. 쓸 수 없는 AI 는 고를 수 없고, 고른 AI 를 쓸 수 없게 되면 그 기능은 '제한'으로 표시됩니다.</p>
       <div class="task-grid">${st.tasks.map((t) => {
         const f = st.capabilities.features[t.key];
+        // 초안과 같은 외부 API 를 고르면 사실표로 줄일 까닭이 없어 앱이 이 단계를 건너뛴다(handover/factsheet.py) — 고른 것이 그대로 쓰인다고 오해하지 않게
+        const draft = st.tasks.find((x) => x.key === "draft");
+        const skipped = t.key === "facts" && draft?.profile === t.profile && st.profiles.find((p) => p.key === t.profile)?.kind === "api";
         return html`<div class="task-row">
-        <div><b>${t.label}</b> ${f ? html`<span class="flag ${f.available ? "muted" : "fail"}">${f.available ? "사용 가능" : "제한"}</span>` : ""}<div class="tiny muted">${hint[t.key] || ""}</div></div>
+        <div><b>${t.label}</b> ${f ? html`<span class="flag ${f.available ? "muted" : "fail"}">${f.available ? "사용 가능" : "제한"}</span>` : ""}<div class="tiny muted">${hint[t.key] || ""}</div>
+          ${skipped ? html`<div class="tiny" style="color:var(--warn)">초안과 같은 AI 라 이 단계는 건너뜁니다. 초안 AI 가 원문을 바로 읽어 씁니다.</div>` : ""}</div>
         <select class="select input" data-task="${t.key}" aria-label="${t.label}에 쓸 AI" ${st.can_edit ? "" : "disabled"}>
           <option value="" ${t.source !== "screen" ? "selected" : ""}>${t.source === "light" ? "자동(경량 모델)" : "지금 쓰는 AI 따름"}${t.config ? ` (설정 파일: ${t.config})` : ""}</option>
           <option value="none" ${t.source === "screen" && t.profile === "none" ? "selected" : ""}>AI 없이(규칙 기반)</option>

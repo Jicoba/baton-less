@@ -3,20 +3,21 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import llm
+from .. import llm, workspace
 from ..llm import capabilities
 from ..db import get_db
-from ..handover import draft, plan, qa, questions, store, summarize
+from ..handover import doc_style, draft, manuals, plan, qa, questions, store, summarize, versions
 from ..handover.classify import KIND_LABELS, ensure_kinds
 from ..handover.dates import is_finished, overdue_date, upcoming
-from ..handover.export import (calendar_ics, contacts_xlsx, package_zip, report_hwpx, report_markdown, to_hwpx_bytes,
-                               to_markdown, version_label)
+from ..handover.export import (calendar_ics, contacts_xlsx, manual_hwpx, manual_markdown, package_zip, report_hwpx, report_markdown,
+                               style_sample, to_hwpx_bytes, to_markdown, version_label)
 from ..jobs import JobBusy, job_out, start_job
 from ..models import Document, HandoverQuestion, HandoverRevision, Project, QALog
 from ..settings import get_settings
@@ -145,7 +146,7 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
 
             def step(x: float, m: str) -> None:
                 prog(0.06 + 0.94 * x, m)
-        last = llm.latest_call_id()
+        last, began = llm.latest_call_id(), time.perf_counter()
         results = draft.generate(s, p, info, profile, keys or None, step, fresh=body.fresh)
         # AI 를 도는 사이 화면에서 고친 항목은 늘 남긴다(규칙 초안 단계에서 이미 keep_edits 를 적용했다)
         saved = store.save_generated(s, p, results, info, body.author, partial=bool(keys), keep_edits=use_ai or body.keep_edits)
@@ -153,6 +154,9 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
         st = store.stats(saved.content)
         ai = sum(1 for r in results if r.generated_by != "rules")
         usage = llm.usage_since(pid, last)
+        if ai and (rev := store.revision(s, saved, saved.version_no)):  # 판 비교에서 모델별 호출 수·사용료·시간을 보인다
+            rev.usage = usage | {"seconds": round(time.perf_counter() - began)}
+            s.commit()
         return {"message": f"초안 v{saved.version_no} — 항목 {st['items']}개(출처 연결 {st['cited']}) · "
                            f"AI 섹션 {ai}/{len(results)}" + (f" · {saved.generated_with}" if ai else " · 규칙 기반") + _usage_note(usage),
                 "version_no": saved.version_no, "usage": usage}
@@ -246,6 +250,26 @@ def get_version(pid: int, version_no: int, db: Session = Depends(get_db)):
             "created_at": rev.created_at, "content": rev.content, "stats": store.stats(rev.content)}
 
 
+@router.get("/projects/{pid}/handover/versions")
+def list_versions(pid: int, db: Session = Depends(get_db)):
+    """판 목록: 판마다 어떤 AI 가 썼고 항목·출처가 얼마인지(판 비교 화면)."""
+    h = store.get(db, pid)
+    if h is None:
+        return {"versions": [], "current": 0, "published": None}
+    revs = db.scalars(select(HandoverRevision).where(HandoverRevision.handover_id == h.id).order_by(HandoverRevision.version_no.desc()))
+    return {"versions": [store.version_row(r) for r in revs], "current": h.version_no, "published": h.published_version}
+
+
+@router.get("/projects/{pid}/handover/compare")
+def compare_versions(pid: int, a: int, b: int, db: Session = Depends(get_db)):
+    """두 판을 나란히: 항목마다 같음 · 바뀜 · 한쪽에만 있음, 출처가 달라졌는지."""
+    h = _handover_or_404(db, pid)
+    left, right = store.revision(db, h, a), store.revision(db, h, b)
+    if left is None or right is None:
+        raise HTTPException(404, "그 판이 없습니다.")
+    return versions.compare(left.content, right.content) | {"a": store.version_row(left), "b": store.version_row(right)}
+
+
 @router.get("/projects/{pid}/handover/diff")
 def diff(pid: int, a: int, b: int = 0, db: Session = Depends(get_db)):
     """판 비교: a(이전) ↔ b(이후, 0 이면 지금 내용)."""
@@ -284,7 +308,7 @@ def export(pid: int, format: str = "hwpx", published: bool = False, db: Session 
     name = f"{h.title}_{(h.info or {}).get('task') or 'Baton-less'}_{stamp}".replace("/", "_")
     if format == "md":
         return download(to_markdown(h, content, published).encode("utf-8"), f"{name}.md", "text/markdown; charset=utf-8")
-    return download(to_hwpx_bytes(h, content, published), f"{name}.hwpx", "application/hwp+zip")
+    return download(to_hwpx_bytes(h, content, published, _style(db, pid)), f"{name}.hwpx", "application/hwp+zip")
 
 
 def _for_successor(db: Session, pid: int):
@@ -328,9 +352,11 @@ def report_file(pid: int, format: str = "hwpx", db: Session = Depends(get_db)):
 
 @router.get("/projects/{pid}/handover/package")
 def package_file(pid: int, db: Session = Depends(get_db)):
-    """결과물 묶음 ZIP: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글)."""
+    """결과물 묶음 ZIP: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글) · 업무매뉴얼(만들었으면)."""
     h, content, published, name, open_q = _for_successor(db, pid)
-    return download(package_zip(h, content, published, name, open_q, store.acknowledgement(db, h)), f"{name}_인수인계_결과물.zip", "application/zip")
+    latest = manuals.get(db, pid, 0)
+    return download(package_zip(h, content, published, name, open_q, store.acknowledgement(db, h), manuals.out(latest) if latest else None,
+                                _style(db, pid)), f"{name}_인수인계_결과물.zip", "application/zip")
 
 
 _DATE_BITS = re.compile(r"(?:20\d{2}\s*[.\-/년]\s*)?\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*[.일]?\s*(?:\([월화수목금토일]\))?"
@@ -620,7 +646,7 @@ class ManualIn(BaseModel):
 
 @router.post("/projects/{pid}/manual")
 def make_manual(pid: int, body: ManualIn, db: Session = Depends(get_db)):
-    """후임자 맞춤형 업무매뉴얼(백그라운드 작업 — 결과는 작업의 result.manual)."""
+    """후임자 맞춤형 업무매뉴얼(백그라운드 작업 — 새 판으로 저장하고 결과는 작업의 result.manual)."""
     get_project_or_404(db, pid)
     _handover_or_404(db, pid)
     profile = _profile(body.profile)
@@ -629,11 +655,124 @@ def make_manual(pid: int, body: ManualIn, db: Session = Depends(get_db)):
 
     def run(s: Session, prog):
         prog(0.1, "업무매뉴얼 만드는 중" + ("" if profile == "none" else " (AI)"))
+        last, began = llm.latest_call_id(), time.perf_counter()
         m = qa.manual(s, s.get(Project, pid), body.level, body.note, profile)
-        return {"message": f"업무매뉴얼 — 첫 주 {len(m['first_week'])}개 · {len(m['monthly'])}개월", "manual": m}
+        usage = llm.usage_since(pid, last) | {"seconds": round(time.perf_counter() - began)} if m["mode"] == "llm" else {}
+        row = manuals.save(s, pid, m, usage)
+        return {"message": f"업무매뉴얼 v{row.version_no} — 첫 주 {len(m['first_week'])}개 · {len(m['monthly'])}개월",
+                "manual": manuals.out(row)}
 
     try:
         job = start_job(db, pid, "manual", run, "업무매뉴얼 대기 중")
     except JobBusy as e:
         raise HTTPException(409, str(e))
     return {"job": job_out(job)}
+
+
+def _manual_or_404(db: Session, pid: int, version_no: int):
+    row = manuals.get(db, pid, version_no)
+    if row is None:
+        raise HTTPException(404, "그 업무매뉴얼 판이 없습니다.")
+    return row
+
+
+@router.get("/projects/{pid}/manual")
+def get_manual(pid: int, db: Session = Depends(get_db)):
+    """가장 최근 업무매뉴얼과 판 목록."""
+    get_project_or_404(db, pid)
+    rows = manuals.all_rows(db, pid)
+    return {"latest": manuals.out(rows[0]) if rows else None, "versions": [manuals.version_row(r) for r in rows]}
+
+
+@router.get("/projects/{pid}/manual/versions/{version_no}")
+def get_manual_version(pid: int, version_no: int, db: Session = Depends(get_db)):
+    return manuals.out(_manual_or_404(db, pid, version_no))
+
+
+@router.get("/projects/{pid}/manual/compare")
+def compare_manuals(pid: int, a: int, b: int, db: Session = Depends(get_db)):
+    left, right = _manual_or_404(db, pid, a), _manual_or_404(db, pid, b)
+    return versions.compare(manuals.as_sections(left), manuals.as_sections(right)) | {"a": manuals.version_row(left), "b": manuals.version_row(right)}
+
+
+@router.get("/projects/{pid}/manual/export")
+def export_manual(pid: int, version: int = 0, format: str = "hwpx", db: Session = Depends(get_db)):
+    """업무매뉴얼 내려받기: format=hwpx(한글) | md(마크다운). version 을 비우면 가장 최근 판."""
+    project = get_project_or_404(db, pid)
+    row = _manual_or_404(db, pid, version)
+    h = store.get(db, pid)
+    info = (h.info if h else {}) or {}
+    m = manuals.out(row)
+    name = f"후임자_업무매뉴얼_{info.get('task') or project.name}_v{row.version_no}_{dt.date.today():%Y%m%d}".replace("/", "_")
+    if format == "md":
+        return download(manual_markdown(project.name, info, m).encode("utf-8"), f"{name}.md", "text/markdown; charset=utf-8")
+    return download(manual_hwpx(project.name, info, m, project.doc_style or None), f"{name}.hwpx", "application/hwp+zip")
+
+
+# ───────────────────────── 한글 서식(인수인계서·업무매뉴얼 HWPX 의 글꼴·기호) ─────────────────────────
+def _style(db: Session, pid: int) -> dict | None:
+    p = db.get(Project, pid)
+    return (p.doc_style or None) if p else None
+
+
+def _style_out(db: Session, p: Project) -> dict:
+    """지금 서식 · 고를 수 있는 서식(기본 · 개조식 보고서 · 같은 작업공간의 다른 프로젝트에 올린 양식)."""
+    from ..convert import hancom
+
+    stmt = select(Project).where(Project.id != p.id).order_by(Project.id.desc())
+    if workspace.enabled():
+        stmt = stmt.where(Project.owner == workspace.current())
+    others, seen = [], set()
+    for q in db.scalars(stmt):
+        st = q.doc_style or {}
+        if st.get("key") != "file":
+            continue
+        st = doc_style.normalize(st)
+        sig = (st["name"], st["source"], st["desc"])
+        if sig not in seen:
+            seen.add(sig)
+            others.append(st | {"project": q.name})
+    return {"current": doc_style.normalize(p.doc_style or None), "chosen": bool(p.doc_style), "presets": doc_style.presets(),
+            "others": others[:12], "fonts": doc_style.FONTS, "roles": doc_style.ROLE_LABELS,
+            "hwp_ok": hancom.available()}
+
+
+@router.get("/projects/{pid}/doc-style")
+def get_doc_style(pid: int, db: Session = Depends(get_db)):
+    return _style_out(db, get_project_or_404(db, pid))
+
+
+@router.post("/projects/{pid}/doc-style/learn")
+def learn_doc_style(pid: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    """양식 파일(HWPX · 한컴오피스가 있으면 HWP)에서 서식만 읽는다. 저장은 하지 않는다([이 서식으로 정하기]가 저장)."""
+    get_project_or_404(db, pid)
+    data = file.file.read(doc_style.MAX_FILE + 1)
+    try:
+        return doc_style.learn(data, file.filename or "")
+    except doc_style.StyleError as e:
+        raise HTTPException(400, str(e))
+
+
+class DocStyleIn(BaseModel):
+    style: dict = Field(default_factory=dict)  # 비우면 기본 서식으로 되돌린다
+    doc: str = "handover"  # 견본: handover | manual
+
+
+@router.put("/projects/{pid}/doc-style")
+def set_doc_style(pid: int, body: DocStyleIn, db: Session = Depends(get_db)):
+    p = get_project_or_404(db, pid)
+    p.doc_style = doc_style.normalize(body.style) if body.style else {}
+    db.commit()
+    return _style_out(db, p)
+
+
+@router.post("/projects/{pid}/doc-style/sample")
+def sample_doc_style(pid: int, body: DocStyleIn, db: Session = Depends(get_db)):
+    """견본 한글 파일: 이 프로젝트의 인수인계서(매뉴얼)를, 없으면 모의 내용을 고른 서식으로."""
+    p = get_project_or_404(db, pid)
+    style = doc_style.normalize(body.style or p.doc_style or None)
+    h = store.get(db, pid)
+    latest = manuals.get(db, pid, 0) if body.doc == "manual" else None
+    data = style_sample(style, "manual" if body.doc == "manual" else "handover", h, manuals.out(latest) if latest else None, p.name)
+    kind = "업무매뉴얼" if body.doc == "manual" else "인수인계서"
+    return download(data, f"서식_견본_{kind}_{style['name']}.hwpx".replace("/", "_"), "application/hwp+zip")

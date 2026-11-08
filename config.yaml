@@ -496,7 +496,7 @@ search:
 # ── 개인정보 ──────────────────────────────────────────────────
 pii:
   # 탐지할 유형 (기관 정책에 맞게 조정)
-  enabled_types: [RRN, FRN, MOBILE, PHONE, EMAIL, CARD, ACCOUNT, PASSPORT, DRIVER, BIZNO, CAR, IP, PERSON, ADDRESS]
+  enabled_types: [RRN, FRN, MOBILE, PHONE, EMAIL, CARD, ACCOUNT, PASSPORT, DRIVER, BIZNO, CAR, IP, PERSON, ADDRESS, BIRTH]
   # 비식별 기본 방식: mask(부분 가림) | pseudonym(가명) | redact(삭제·유형 표시) | keep(유지)
   # 프로젝트마다 개인정보 화면에서 바꿀 수 있습니다.
   default_policy:
@@ -515,7 +515,7 @@ pii:
     CAR: mask
     IP: mask
   # 외부(상용) LLM 응답에서 원래 값으로 되돌릴 유형. 나머지(주민번호·카드·계좌 등)는 응답에서도 부분 가림으로 둡니다.
-  llm_restore_types: [PERSON, MOBILE, PHONE, EMAIL]
+  llm_restore_types: [PERSON, MOBILE, PHONE, EMAIL, ADDRESS]
 
 # ── 인수인계서 ────────────────────────────────────────────────
 # 기본 섹션은 '사무 인계·인수서' 표준 서식(담당사무 · 업무 현황 · 현안 · 지시사항 · 문서 · 폴더 · 예산 · 관계자 명단)에

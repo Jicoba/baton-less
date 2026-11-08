@@ -5,63 +5,88 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Baton LLM 서버</title>
   <meta name="description" content="내 PC(GPU)에 올린 오픈모델을 OpenAI 호환 API 로 제공하는 서버의 상태 화면">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <nav class="gnav" aria-label="전역">
-    <div class="gnav-in">
-      <span class="brand">Baton LLM 서버</span>
-      <a href="#models">모델</a>
-      <a href="#connect">연결</a>
-      <a href="#requests">요청 기록</a>
-      <span class="spacer"></span>
-      <span id="health" class="pill-dark">확인 중</span>
-    </div>
-  </nav>
-  <main id="app">
-    <section class="tile parchment hero">
-      <h1>내 PC 의 모델을, API 로.</h1>
-      <p class="lead">이 PC 의 GPU 에 맞는 오픈모델을 골라 받고, 다른 PC 와 웹 체험판이 OpenAI 호환 API 로 씁니다.</p>
-      <div id="hw" class="hw"></div>
-    </section>
-    <section class="tile" id="models">
-      <div class="wrap">
-        <div class="sec-head"><h2>모델</h2>
-          <div class="seg" role="tablist" id="filter">
-            <button data-f="fit" class="on">이 PC 에서 돌 수 있는 모델</button>
-            <button data-f="installed">설치됨</button>
-            <button data-f="all">전체</button>
-          </div></div>
-        <p class="caption muted">판정은 모델 파일 + 문맥 KV 캐시 + 여유를 이 PC 의 GPU·RAM 과 비교한 값입니다. 불러온 뒤에는 실제 GPU 사용량으로 바뀝니다.</p>
-        <div id="model-grid" class="grid"></div>
+  <div class="app" id="app">
+    <aside class="side" id="side" aria-label="메뉴">
+      <div class="side-head">
+        <a class="brand" href="/" title="Baton LLM 서버"><img src="/static/favicon.svg" alt="" width="22" height="22"><span class="t">Baton LLM 서버</span></a>
       </div>
-    </section>
-    <section class="tile dark" id="connect">
-      <div class="wrap">
-        <h2>연결</h2>
-        <p class="lead-sm">Baton-less 의 <b>AI 설정 → LLM 서버</b>에 주소와 키를 넣거나, <code>.env</code> 에 아래 값을 적습니다.</p>
-        <div id="conn" class="conn"></div>
+      <nav class="side-nav" id="side-nav" aria-label="화면 메뉴">
+        <div class="side-label">서버</div>
+        <a class="side-link" href="#overview" data-nav="overview"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="t">상태</span></a>
+        <a class="side-link" href="#models" data-nav="models"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg><span class="t">모델</span><span class="n" id="nav-models"></span></a>
+        <a class="side-link" href="#connect" data-nav="connect"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15 15 9"/><path d="M11 6.5 13 4.5a4 4 0 0 1 5.6 5.6l-2 2M13 17.5l-2 2a4 4 0 0 1-5.6-5.6l2-2"/></svg><span class="t">연결</span></a>
+        <a class="side-link" href="#requests" data-nav="requests"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="t">요청 기록</span><span class="n" id="nav-req"></span></a>
+        <a class="side-link" href="#test" data-nav="test"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4z"/></svg><span class="t">시험</span></a>
+      </nav>
+      <div class="side-foot">
+        <div class="pill-dark" id="health" role="status"><span class="dot"></span><span class="t">확인 중</span></div>
       </div>
-    </section>
-    <section class="tile" id="requests">
-      <div class="wrap">
-        <div class="sec-head"><h2>요청 기록</h2><span class="caption muted">본문은 저장하지 않고 통계만 남깁니다 · 최근 50건</span></div>
-        <div id="req" class="card"></div>
-      </div>
-    </section>
-    <section class="tile parchment">
-      <div class="wrap">
-        <div class="sec-head"><h2>시험</h2><span class="caption muted">기본 모델(또는 고른 모델)에 짧게 묻습니다</span></div>
-        <div class="card test">
-          <select id="t-model" class="input"></select>
-          <input id="t-prompt" class="input grow" value="공공기관 업무 인수인계서에 꼭 들어가야 할 항목 세 가지를 한 줄씩 쓰세요.">
-          <button id="t-run" class="btn primary">묻기</button>
-          <pre id="t-out" class="out hidden"></pre>
+    </aside>
+    <div class="work">
+      <header class="topbar">
+        <button class="top-btn menu-btn" id="menu-btn" aria-label="메뉴 열기" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <nav class="crumb" aria-label="지금 위치"><span>LLM 서버</span><span class="sep">›</span><b id="crumb-here">상태</b></nav>
+        <div class="top-actions">
+          <span class="top-pill" id="engine-pill"></span>
+          <button class="top-btn" id="theme-btn" aria-label="화면 밝기 바꾸기" title="밝게·어둡게"></button>
         </div>
-      </div>
-    </section>
-  </main>
-  <footer class="foot">Baton LLM 서버 · 엔진 위의 OpenAI 호환 앞단 · 모델은 각 라이선스를 따릅니다</footer>
+      </header>
+      <main class="main" id="main">
+        <section id="overview" class="sec">
+          <div class="page-head">
+            <div>
+              <div class="eyebrow">내 PC 의 모델을 API 로</div>
+              <h1>Baton LLM 서버</h1>
+              <p class="sub">이 PC 의 GPU 에 맞는 오픈모델을 골라 받고, 다른 PC 와 웹 체험판이 OpenAI 호환 API 로 씁니다.</p>
+            </div>
+          </div>
+          <div id="keybox"></div>
+          <div id="hw" class="stats"></div>
+        </section>
+
+        <section id="models" class="card sec">
+          <div class="card-head">
+            <h2>모델</h2>
+            <div class="tabs right" role="tablist" id="filter">
+              <button data-f="fit" class="on" role="tab" aria-selected="true">이 PC 에서 돌 수 있는 모델</button>
+              <button data-f="installed" role="tab" aria-selected="false">설치됨</button>
+              <button data-f="all" role="tab" aria-selected="false">전체</button>
+            </div>
+          </div>
+          <p class="tiny muted">판정은 모델 파일 + 문맥 KV 캐시 + 여유를 이 PC 의 GPU·RAM 과 비교한 값입니다. 불러온 뒤에는 실제 GPU 사용량으로 바뀝니다.</p>
+          <div id="model-grid" class="grid"></div>
+        </section>
+
+        <section id="connect" class="card sec">
+          <div class="card-head"><h2>연결</h2></div>
+          <p class="small muted">Baton-less 의 <b>AI 설정 → LLM 서버</b>에 주소와 키를 넣거나, <code>.env</code> 에 아래 값을 적습니다.</p>
+          <div id="conn" class="conn"></div>
+        </section>
+
+        <section id="requests" class="card sec">
+          <div class="card-head"><h2>요청 기록</h2><span class="tiny muted right">본문은 저장하지 않고 통계만 남깁니다 · 최근 50건</span></div>
+          <div id="req"></div>
+        </section>
+
+        <section id="test" class="card sec">
+          <div class="card-head"><h2>시험</h2><span class="tiny muted right">기본 모델(또는 고른 모델)에 짧게 묻습니다</span></div>
+          <div class="test">
+            <select id="t-model" class="input" aria-label="시험할 모델"></select>
+            <input id="t-prompt" class="input grow" aria-label="질문" value="공공기관 업무 인수인계서에 꼭 들어가야 할 항목 세 가지를 한 줄씩 쓰세요.">
+            <button id="t-run" class="btn primary">묻기</button>
+            <pre id="t-out" class="out hidden"></pre>
+          </div>
+        </section>
+        <footer class="foot">Baton LLM 서버 · 엔진 위의 OpenAI 호환 앞단 · 모델은 각 라이선스를 따릅니다</footer>
+      </main>
+    </div>
+    <div class="side-back" id="side-back"></div>
+  </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="/static/app.js"></script>
 </body>

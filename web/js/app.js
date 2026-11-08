@@ -19,6 +19,7 @@ import * as questionsPage from "./pages/questions.js";
 import * as searchPage from "./pages/search.js";
 import * as successorPage from "./pages/successor.js";
 import * as settingsPage from "./pages/settings.js";
+import * as versionsPage from "./pages/versions.js";
 import * as viewerPage from "./pages/viewer.js";
 
 // 주소 규칙: [정규식, 화면 모듈, 메뉴 키]
@@ -35,6 +36,7 @@ const ROUTES = [
   [/^\/p\/(\d+)\/calendar$/, calendarPage, "calendar"],
   [/^\/p\/(\d+)\/qa$/, qaPage, "qa"],
   [/^\/p\/(\d+)\/manual$/, manualPage, "manual"],
+  [/^\/p\/(\d+)\/versions$/, versionsPage, "versions"],
   [/^\/p\/(\d+)\/lab$/, labPage, "lab"],
   [/^\/p\/(\d+)\/brain$/, brainPage, "brain"],
   [/^\/brain$/, brainPage, "brain"],
@@ -82,12 +84,12 @@ const GROUPS = [
   ["준비", [["", "자료", "documents", (p) => p.stats.documents], ["/search", "검색", "search"], ["/pii", "개인정보", "pii", (p) => p.stats.pii]]],
   ["전임자", [["/handover", "인수인계서", "handover"], ["/questions", "질문함", "questions", (p) => p.questions_open || ""]]],
   ["후임자", [["/home", "후임자 홈", "home"], ["/calendar", "업무 달력", "calendar"], ["/qa", "질의응답", "qa"], ["/manual", "업무매뉴얼", "manual"]]],
-  ["도구", [["/brain", "Brain", "brain"], ["/lab", "기능 시험실", "lab"]]],
+  ["도구", [["/brain", "Brain", "brain"], ["/versions", "판 비교", "versions"], ["/lab", "기능 시험실", "lab"]]],
 ];
 const ICON = { projects: "folder", brain: "graph", documents: "doc", search: "search", pii: "shield", handover: "book", questions: "inbox", home: "home",
-  calendar: "calendar", qa: "chat", manual: "guide", lab: "lab", settings: "spark", admin: "cpu" };
+  calendar: "calendar", qa: "chat", manual: "guide", versions: "versions", lab: "lab", settings: "spark", admin: "cpu" };
 // 자체 오른쪽 영역이나 넓은 작업 면이 필요한 화면에는 정보 패널을 두지 않는다
-const NO_RAIL = new Set(["search", "handover", "calendar", "lab", "brain"]);
+const NO_RAIL = new Set(["search", "handover", "calendar", "lab", "brain", "versions"]);
 
 function readPref(key) {
   try { return localStorage.getItem(key); } catch { return null; }

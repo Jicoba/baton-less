@@ -21,9 +21,10 @@ from sqlalchemy.orm import Session
 from . import __version__
 from .demo import _restore_document, snapshot_document
 from .embed import get_embedder
+from .handover import doc_style
 from .ingest import _name_ext, safe_rel_path
 from .models import (Chunk, Document, DocumentFile, Handover, HandoverAck, HandoverQuestion, HandoverRevision, PIIRule,
-                     Project, QALog)
+                     ManualVersion, Project, QALog)
 from .pii.service import detect_project
 from .settings import get_settings
 
@@ -119,7 +120,7 @@ def export_package(db: Session, project: Project, out: IO[bytes]) -> dict:
                 "info": h.info, "content": port(h.content), "generated_with": h.generated_with, "approved_by": h.approved_by,
                 "approved_at": _iso(h.approved_at), "published_at": _iso(h.published_at),
                 "revisions": [{"version_no": r.version_no, "action": r.action, "status": r.status, "author": r.author,
-                               "comment": r.comment, "content": port(r.content), "created_at": _iso(r.created_at)} for r in revs],
+                               "comment": r.comment, "content": port(r.content), "usage": r.usage, "created_at": _iso(r.created_at)} for r in revs],
                 "acks": [{"version_no": a.version_no, "section_key": a.section_key, "by": a.by, "at": _iso(a.at)} for a in acks],
             }
         qa = [{"id": q.id, "question": q.question, "answer": q.answer, "citations": port(q.citations), "mode": q.mode,
@@ -131,12 +132,15 @@ def export_package(db: Session, project: Project, out: IO[bytes]) -> dict:
                       "answered_by": q.answered_by, "qa_log_id": q.qa_log_id, "created_at": _iso(q.created_at),
                       "answered_at": _iso(q.answered_at)}
                      for q in db.scalars(select(HandoverQuestion).where(HandoverQuestion.project_id == project.id).order_by(HandoverQuestion.id))]
+        manuals = [{"version_no": m.version_no, "level": m.level, "who": m.who, "mode": m.mode, "model": m.model, "basis": m.basis,
+                    "notice": m.notice, "content": port(m.content), "usage": m.usage, "created_at": _iso(m.created_at)}
+                   for m in db.scalars(select(ManualVersion).where(ManualVersion.project_id == project.id).order_by(ManualVersion.version_no))]
         rules = [{"pii_type": r.pii_type, "value": r.value, "action": r.action}
                  for r in db.scalars(select(PIIRule).where(PIIRule.project_id == project.id))]
         zf.writestr("project.json", json.dumps({
             "project": {"name": project.name, "description": project.description, "pii_policy": project.pii_policy,
-                        "section_plan": project.section_plan or {}},
-            "pii_rules": rules, "handover": handover, "qa": qa, "questions": questions}, ensure_ascii=False))
+                        "section_plan": project.section_plan or {}, "doc_style": project.doc_style or {}},
+            "pii_rules": rules, "handover": handover, "qa": qa, "questions": questions, "manuals": manuals}, ensure_ascii=False))
         counts = {"documents": len(docs), "originals": sum(1 for e in entries if "original" in e),
                   "chunks": sum(len(e["chunks"]) for e in entries), "qa": len(qa), "questions": len(questions),
                   "handover_versions": len(handover["revisions"]) if handover else 0}
@@ -187,8 +191,9 @@ def import_package(db: Session, src: IO[bytes], owner: str = "") -> tuple[Projec
         entries, body = _json(zf, "documents.json"), _json(zf, "project.json")
 
         info = body.get("project") or {}
+        style = info.get("doc_style") or {}
         p = Project(name=f"{(info.get('name') or '가져온 프로젝트').removesuffix(' (가져옴)')[:180]} (가져옴)", description=info.get("description") or "", section_plan=info.get("section_plan") or {},
-                    pii_policy=info.get("pii_policy") or {}, owner=owner)
+                    pii_policy=info.get("pii_policy") or {}, doc_style=doc_style.normalize(style) if style else {}, owner=owner)
         db.add(p)
         db.flush()
         emb = get_embedder()
@@ -227,10 +232,16 @@ def import_package(db: Session, src: IO[bytes], owner: str = "") -> tuple[Projec
             for r in h.get("revisions") or []:
                 db.add(HandoverRevision(handover_id=row.id, version_no=int(r["version_no"]), action=r.get("action") or "save",
                                         status=r.get("status") or "", author=r.get("author") or "", comment=r.get("comment") or "",
-                                        content=local(r.get("content") or {}), created_at=_when(r.get("created_at")) or dt.datetime.now(dt.timezone.utc)))
+                                        content=local(r.get("content") or {}), usage=r.get("usage") or {},
+                                        created_at=_when(r.get("created_at")) or dt.datetime.now(dt.timezone.utc)))
             for a in h.get("acks") or []:
                 db.add(HandoverAck(handover_id=row.id, version_no=int(a["version_no"]), section_key=str(a["section_key"])[:40],
                                    by=a.get("by") or "", at=_when(a.get("at")) or dt.datetime.now(dt.timezone.utc)))
+        for m in body.get("manuals") or []:
+            db.add(ManualVersion(project_id=p.id, version_no=int(m["version_no"]), level=m.get("level") or "new", who=m.get("who") or "",
+                                 mode=m.get("mode") or "rules", model=m.get("model") or "", basis=m.get("basis") or "",
+                                 notice=m.get("notice") or "", content=local(m.get("content") or {}), usage=m.get("usage") or {},
+                                 created_at=_when(m.get("created_at")) or dt.datetime.now(dt.timezone.utc)))
         qa_ids: dict[int, int] = {}
         for q in body.get("qa") or []:
             row = QALog(project_id=p.id, question=q.get("question") or "", answer=q.get("answer") or "",

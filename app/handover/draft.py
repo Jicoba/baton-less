@@ -656,8 +656,8 @@ def build_prompt(ctx: Context, sec: HandoverSectionCfg, evidence: list[Evidence]
                  lines: bool = False) -> str:
     parts = [f"[인수인계 정보]\n{info_text(ctx.info)}", f"[작성할 항목] {sec.title}\n{sec.guide}".strip()]
     if hints:
-        lines = [f"- {(h['data'].get('display') or '')}: {h['text'][:80]}" for h in hints]
-        parts.append("[자동 추출 참고(규칙 기반 — 근거 번호와 함께 확인할 것)]\n" + "\n".join(lines))
+        found = [f"- {(h['data'].get('display') or '')}: {h['text'][:80]}" for h in hints]
+        parts.append("[자동 추출 참고(규칙 기반 — 근거 번호와 함께 확인할 것)]\n" + "\n".join(found))
     parts.append("[근거]\n" + "\n\n".join(f"{ev.header()}\n{ev.text}" for ev in evidence))
     # 형식 본보기는 시스템 지시(또는 API 의 JSON 스키마)에 있다
     parts.append("위 [근거]만으로, '- 문장 [E1]' 목록으로 답하세요." if lines else "위 [근거]만으로, 지정한 JSON 형식 하나로 답하세요.")

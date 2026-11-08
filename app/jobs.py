@@ -17,12 +17,18 @@ from .models import Job
 log = logging.getLogger(__name__)
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="job")
 _lock = threading.Lock()
+_unfinished = [0]  # 줄 서 있거나 도는 작업 수
 
 JobFn = Callable[[Session, Callable[[float, str], None]], dict]
 
 
 class JobBusy(Exception):
     pass
+
+
+def busy() -> bool:
+    """줄 서 있거나 도는 작업이 있는가."""
+    return _unfinished[0] > 0
 
 
 def job_out(job: Job | None) -> dict | None:
@@ -46,6 +52,7 @@ def start_job(db: Session, project_id: int | None, kind: str, fn: JobFn, message
         db.add(job)
         db.commit()
         db.refresh(job)
+        _unfinished[0] += 1
     _pool.submit(_run, job.id, fn)
     return job
 
@@ -76,6 +83,7 @@ def _run(job_id: int, fn: JobFn) -> None:
     except Exception as e:  # 실패 사유를 화면에 보여 준다.
         log.exception("작업 실패 #%s", job_id)
         db.rollback()
+        status_db.rollback()  # 결과를 저장하다 실패했으면 이 세션도 실패 상태다 — 되돌리지 않으면 작업이 끝없이 '진행 중'으로 남는다
         j = status_db.get(Job, job_id)
         status_db.refresh(j)
         j.status, j.message = "failed", f"{type(e).__name__}: {e}"[:500]
@@ -84,6 +92,8 @@ def _run(job_id: int, fn: JobFn) -> None:
         status_db.commit()
         db.close()
         status_db.close()
+        with _lock:
+            _unfinished[0] -= 1
 
 
 def recover_interrupted(db: Session) -> None:

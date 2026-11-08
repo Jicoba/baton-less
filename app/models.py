@@ -28,6 +28,7 @@ class Project(Base):
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     pii_policy: Mapped[dict] = mapped_column(JSONB, default=dict)  # 유형별 비식별 방식(비어 있으면 config 기본값)
     section_plan: Mapped[dict] = mapped_column(JSONB, default=dict)  # 인수인계서 섹션 구성(app/handover/plan.py, 비어 있으면 표준 서식 + 추천)
+    doc_style: Mapped[dict] = mapped_column(JSONB, default=dict)  # 한글 파일 서식(app/handover/doc_style.py, 비어 있으면 기본 서식)
     owner: Mapped[str] = mapped_column(String(64), default="", index=True)  # 웹 체험판 작업공간(app/workspace.py), 비면 공용
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -157,6 +158,29 @@ class HandoverRevision(Base):
     author: Mapped[str] = mapped_column(String(100), default="")
     comment: Mapped[str] = mapped_column(Text, default="")
     content: Mapped[dict] = mapped_column(JSONB, default=dict)
+    usage: Mapped[dict] = mapped_column(JSONB, default=dict)  # AI 로 만든 판: 호출 수·토큰·어림 사용료·걸린 초(판 비교에 보인다)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ManualVersion(Base):
+    """후임자 업무매뉴얼 판. 만들 때마다 내용 전체를 남겨 모델·상황별 결과를 비교하고 파일로 받는다.
+
+    content = {"summary", "first_week": [단계], "monthly": [{"month", "tasks": [단계]}], "faq": [{"q", "a", "refs"}]}
+    단계 = {"title", "text", "refs": [{"document_id", "seg", "rel_path", "label", "quote", "eid", "text"}]}
+    """
+    __tablename__ = "manual_versions"
+    __table_args__ = (UniqueConstraint("project_id", "version_no"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    version_no: Mapped[int] = mapped_column(Integer)
+    level: Mapped[str] = mapped_column(String(20), default="new")  # new | similar | expert
+    who: Mapped[str] = mapped_column(String(400), default="")      # 후임자 상황(덧붙인 말 포함)
+    mode: Mapped[str] = mapped_column(String(20), default="rules")  # llm | rules
+    model: Mapped[str] = mapped_column(String(200), default="")     # 'profile:model' (규칙이면 비움)
+    basis: Mapped[str] = mapped_column(String(100), default="")     # 근거로 쓴 인수인계서 판
+    notice: Mapped[str] = mapped_column(Text, default="")
+    content: Mapped[dict] = mapped_column(JSONB, default=dict)
+    usage: Mapped[dict] = mapped_column(JSONB, default=dict)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

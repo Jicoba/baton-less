@@ -11,7 +11,7 @@ GPU 가 있는 내 PC(또는 기관 GPU 서버)에 **오픈모델**을 올려 �
 | 문맥 길이 보장 | Ollama 네이티브 API 로 모델별 `num_ctx`(예: 16K)를 정해 보냄 — 기본값(4K) 때문에 근거가 잘리지 않음. JSON 스키마 응답(`format`)·사고 수준(`think`)도 변환 |
 | API 키 | `LLM_SERVER_API_KEYS` 를 정하면 `/v1` 은 늘 키 필요. 키가 없으면 이 PC 에서 온 요청만 받음(터널·프록시 머리글이 있으면 이 PC 로 보지 않음) |
 | GPU 보호 | 동시 실행 `MAX_CONCURRENT`(기본 1) · 대기 `MAX_QUEUE` 초과 시 429 |
-| 상태 화면 | `http://127.0.0.1:8100` — GPU·RAM, 모델 카드(받기·불러오기·내리기·기본 모델), 연결 정보, 요청 기록(본문 저장 안 함), 시험 |
+| 상태 화면 | `http://127.0.0.1:8100` — GPU·RAM, 모델 카드(받기·불러오기·내리기·기본 모델), 연결 정보, 요청 기록(본문 저장 안 함), 시험. Baton-less 와 같은 화면 틀(왼쪽 메뉴 · 카드, 어두운 화면 기본 · 위쪽 단추로 밝게) |
 | 엔진 비종속 | `LLM_ENGINE=openai` 로 llama.cpp `llama-server` · vLLM · LM Studio 같은 OpenAI 호환 엔진도 앞단에 둘 수 있음 |
 
 ## 이 PC(16GB VRAM · 32GB RAM) 기준 모델

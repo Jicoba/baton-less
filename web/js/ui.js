@@ -61,7 +61,7 @@ const PAGE_TYPES = {
   documents: ["doc", "준비", 1], search: ["search", "준비", 1], pii: ["shield", "준비", 1], compare: ["doc", "준비 · 문서 비교", 1], viewer: ["doc", "문서", 1],
   handover: ["book", "전임자", 2], questions: ["inbox", "전임자", 2],
   home: ["home", "후임자", 3], calendar: ["calendar", "후임자", 3], qa: ["chat", "후임자", 3], manual: ["guide", "후임자", 3],
-  lab: ["lab", "도구", 6], admin: ["cpu", "운영", 6],
+  lab: ["lab", "도구", 6], versions: ["versions", "도구", 6], admin: ["cpu", "운영", 6],
 };
 export function pageChip(key) {
   const [ic, label, tone] = PAGE_TYPES[key] || ["doc", "", 1];
@@ -178,6 +178,7 @@ const ICONS = {
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
   spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
   check: '<path d="m5 12 5 5 9-10"/>',
+  versions: '<rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/><path d="M6 9h2M6 13h2M16 9h2M16 13h2"/>',
   folder: '<path d="M4 6h6l2 2.5h8V19H4z"/>',
   graph: '<circle cx="12" cy="12" r="2.6"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="7" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="18" cy="18" r="2"/><path d="m10 10.4-3.5-3M14.2 10.6l3.2-2.3M10.3 14l-2.2 3.3M14.1 13.9l2.5 2.6"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',

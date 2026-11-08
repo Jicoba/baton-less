@@ -29,6 +29,8 @@ def mask_value(m: PIIMatch) -> str:
         return v[0] + "*" * (len(v) - 2) + v[-1] if len(v) >= 3 else v[0] + "*"
     if m.type == "ADDRESS":
         return re.sub(r"\d", "*", v)
+    if m.type == "BIRTH":
+        return re.sub(r"\d", "*", v)
     return re.sub(r"[0-9A-Za-z]", "*", v)
 
 
@@ -94,19 +96,23 @@ class Pseudonymizer(Deidentifier):
     """
 
     def __init__(self, detector: PIIDetector, restore_types: Iterable[str] = (),
-                 include: Iterable[tuple[str, str]] = (), exclude: Iterable[tuple[str, str]] = ()):
+                 include: Iterable[tuple[str, str]] = (), exclude: Iterable[tuple[str, str]] = (),
+                 known_names: Iterable[str] = ()):
         super().__init__({t: "pseudonym" for t in TYPE_LABELS})
         self.detector = detector
         self.restore_types = set(restore_types)
         self.include, self.exclude = list(include), set(exclude)
+        self.known_names = set(known_names)  # 이 프로젝트 어디선가 이름으로 확인된 값
         self.count = 0  # 바꾼 개인정보 수
 
     def apply_all(self, texts: list[str]) -> list[str]:
         """여러 글을 함께 가명처리한다. 한 글에서 문맥으로 찾은 이름은 다른 글에서 문맥 없이 나와도 바꾼다."""
-        known: set[str] = set()
+        known: set[str] = set(self.known_names)
         for t in texts:
             known.update(m.value for m in self.detector.detect(t, include=self.include, exclude=self.exclude)
                          if m.type == "PERSON")
+        known |= {name.replace(" ", "") for name in known}  # '홍 길 동' 으로 찾았어도 '홍길동' 을 가린다
+        known -= {v for t, v in self.exclude if t == "PERSON"}
         out = []
         for t in texts:
             matches = self.detector.detect(t, known, self.include, self.exclude)

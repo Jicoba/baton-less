@@ -100,6 +100,23 @@ def serve(args) -> None:
     finally:
         token_file.unlink(missing_ok=True)
     print("\n  Baton-less 를 껐습니다. 올린 자료는 그대로 남아 있습니다.\n", flush=True)
+    _end_unfinished_jobs()
+
+
+def _end_unfinished_jobs() -> None:
+    """도는 작업이 있으면 바로 끝낸다. 작업 스레드가 프로세스를 붙잡으면 '껐습니다' 뒤에도 외부 AI 를 계속 불러 사용료가 든다.
+    끊긴 작업은 다음 실행 때 '중단'으로 정리된다(jobs.recover_interrupted)."""
+    from . import db, jobs
+
+    if not jobs.busy():
+        return
+    print("  진행 중이던 작업은 중단했습니다. 다음에 켠 뒤 다시 실행하세요.\n", flush=True)
+    try:
+        if db._embedded is not None:
+            db._embedded.cleanup()
+    except Exception:  # noqa: BLE001 — 못 멈춰도 다음 실행 때 이어 쓴다
+        pass
+    os._exit(0)
 
 
 def _stop_db_on_window_close(s) -> None:

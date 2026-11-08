@@ -314,10 +314,12 @@ def history(db: Session, project_id: int, limit: int = 30) -> list[dict]:
 SYSTEM_MANUAL = """당신은 후임자를 위한 업무매뉴얼을 만드는 보조자입니다.
 [근거]의 인수인계서 항목만 써서 후임자가 첫 주와 달마다 무엇을 해야 하는지 정리합니다.
 [후임자 상황]에 맞게 설명의 깊이를 조절합니다(처음 맡는 사람이면 용어·절차를 풀어 쓰고, 경력자면 핵심만).
+할 일마다 title(무엇을 하는지 15자 안팎)과 text(어떻게 하는지 1~3문장)를 씁니다. 첫 주 할 일은 하는 순서대로 적습니다.
 항목마다 근거 번호(E1 …)를 넣고, 근거에 없는 내용은 만들지 않습니다. 출력은 JSON 하나입니다."""
 
-_STEP = {"type": "object", "properties": {"text": {"type": "string"}, "evidence": {"type": "array", "items": {"type": "string"}}},
-         "required": ["text", "evidence"], "additionalProperties": False}
+_STEP = {"type": "object", "properties": {"title": {"type": "string"}, "text": {"type": "string"},
+                                          "evidence": {"type": "array", "items": {"type": "string"}}},
+         "required": ["title", "text", "evidence"], "additionalProperties": False}
 MANUAL_SCHEMA = {
     "type": "object",
     "properties": {
@@ -337,7 +339,8 @@ MANUAL_SCHEMA = {
 # 이 PC 모델용: 달마다 할 일은 규칙(일정 섹션)으로 만들고, AI 는 요약·첫 주·자주 묻는 것만 쓴다(짧은 문맥·느린 생성)
 SYSTEM_MANUAL_LOCAL = """당신은 후임자를 위한 업무매뉴얼을 만드는 보조자입니다.
 [근거]의 인수인계서 항목만 써서 요약, 후임자가 첫 주에 할 일, 자주 묻는 것을 정리합니다(달마다 할 일은 따로 만듭니다).
-[후임자 상황]에 맞게 설명의 깊이를 조절합니다. 항목마다 근거 번호(E1 …)를 넣고, 근거에 없는 내용은 만들지 않습니다."""
+[후임자 상황]에 맞게 설명의 깊이를 조절합니다. 할 일마다 title(짧은 제목)과 text(어떻게 하는지)를 씁니다.
+항목마다 근거 번호(E1 …)를 넣고, 근거에 없는 내용은 만들지 않습니다."""
 MANUAL_LOCAL_SCHEMA = {
     "type": "object",
     "properties": {k: v for k, v in MANUAL_SCHEMA["properties"].items() if k != "monthly"},
@@ -351,7 +354,7 @@ LEVELS = {"new": "이 업무를 처음 맡는 신규 직원", "similar": "비슷
 def _ref(it: dict) -> dict:
     c = (it.get("citations") or [{}])[0]
     return {"document_id": c.get("document_id"), "seg": c.get("seg", 0), "rel_path": c.get("rel_path", ""),
-            "label": c.get("label", "")}
+            "label": c.get("label", ""), "quote": c.get("quote", ""), "kind": c.get("kind", "")}
 
 
 def manual(db: Session, project: Project, level: str = "new", note: str = "", profile: str | None = None) -> dict:
@@ -369,7 +372,7 @@ def manual(db: Session, project: Project, level: str = "new", note: str = "", pr
     evidence = [{"eid": f"E{i + 1}", "sec": sec, "item": it, "text": f"[{sec['title']}] "
                  f"{((it.get('data') or {}).get('display', '') + ' — ') if sec['key'] == 'schedule' and (it.get('data') or {}).get('display') else ''}"
                  f"{it['text']}"} for i, (sec, it) in enumerate(items[:120])]
-    max_tokens = 1500 if local else 4000
+    max_tokens = 1500 if local else 8000  # 생각도 한도에 든다 — 항목이 많으면 4000 으로는 답이 잘린다
     if local:  # 문맥에 들어가는 만큼만(앞 섹션부터)
         chars, kept, total = evidence_budget(profile, max_tokens)[0], [], 0
         for e in evidence:
@@ -391,15 +394,24 @@ def manual(db: Session, project: Project, level: str = "new", note: str = "", pr
             d = res.data if isinstance(res.data, dict) else {}
 
             def refs(ids):
-                return [_ref(by_id[i]["item"]) | {"eid": i, "text": by_id[i]["text"]} for i in ids or [] if i in by_id]
+                out, seen = [], set()  # 근거 번호가 달라도 같은 곳을 가리키면 한 번만 보인다
+                for i in ids or []:
+                    if i in by_id:
+                        r = _ref(by_id[i]["item"]) | {"eid": i, "text": by_id[i]["text"]}
+                        place = (r["document_id"], r["label"])
+                        if place not in seen:
+                            seen.add(place)
+                            out.append(r)
+                return out
 
             if d.get("first_week") or d.get("monthly"):
                 out = {"mode": "llm", "model": f"{res.profile}:{res.model}", "model_label": llm.model_label(f"{res.profile}:{res.model}"),
                        "basis": basis, "level": level, "who": who,
                        "summary": d.get("summary", ""),
-                       "first_week": [{"text": s.get("text", ""), "refs": refs(s.get("evidence"))} for s in d.get("first_week", [])],
-                       "monthly": [{"month": m.get("month"), "tasks": [{"text": t.get("text", ""), "refs": refs(t.get("evidence"))}
-                                                                        for t in m.get("tasks", [])]}
+                       "first_week": [{"title": s.get("title", ""), "text": s.get("text", ""), "refs": refs(s.get("evidence"))}
+                                      for s in d.get("first_week", [])],
+                       "monthly": [{"month": m.get("month"), "tasks": [{"title": t.get("title", ""), "text": t.get("text", ""),
+                                                                        "refs": refs(t.get("evidence"))} for t in m.get("tasks", [])]}
                                    for m in sorted(d.get("monthly") or [], key=lambda x: x.get("month") or 13)],
                        "faq": [{"q": f.get("q", ""), "a": f.get("a", ""), "refs": refs(f.get("evidence"))} for f in d.get("faq", [])]}
                 if local:  # 달마다 할 일은 일정 섹션 그대로(규칙)
@@ -419,18 +431,19 @@ def _rules_manual(content: dict, basis: str, level: str, who: str, notice: str) 
     def pick(key: str, n: int) -> list[dict]:
         return [it for it in secs.get(key, {}).get("items", []) if "missing" not in it.get("flags", [])][:n]
 
-    first_week = [{"text": f"진행 중인 현안 확인: {it['text']}", "refs": [_ref(it)]} for it in pick("issues", 5)]
-    first_week += [{"text": f"관계자 인사·연락처 확인: {it['text']}", "refs": [_ref(it)]} for it in pick("contacts", 4)]
-    first_week += [{"text": f"주요 문서 위치 확인: {it['text']}", "refs": [_ref(it)]} for it in pick("documents", 3 if level != "expert" else 1)]
+    def steps(title: str, key: str, n: int) -> list[dict]:
+        return [{"title": title, "text": it["text"], "refs": [_ref(it)]} for it in pick(key, n)]
+
+    first_week = steps("진행 중인 현안 확인", "issues", 5) + steps("관계자 인사·연락처 확인", "contacts", 4)
+    first_week += steps("주요 문서 위치 확인", "documents", 3 if level != "expert" else 1)
     if level == "new":
-        first_week += [{"text": f"업무 개요 읽기: {it['text']}", "refs": [_ref(it)]} for it in pick("overview", 3)]
+        first_week += steps("업무 개요 읽기", "overview", 3)
     monthly: dict[int, list] = {}
     for it in secs.get("schedule", {}).get("items", []):
         d = it.get("data") or {}
         for m in d.get("months") or [d.get("month")]:
             if m:
-                monthly.setdefault(int(m), []).append({"text": f"{d.get('display', '')} — {it['text']}".strip(" —"),
-                                                       "refs": [_ref(it)]})
+                monthly.setdefault(int(m), []).append({"title": d.get("display", ""), "text": it["text"], "refs": [_ref(it)]})
     faq = [{"q": "꼭 챙길 점은 무엇인가요?", "a": it["text"], "refs": [_ref(it)]} for it in pick("tips", 5)]
     return {"mode": "rules", "model": "", "basis": basis, "level": level, "who": who, "notice": notice,
             "summary": "AI 를 쓰지 않아 인수인계서 항목을 그대로 묶어 첫 주 할 일과 달마다 할 일을 만들었습니다.",
