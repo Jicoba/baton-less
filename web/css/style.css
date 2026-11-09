@@ -1799,7 +1799,7 @@ button.bn-link:hover { background: var(--fill); }
 .m-qa > summary { padding: 11px 14px; cursor: pointer; font-weight: 600; font-size: 14.5px; }
 .m-qa-body { padding: 0 14px 12px; display: grid; gap: 6px; }
 .m-qa-body .m-text { max-width: var(--measure); }
-/* 판 비교 */
+/* 버전 비교 */
 .vs-same { background: var(--chip); } .vs-changed { background: var(--warn); } .vs-a { background: var(--fail); } .vs-b { background: var(--ok); }
 .vs-models { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; margin-bottom: 12px; }
 .vs-model { display: grid; gap: 3px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--canvas); }
@@ -1976,3 +1976,21 @@ body.has-drawer .as-fab, body.has-drawer .as-panel, body.has-drawer .as-pop { ri
   .as-panel { height: calc(100vh - var(--topbar-h) - 92px); height: calc(100dvh - var(--topbar-h) - 92px); }
   body[data-screen="brain"] .as-panel, body[data-screen="brain"] .as-pop { bottom: 124px; }
 }
+
+/* AI 가 도는 곳: 외부 API(사용료 · 가명처리해 보냄) · 이 PC(자료가 밖으로 나가지 않음) · 다른 PC LLM 서버 */
+.ai-place { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-pill); font-size: 11px; font-weight: 700; white-space: nowrap; flex: none; }
+.ai-place.api { background: var(--warn-bg); color: var(--warn); }
+.ai-place.pc { background: var(--accent-50); color: var(--accent-ink); }
+.ai-place.remote { background: var(--info-bg); color: var(--link); }
+.select.ai-select[data-place] { border-left-width: 4px; }
+.select.ai-select[data-place="api"] { border-left-color: var(--warn); }
+.select.ai-select[data-place="pc"] { border-left-color: var(--accent); }
+.select.ai-select[data-place="remote"] { border-left-color: var(--primary); }
+.select.ai-select[data-place=""] { border-left-width: 1px; }
+.task-now { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.as-hint .ai-place, .qa-foot .ai-place { margin-right: 4px; }
+.pill-dark .pill-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pill-dark.sub { min-height: 24px; font-size: 11px; color: var(--side-ink); opacity: .85; }
+.pill-dark.sub .ico { width: 12px; height: 12px; flex: none; }
+.side-mini .pill-dark.sub { display: none; }
+.qa-trace { margin-top: 6px; overflow-wrap: anywhere; }

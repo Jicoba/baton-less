@@ -1,7 +1,7 @@
 """옮기기 파일(.baton.zip): 전임자 PC 에서 내보내 후임자 PC 에서 가져온다.
 
 담는 것: 원본(+HWP 의 HWPX 변환본) · 문서별 추출 결과(문단·표 행) · 검색 단위·벡터 · 사람이 정한 개인정보 규칙 ·
-인수인계서(지금 내용 · 판 기록 · 인수 확인) · 질의응답 기록 · 전임자 질문함.
+인수인계서(지금 내용 · 버전 기록 · 인수 확인) · 질의응답 기록 · 전임자 질문함.
 담지 않는 것: 개인정보 탐지 위치(가져온 뒤 다시 탐지) · AI 호출 기록 · 작업 기록 · 설정 · API 키.
 DB 번호는 PC 마다 다르므로 출처의 document_id·chunk_id 를 '파일 경로 + 청크 순번'으로 바꿔 담고, 가져올 때 되돌린다.
 가져온 PC 의 검색 모델이 다르면 벡터는 버리고 다시 계산한다(데모 스냅샷과 같은 방식, app/demo.py).
@@ -125,7 +125,7 @@ def export_package(db: Session, project: Project, out: IO[bytes]) -> dict:
             }
         qa = [{"id": q.id, "question": q.question, "answer": q.answer, "citations": port(q.citations), "mode": q.mode,
                "model": q.model, "basis": q.basis, "feedback": q.feedback, "unverified": q.unverified,
-               "created_at": _iso(q.created_at)}
+               "trace": q.trace or {}, "created_at": _iso(q.created_at)}
               for q in db.scalars(select(QALog).where(QALog.project_id == project.id).order_by(QALog.id))]
         questions = [{"key": q.key, "source": q.source, "section_key": q.section_key, "item_id": q.item_id, "question": q.question,
                       "context": q.context, "answer": q.answer, "status": q.status, "asked_by": q.asked_by,
@@ -247,7 +247,7 @@ def import_package(db: Session, src: IO[bytes], owner: str = "") -> tuple[Projec
             row = QALog(project_id=p.id, question=q.get("question") or "", answer=q.get("answer") or "",
                         citations=local(q.get("citations") or []), mode=q.get("mode") or "rules", model=q.get("model") or "",
                         basis=q.get("basis") or "", feedback=q.get("feedback") or "", unverified=q.get("unverified") or [],
-                        created_at=_when(q.get("created_at")) or dt.datetime.now(dt.timezone.utc))
+                        trace=q.get("trace") or {}, created_at=_when(q.get("created_at")) or dt.datetime.now(dt.timezone.utc))
             db.add(row)
             db.flush()
             qa_ids[q.get("id")] = row.id

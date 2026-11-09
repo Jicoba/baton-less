@@ -131,7 +131,7 @@ async function loadDocumentExtras(n, ctx, alive) {
     if (!alive() || !list.length) return;
     const box = $("#bn-doc-similar");
     if (!box) return;
-    mount(box, section("이름이 비슷한 문서", list.length, html`<p class="tiny faint">같은 문서의 다른 판일 수 있습니다(이름만 비슷해 관계선은 긋지 않습니다).</p>
+    mount(box, section("이름이 비슷한 문서", list.length, html`<p class="tiny faint">같은 문서의 다른 버전일 수 있습니다(이름만 비슷해 관계선은 긋지 않습니다).</p>
       <div class="bn-links">${list.slice(0, 5).map((s) => {
         const other = ctx.g.nodes.get(`d:${s.id}`);
         const name = other ? other.label : s.rel_path;
@@ -169,7 +169,7 @@ function projectBody(g, n, ctx) {
       <div><b>${fmtNum(p.stats.pii)}</b><span>개인정보 표시</span></div>
     </div>
     ${section("정보", null, kv([
-      ["인수인계서", h ? `${h.status_label} · ${h.version_no}판` : "아직 없음"],
+      ["인수인계서", h ? `${h.status_label} · v${h.version_no}` : "아직 없음"],
       ["처리 상태", p.job ? "처리 중" : `문서 ${fmtNum(p.stats.documents)}개 (제외 ${fmtNum(p.stats.skipped)} · 실패 ${fmtNum(p.stats.failed)})`],
       ["검색 단위", fmtNum(p.stats.chunks)],
       ["연결된 프로젝트", shared.size ? html`${[...shared].map((pid) => nodeLink(g.nodes.get(`p:${pid}`), "같은 파일이 있음"))}` : "없음"],

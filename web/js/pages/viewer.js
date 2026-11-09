@@ -1,5 +1,5 @@
 // 원문 보기: 원본 모양 미리보기(PDF·HWPX·엑셀·워드 — 출처 위치로 이동), 추출 단위(문단·표 행·시트 행)와 위치, 개인정보 강조,
-// 비식별 보기, 마크다운, 놓친 개인정보 직접 지정, 다른 판과 비교(신구대조), PDF 원본 해당 쪽 열기
+// 비식별 보기, 마크다운, 놓친 개인정보 직접 지정, 다른 버전과 비교(신구대조), PDF 원본 해당 쪽 열기
 import { api, waitJob } from "../api.js";
 import { aiLock, capabilities, showSource } from "../ai.js";
 import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, icon, modal, mount, progressBar, raw, splitPath, toast, pageChip, fmtDate, fmtNum } from "../ui.js";
@@ -249,7 +249,7 @@ export async function render(main, { params, query, project, refreshNav }) {
             <button class="${view === "summary" ? "on" : ""}" data-v="summary">AI 요약</button>
           </div>
           <a class="btn" href="/p/${doc.project_id}/brain?node=d%3A${did}" title="이 문서가 어떤 주제·업무·문서와 이어지는지 봅니다">관계 보기</a>
-          <button class="btn" id="compare-btn">다른 판과 비교</button>
+          <button class="btn" id="compare-btn">다른 버전과 비교</button>
         </div>
       </div>
       <div class="obj-layout"><div class="obj-main">
@@ -315,17 +315,17 @@ export async function render(main, { params, query, project, refreshNav }) {
     }
     const box = $("#similar-box");
     if (!box || !similar.length) return;
-    mount(box, html`<div class="notice" style="margin-bottom:12px">이름이 비슷한 문서가 있습니다(다른 판일 수 있음):
+    mount(box, html`<div class="notice" style="margin-bottom:12px">이름이 비슷한 문서가 있습니다(다른 버전일 수 있음):
       ${similar.map((d, i) => html`${i ? " · " : " "}<a href="/p/${pid}/compare/${d.id}/${did}">${splitPath(d.rel_path)[1]}와 비교</a>`)}</div>`);
   }
 
   async function compareDialog() {
     const docs = (await api.get(`/projects/${pid}/documents`)).filter((d) => d.status === "done" && d.id !== did);
     const sims = new Set((similar || []).map((d) => d.id));
-    modal("다른 판과 비교", (body, close) => {
+    modal("다른 버전과 비교", (body, close) => {
       mount(body, html`
         <form class="stack" id="cmp-form">
-          <p class="small muted">고른 문서를 '이전 판'(왼쪽), 지금 문서를 '이후 판'(오른쪽)으로 맞대어 바뀐 문단·글자·표 칸을 보여 줍니다.</p>
+          <p class="small muted">고른 문서를 '이전 버전'(왼쪽), 지금 문서를 '이후 버전'(오른쪽)으로 맞대어 바뀐 문단·글자·표 칸을 보여 줍니다.</p>
           <div class="field"><label for="cmp-doc">비교할 문서</label>
             <select class="select input" id="cmp-doc">
               ${docs.sort((x, y) => (sims.has(y.id) - sims.has(x.id)) || x.rel_path.localeCompare(y.rel_path)).map((d) => html`<option value="${d.id}">${sims.has(d.id) ? "★ " : ""}${d.rel_path}</option>`)}

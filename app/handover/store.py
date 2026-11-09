@@ -1,8 +1,8 @@
-"""인수인계서 저장 · 검토 · 승인 · 게시 · 판(버전) 비교 · 복원.
+"""인수인계서 저장 · 검토 · 승인 · 게시 · 버전 비교 · 복원.
 
 상태: draft(초안) → in_review(검토 중) → approved(승인) → published(후임자에게 게시)
-- 바뀔 때마다 handover_revisions 에 내용 전체를 남긴다(판 비교·복원의 기준).
-- 승인·게시 뒤에 다시 고치면 검토 중으로 돌아가고, 후임자 화면은 마지막 게시판을 계속 보여 준다.
+- 바뀔 때마다 handover_revisions 에 내용 전체를 남긴다(버전 비교·복원의 기준).
+- 승인·게시 뒤에 다시 고치면 검토 중으로 돌아가고, 후임자 화면은 마지막으로 게시한 버전을 계속 보여 준다.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from .verify import similar
 STATUS_LABELS = {"draft": "초안", "in_review": "검토 중", "approved": "승인", "published": "게시", "acknowledged": "인수 확인"}
 ACTION_LABELS = {"generate": "초안 생성", "save": "검토·수정 저장", "approve": "전임자 승인", "publish": "후임자에게 게시",
                  "acknowledge": "후임자 인수 확인",
-                 "reopen": "검토 다시 열기", "restore": "이전 판 복원"}
+                 "reopen": "검토 다시 열기", "restore": "이전 버전 복원"}
 INFO_KEYS = ("org", "dept", "task", "predecessor", "successor", "witness", "date")  # witness: 입회자(감독자·팀장)
 
 
@@ -117,7 +117,7 @@ def save_generated(db: Session, project: Project, results: list[SectionResult], 
 
 
 def save_content(db: Session, h: Handover, content: dict, author: str, comment: str) -> Handover:
-    """사람의 수정(예: 전임자 답변 반영)을 새 판으로 남긴다. 승인·게시 뒤면 검토 중으로 돌아간다(apply_edit 와 같다)."""
+    """사람의 수정(예: 전임자 답변 반영)을 새 버전으로 남긴다. 승인·게시 뒤면 검토 중으로 돌아간다(apply_edit 와 같다)."""
     h.content = content
     if h.status in ("draft", "approved", "published", "acknowledged"):
         h.status = "in_review"
@@ -127,7 +127,7 @@ def save_content(db: Session, h: Handover, content: dict, author: str, comment: 
 
 
 def replace_content(db: Session, h: Handover, content: dict, generated_with: str, author: str, comment: str) -> Handover:
-    """내용 전체를 바꿔 새 판으로 남긴다(데모의 미리 만든 AI 초안 등)."""
+    """내용 전체를 바꿔 새 버전으로 남긴다(데모의 미리 만든 AI 초안 등)."""
     h.content = content
     h.generated_with = (generated_with or "")[:300]
     h.status = "draft"
@@ -158,7 +158,7 @@ class NotReady(ValueError):
 
 
 class StaleEdit(ValueError):
-    """화면이 읽은 판(base_version) 뒤에 다른 곳에서 저장했다(AI 초안 생성 말고 사람의 저장·승인 등)."""
+    """화면이 읽은 버전(base_version) 뒤에 다른 곳에서 저장했다(AI 초안 생성 말고 사람의 저장·승인 등)."""
 
 
 def _actions_after(db: Session, h: Handover, version_no: int) -> list[str]:
@@ -167,7 +167,7 @@ def _actions_after(db: Session, h: Handover, version_no: int) -> list[str]:
 
 
 def check_base(db: Session, h: Handover, base_version: int | None, allow_generate: bool = False) -> bool:
-    """화면이 읽은 판이 지금 판인지 확인한다. 돌려주는 값: 그사이 AI 초안만 새로 생겼는지(합쳐 저장할 수 있음).
+    """화면이 읽은 버전이 지금 버전인지 확인한다. 돌려주는 값: 그사이 AI 초안만 새로 생겼는지(합쳐 저장할 수 있음).
 
     그사이 사람이 저장·승인·복원했으면 StaleEdit — 나중 저장이 앞 저장을 덮어쓰지 않게 한다.
     """
@@ -195,7 +195,7 @@ def apply_edit(db: Session, h: Handover, payload: dict, author: str, comment: st
                base_version: int | None = None) -> Handover:
     """화면에서 보낸 섹션·항목 전체를 반영한다. id 가 없는 항목은 새 항목(사람이 씀), 빠진 항목은 지운 것으로 본다.
 
-    화면이 읽은 판 뒤에 AI 초안만 새로 생겼으면(규칙 초안을 검토하는 사이 AI 다듬기가 끝난 경우), 화면에서 고치거나 확인한
+    화면이 읽은 버전 뒤에 AI 초안만 새로 생겼으면(규칙 초안을 검토하는 사이 AI 다듬기가 끝난 경우), 화면에서 고치거나 확인한
     항목을 AI 결과에 합쳐 저장한다(keep_human). 그사이 사람이 저장했으면 StaleEdit.
     """
     before = _human_view(h.content)
@@ -318,14 +318,14 @@ def set_status(db: Session, h: Handover, action: str, author: str, comment: str 
         if h.status != "approved":
             raise ValueError("전임자가 승인한 뒤에 게시할 수 있습니다.")
         h.status, h.published_at = "published", _now()
-    elif action == "acknowledge":  # 후임자: 게시한 판의 모든 섹션을 확인한 뒤(그 뒤 전임자가 고치는 중이어도 게시한 판 기준)
+    elif action == "acknowledge":  # 후임자: 게시한 버전의 모든 섹션을 확인한 뒤(그 뒤 전임자가 고치는 중이어도 게시한 버전 기준)
         if not h.published_version:
             raise ValueError("후임자에게 게시한 뒤에 인수 확인을 할 수 있습니다.")
         if not (author or "").strip():
             raise ValueError("인수하는 후임자 이름을 적어 주세요.")
         if left := [s["title"] for s in ack_status(db, h)["sections"] if not s["acked_by"]]:
             raise NotReady(f"확인하지 않은 섹션이 {len(left)}개 있습니다: {', '.join(left[:4])}")
-        if h.status == "published":  # 전임자가 새 판을 고치거나 승인해 둔 중이면 그 상태를 지킨다(확인 사실은 판 기록으로 남음)
+        if h.status == "published":  # 전임자가 새 버전을 고치거나 승인해 둔 중이면 그 상태를 지킨다(확인 사실은 버전 기록으로 남음)
             h.status = "acknowledged"
     elif action == "reopen":
         h.status = "in_review"
@@ -339,7 +339,7 @@ def set_status(db: Session, h: Handover, action: str, author: str, comment: str 
 
 
 def acknowledgement(db: Session, h: Handover) -> dict:
-    """지금 게시한 판을 후임자가 인수 확인했으면 {by, at}, 아니면 {}. 다시 게시하면 새 판 기준으로 처음부터 한다."""
+    """지금 게시한 버전을 후임자가 인수 확인했으면 {by, at}, 아니면 {}. 다시 게시하면 새 버전 기준으로 처음부터 한다."""
     if not h.published_version:
         return {}
     rev = db.scalar(select(HandoverRevision).where(HandoverRevision.handover_id == h.id, HandoverRevision.action == "acknowledge",
@@ -349,7 +349,7 @@ def acknowledgement(db: Session, h: Handover) -> dict:
 
 
 def ack_status(db: Session, h: Handover) -> dict:
-    """게시판의 섹션별 인수 확인 상태."""
+    """게시한 버전의 섹션별 인수 확인 상태."""
     content, _ = published_content(db, h)
     acks = {a.section_key: a for a in db.scalars(select(HandoverAck).where(HandoverAck.handover_id == h.id,
                                                                             HandoverAck.version_no == (h.published_version or -1)))}
@@ -362,7 +362,7 @@ def ack_status(db: Session, h: Handover) -> dict:
 
 
 def ack_section(db: Session, h: Handover, section_key: str, by: str, undo: bool = False) -> dict:
-    """후임자가 게시판의 섹션 하나를 읽고 확인한다(undo 면 확인을 거둔다)."""
+    """후임자가 게시한 버전의 섹션 하나를 읽고 확인한다(undo 면 확인을 거둔다)."""
     if not h.published_version:
         raise ValueError("아직 후임자에게 게시하지 않았습니다.")
     row = db.scalar(select(HandoverAck).where(HandoverAck.handover_id == h.id, HandoverAck.version_no == h.published_version,
@@ -386,7 +386,7 @@ def revision(db: Session, h: Handover, version_no: int) -> HandoverRevision | No
 def restore(db: Session, h: Handover, version_no: int, author: str) -> Handover:
     rev = revision(db, h, version_no)
     if rev is None:
-        raise ValueError("그 판이 없습니다.")
+        raise ValueError("그 버전이 없습니다.")
     h.content = copy.deepcopy(rev.content)
     h.status = "in_review"
     _revision(db, h, "restore", author, f"v{version_no} 복원")
@@ -395,15 +395,15 @@ def restore(db: Session, h: Handover, version_no: int, author: str) -> Handover:
 
 
 def published_content(db: Session, h: Handover | None) -> tuple[dict | None, str]:
-    """후임자 화면에 쓸 내용: 게시판이 있으면 그것, 없으면 지금 내용(검토 중)."""
+    """후임자 화면에 쓸 내용: 게시한 버전이 있으면 그것, 없으면 지금 내용(검토 중)."""
     if h is None:
         return None, ""
     if h.published_version and (rev := revision(db, h, h.published_version)):
-        return rev.content, f"게시한 판 v{h.published_version}"
+        return rev.content, f"게시한 버전 v{h.published_version}"
     return h.content, f"{STATUS_LABELS.get(h.status, h.status)} v{h.version_no}"
 
 
-# ───────────────────────── 판 비교 ─────────────────────────
+# ───────────────────────── 버전 비교 ─────────────────────────
 
 def _text_ops(a: str, b: str) -> list[list]:
     """글자 단위 차이: [['equal'|'insert'|'delete', 글자], ...]"""
@@ -497,7 +497,7 @@ def mark_stale(db: Session, project_id: int, content: dict) -> dict:
 
 
 def version_row(r: HandoverRevision) -> dict:
-    """판 하나의 요약: 어떤 AI 가 썼고 항목·출처·글자 수가 얼마인지(판 목록·비교 머리글)."""
+    """버전 하나의 요약: 어떤 AI 가 썼고 항목·출처·글자 수가 얼마인지(버전 목록·비교 머리글)."""
     models = versions.models_of(r.content)
     return {"version_no": r.version_no, "action": r.action, "action_label": ACTION_LABELS.get(r.action, r.action),
             "status": r.status, "author": r.author, "comment": r.comment, "created_at": r.created_at, "models": models,

@@ -99,7 +99,7 @@ class Context:
     docs: dict[int, Document]
     facts: dict[str, list[Fact]]
     embedder: object = None
-    drafts: set[int] = field(default_factory=set)  # 최종판이 따로 있는 초안 문서(예: '…(초안).hwpx')
+    drafts: set[int] = field(default_factory=set)  # 최종본이 따로 있는 초안 문서(예: '…(초안).hwpx')
 
 
 def cite(doc: Document | None, kind: str, chunk_id: int | None, seg: int, label: str, quote: str) -> dict:
@@ -149,7 +149,7 @@ def gather(ctx: Context, sec: HandoverSectionCfg, max_chars: int, max_count: int
     total = 0
     for cid in order:
         c = rows.get(cid)
-        if c is None or c.document_id in ctx.drafts:  # 최종판이 있는 초안 문서는 근거로 쓰지 않는다
+        if c is None or c.document_id in ctx.drafts:  # 최종본이 있는 초안 문서는 근거로 쓰지 않는다
             continue
         text = mask_sensitive(c.text[:1200])  # 주민번호·계좌 등은 AI 에도 초안에도 넣지 않는다
         if out and total + len(text) > max_chars:
@@ -976,7 +976,7 @@ _DRAFT_NAME = re.compile(r"\s*[(_\[]?\s*(초안|가안|draft|안)\s*[)\]]?\s*$",
 
 
 def superseded_drafts(docs) -> set[int]:
-    """최종판이 따로 있는 초안 문서(예: '계획(초안).hwpx' 와 '계획.hwpx')의 id."""
+    """최종본이 따로 있는 초안 문서(예: '계획(초안).hwpx' 와 '계획.hwpx')의 id."""
     docs = list(docs)
     stems = {PurePosixPath(d.rel_path).stem for d in docs}
     return {d.id for d in docs if (m := _DRAFT_NAME.search(PurePosixPath(d.rel_path).stem))
@@ -987,7 +987,7 @@ def make_context(db: Session, project: Project, info: dict) -> Context:
     kinds = ensure_kinds(db, project.id)
     docs = {d.id: d for d in db.scalars(select(Document).where(Document.project_id == project.id, Document.status == "done"))}
     drafts = superseded_drafts(docs.values())
-    # 최종판이 있는 초안(결재 전 문서)의 일정·현안·연락처는 쓰지 않는다 — 예산·일정이 최종판과 달라 틀린 값이 섞인다
+    # 최종본이 있는 초안(결재 전 문서)의 일정·현안·연락처는 쓰지 않는다 — 예산·일정이 최종본과 달라 틀린 값이 섞인다
     facts = {k: [f for f in v if f.document_id not in drafts] for k, v in collect(db, project.id, kinds).items()}
     return Context(db, project, info, kinds, docs, facts, get_embedder(), drafts)
 

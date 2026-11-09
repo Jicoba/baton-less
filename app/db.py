@@ -213,6 +213,7 @@ ADDED_COLUMNS = [
     ("projects", "section_plan", "JSONB NOT NULL DEFAULT '{}'::jsonb"),
     ("projects", "doc_style", "JSONB NOT NULL DEFAULT '{}'::jsonb"),
     ("qa_logs", "unverified", "JSONB NOT NULL DEFAULT '[]'::jsonb"),
+    ("qa_logs", "trace", "JSONB NOT NULL DEFAULT '{}'::jsonb"),
     ("handover_revisions", "usage", "JSONB NOT NULL DEFAULT '{}'::jsonb"),
     ("document_files", "converted", "BYTEA"),
     ("llm_calls", "cached_tokens", "INTEGER NOT NULL DEFAULT 0"),

@@ -1,11 +1,18 @@
 """후임자 질의응답 · 후임자 맞춤형 업무매뉴얼.
 
-- 근거: 게시된(없으면 지금) 인수인계서 항목 + 원문 하이브리드 검색 결과. 답의 문장마다 근거 번호([E1])를 받아 출처로 잇는다.
+- 질문 살피기(intent.py, 규칙): 무엇을 묻는지 가리고, 업무 전체를 묻는 질문('앞으로 해야 할 일')은 자료의 표현으로 넓혀 여러 번 찾는다.
+- 근거: 게시된(없으면 지금) 인수인계서 항목 + 원문 하이브리드(의미+키워드) 검색 결과. 답의 문장마다 근거 번호([E1])를 받아 출처로 잇는다.
+- 질문 낱말이 자료에 그대로 없어도 근거가 있으면 AI 가 뜻을 읽고 판단한다(없으면 없다고 답하게 하고, 답의 숫자·날짜·이름은 근거와 대조).
+  AI 없이는 뜻을 판단할 수 없으므로 낱말이 거의 안 겹치면 '찾을 수 없음'으로 답한다(엉뚱한 문장을 답처럼 보이지 않게).
 - AI 를 쓸 수 없으면 질문과 가장 많이 겹치는 근거 문장을 그대로 보여 준다(답을 지어내지 않는다).
 - 주민등록번호·계좌·카드 같은 민감한 값은 답과 기록에 남지 않게 근거에서 미리 가린다(이름·연락처는 인수인계에 필요해 둔다).
+- 답마다 어떻게 찾았는지(의도·검색어 수·근거 수·AI 호출 여부·상태)를 trace 로 남긴다(질문 글은 trace 에 넣지 않는다).
 """
 from __future__ import annotations
 
+import datetime as dt
+import json
+import logging
 import re
 
 from sqlalchemy import select
@@ -20,21 +27,21 @@ from ..search import search, tokens
 from ..settings import get_settings
 from . import store
 from .draft import FLAG_LABELS, evidence_budget, superseded_drafts
+from .intent import DONE_CUE, GUIDES, LOW_MATCH, LOW_MATCH_PLAIN, SECTION_WEIGHT, TODO_CUE, Intent, analyze, expand, words
 from .questions import evidence_for
 from .classify import KIND_LABELS, ensure_kinds
 from .verify import best_quote, overlap, similar, split_sentences, unsupported_facts, unsupported_terms
 
+_logger = logging.getLogger(__name__)  # answer()·_log() 의 log 인자(기록 여부)와 이름이 겹치지 않게
+
 NOT_FOUND = "자료에서 찾을 수 없습니다."
-MIN_COVERAGE = 0.34      # 질문의 핵심 낱말 중 근거에 나오는 비율이 이보다 낮으면 '찾을 수 없음'
+MIN_COVERAGE = 0.34      # 질문의 핵심 낱말 중 근거에 나오는 비율 — 이보다 낮으면 비슷한 말로 한 번 더 찾고, AI 없이는 '찾을 수 없음'
 QA_LOCAL_CHARS = 2000    # 이 PC 모델에 보낼 근거 글자 수(CPU 입력 읽기 시간)
-_QUESTION_WORDS = {"무엇", "무슨", "어떤", "어떻게", "언제", "누구", "누가", "어디", "어디서", "얼마", "얼마나", "며칠", "몇", "왜",
-                   "알려", "주세요", "관련", "대해", "대한", "방법", "있나요", "되나요", "하나요", "인가요",
-                   # 답의 종류를 묻는 말(주제가 아니다 — 자료에는 '031-…' 처럼 값으로만 나온다)
-                   "전화", "전화번호", "번호", "연락처", "이메일", "메일", "주소", "담당자", "담당", "기한", "날짜", "일정", "금액", "규모"}
+PROMPT_VERSION = "qa-2"  # 근거 고르기·지시 방식(trace 에 남겨 나중에 답을 비교한다)
 _UNCERTAIN = re.compile(r"것\s*같|\?\)|미정|불확실")
-_PARTICLE_END = re.compile(r"(에서|으로|까지|부터|에게|한테|은|는|이|가|을|를|의|에|로|와|과|도|만)$")
-_VERB_END = re.compile(r"(해야|하면|하는|하나요|되나요|인가요|있나요|나요|까요|면|는지|할지)$")
+_EVID_MARK = re.compile(r"[\[(]\s*E\d+(?:\s*[,·]\s*E?\d+)*\s*[\])]|\bE\d+\b")
 _EV_KIND = {"handover": "인수인계서", "interview": "전임자 답변"}
+ASK_PREDECESSOR = " 전임자 질문함에 물어보세요."
 SENSITIVE = ("RRN", "FRN", "PASSPORT", "DRIVER", "CARD", "ACCOUNT")
 
 SYSTEM_QA = """당신은 공공기관 업무 인수인계 자료를 근거로 후임자의 질문에 답하는 보조자입니다.
@@ -65,10 +72,42 @@ def _mask_sensitive(text: str) -> str:
     return deid.apply(text, [m for m in det.detect(text) if m.type in SENSITIVE])
 
 
-def _handover_evidence(content: dict | None, question: str, limit: int = 6) -> list[dict]:
+def _months(data: dict) -> set[int]:
+    out = set()
+    for m in data.get("months") or [data.get("month")]:
+        try:
+            if 1 <= int(m) <= 12:
+                out.add(int(m))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _intent_bonus(intent: Intent, sec_key: str, text: str, data: dict, asked: set[int], today: int) -> float:
+    """업무 전체를 묻는 질문: 의도에 맞는 섹션(현안·일정·업무…)과 '예정·회신 대기' 같은 표현을 먼저, 끝났다고 적힌 일은 뒤로."""
+    score = SECTION_WEIGHT.get(intent.key, {}).get(sec_key, 0.0)
+    score += sum(SECTION_WEIGHT.get(k, {}).get(sec_key, 0.0) * 0.5 for k in intent.secondary)
+    if intent.key in ("future_tasks", "progress"):
+        if TODO_CUE.search(text):
+            score += 0.15
+        if DONE_CUE.search(text):
+            score -= 0.3
+    months = _months(data)
+    if sec_key == "schedule" and months and not asked and intent.key in ("future_tasks", "schedule"):
+        if (data.get("recurrence") or "once") == "once" and max(months) < today:
+            score -= 0.2  # 올해 이미 지난 한 번뿐인 일
+        else:  # 이번 달부터 가까운 달 먼저(해마다 하는 일의 지난달은 다음 해의 일)
+            ahead = min((m - today) % 12 for m in months)
+            score += (0.3, 0.25, 0.15)[ahead] if ahead <= 2 else 0.05 if ahead <= 5 else -0.1
+    return score
+
+
+def _handover_evidence(content: dict | None, question: str, limit: int = 6, intent: Intent | None = None) -> list[dict]:
     if not content:
         return []
-    asked = {int(m) for m in re.findall(r"(\d{1,2})\s*월", question) if 1 <= int(m) <= 12}
+    asked = intent.months if intent else {int(m) for m in re.findall(r"(\d{1,2})\s*월", question) if 1 <= int(m) <= 12}
+    broad = bool(intent and intent.broad)
+    today = dt.date.today().month
     cands = []
     for sec in content.get("sections", []):
         for it in sec.get("items", []):
@@ -76,7 +115,9 @@ def _handover_evidence(content: dict | None, question: str, limit: int = 6) -> l
                 continue
             score = overlap(question, f"{sec['title']} {it['text']}")
             data = it.get("data") or {}
-            months = set(data.get("months") or [data.get("month")])
+            months = _months(data)
+            if broad:  # 주제 낱말이 없어 겹침이 0 에 가깝다 — 의도로 고른다
+                score += _intent_bonus(intent, sec["key"], it["text"], data, asked, today)
             if asked and sec["key"] == "schedule" and asked & months:
                 score += 0.6  # '11월에 할 일' → 11월 일정 항목 먼저
             if it.get("review") == "confirmed":
@@ -111,10 +152,12 @@ def _bare(line: str) -> str:
     return re.sub(r"\s*\(표시: [^)]*\)$", "", re.sub(r"^\[[^\]]+\]\s*|^\d{1,2}[.)]\s*", "", line))
 
 
-def _extractive(question: str, evidence: list[dict], notice: str = "") -> dict:
-    """AI 없이: 질문과 가장 많이 겹치는 근거 문장을 보여 준다."""
+def _extractive(question: str, evidence: list[dict], notice: str = "", intent: Intent | None = None) -> dict:
+    """AI 없이: 질문과 가장 많이 겹치는 근거 문장을 보여 준다(업무 전체를 묻는 질문은 의도로 고른 인수인계서 항목부터)."""
     qt = set(tokens(question))
-    asked = set(re.findall(r"(\d{1,2})\s*월", question))
+    asked = {str(m) for m in intent.months} if intent else set(re.findall(r"(\d{1,2})\s*월", question))
+    broad = bool(intent and intent.broad)
+    todo = broad and intent.key in ("future_tasks", "progress")
     scored = []
     for ev in evidence:
         for line in ([ev["text"]] if ev["kind"] in ("handover", "interview") else split_sentences(ev["text"])):
@@ -123,6 +166,8 @@ def _extractive(question: str, evidence: list[dict], notice: str = "") -> dict:
             s = len(qt & set(tokens(line))) / (len(qt) or 1)
             if ev["kind"] in ("handover", "interview"):
                 s += 0.1 + min(ev.get("score", 0), 1.0) * 0.5
+            elif todo and TODO_CUE.search(line) and not DONE_CUE.search(line):
+                s += 0.2
             if "불확실" in line or _UNCERTAIN.search(line):  # 확인된 자료를 먼저
                 s -= 0.3
             if asked and any(re.search(rf"(?<!\d){m}\s*월|(?<![\d.]){m}\.\s?\d{{1,2}}\.", line) for m in asked):
@@ -134,30 +179,27 @@ def _extractive(question: str, evidence: list[dict], notice: str = "") -> dict:
         if s <= 0 or any(similar(_bare(line), _bare(x)) >= 0.8 for x, _ in picked):  # 같은 문장(출처만 다름)은 한 번
             continue
         picked.append((line, ev))
-        if len(picked) >= 4:
+        if len(picked) >= (6 if broad else 4):
             break
     if not picked:
-        return {"answer": NOT_FOUND, "citations": [], "mode": "rules", "found": False, "model": "", "notice": notice}
-    answer = "AI 를 쓰지 않는 설정이라 관련 근거 문장을 그대로 보여 드립니다.\n" + "\n".join(
-        f"• {line} [{ev['eid']}]" for line, ev in picked)
+        return {"answer": NOT_FOUND + ASK_PREDECESSOR, "citations": [], "mode": "rules", "found": False, "model": "", "notice": notice}
+    head = (f"AI 를 쓰지 않는 설정이라 '{intent.label}'에 해당하는 인수인계서 항목과 근거 문장을 모아 보여 드립니다"
+            "(끝났는지는 근거에서 확인하세요)." if broad else "AI 를 쓰지 않는 설정이라 관련 근거 문장을 그대로 보여 드립니다.")
+    answer = head + "\n" + "\n".join(f"• {line} [{ev['eid']}]" for line, ev in picked)
     cites = [_citation(ev, line) | {"quote": line[:240]} for line, ev in picked]
     return {"answer": answer, "citations": cites, "mode": "rules", "found": True, "model": "", "notice": notice}
 
 
 def coverage(question: str, texts: list[str]) -> float:
-    """질문의 핵심 낱말(조사·어미·의문사를 뺀 것) 가운데 근거 글에 나오는 비율. 낱말이 없으면 1."""
-    words = []
-    for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", question):
-        w = _PARTICLE_END.sub("", w) if len(w) > 2 else w
-        if w in _QUESTION_WORDS:
-            continue
-        w = _VERB_END.sub("", w)
-        if len(w) >= 2 and w not in _QUESTION_WORDS:
-            words.append(w)
-    if not words:
-        return 1.0
+    """질문의 핵심 낱말(조사·어미·의문사·부탁하는 말을 뺀 것) 가운데 근거 글에 나오는 비율. 낱말이 없으면 1."""
+    found, ws = _word_hits(question, texts)
+    return len(found) / len(ws) if ws else 1.0
+
+
+def _word_hits(question: str, texts: list[str]) -> tuple[list[str], list[str]]:
+    ws = words(question)
     joined = re.sub(r"\s+", "", " ".join(texts))
-    return sum(w in joined for w in words) / len(words)
+    return [w for w in ws if w in joined], ws
 
 
 def is_local(profile: str | None) -> bool:
@@ -184,14 +226,15 @@ def _renumber(evidence: list[dict]) -> list[dict]:
     return [ev | {"eid": f"E{i + 1}"} for i, ev in enumerate(evidence)]
 
 
-def fit_evidence(question: str, evidence: list[dict], max_chars: int, max_count: int) -> list[dict]:
-    """근거를 글자 수·개수 한도 안으로 줄인다. 인수인계서 항목은 근거 몫의 1/3 까지, 원문은 질문과 가까운 문장만."""
+def fit_evidence(question: str, evidence: list[dict], max_chars: int, max_count: int, share: int = 3) -> list[dict]:
+    """근거를 글자 수·개수 한도 안으로 줄인다. 인수인계서 항목은 근거 몫의 1/share 까지(업무 전체를 묻는 질문은 1/2 —
+    정리된 현안·일정이 주된 근거다), 원문은 질문과 가까운 문장만."""
     handover = [ev for ev in evidence if ev["kind"] in ("handover", "interview")]
     sources = [ev for ev in evidence if ev["kind"] not in ("handover", "interview")]
     per_source = max(300, min(1100, max_chars // 4))
     out, total = [], 0
     for ev in handover:
-        if total + len(ev["text"]) > max_chars // 3 or len(out) >= max(1, max_count // 3):
+        if total + len(ev["text"]) > max_chars // share or len(out) >= max(1, max_count // share):
             break
         out.append(ev)
         total += len(ev["text"])
@@ -210,100 +253,184 @@ def _plain_answers(profile: str | None) -> bool:
     return prof is not None and prof.draft_format == "lines"
 
 
-def _qa_prompt(question: str, evidence: list[dict], plain: bool = False) -> str:
+def _qa_prompt(question: str, evidence: list[dict], plain: bool = False, guide: str = "", listy: bool = False) -> str:
     if plain:  # 작은 모델은 근거 머리글(파일·위치)을 답에 베껴 쓰므로 내용만 준다
         block = "\n".join(f"[{ev['eid']}] {ev['text']}" for ev in evidence)
     else:
         block = "\n\n".join(f"[{ev['eid']}] ({_EV_KIND.get(ev['kind']) or KIND_LABELS.get(ev['doc_kind'], '미분류')}) "
                             f"{ev['label']}\n{ev['text']}" for ev in evidence)
-    tail = ("위 [근거]만으로 두세 문장으로 답하고, 문장마다 [E1] 처럼 근거 번호를 붙이세요." if plain
-            else "위 [근거]만으로, 지정한 JSON 형식 하나로 답하세요.")
-    return f"[질문]\n{question}\n\n[근거]\n{block}\n\n{tail}"
+    if plain:
+        tail = ("위 [근거]만으로 줄마다 하나씩(8줄 안) 답하고, 줄마다 [E1] 처럼 근거 번호를 붙이세요." if listy
+                else "위 [근거]만으로 두세 문장으로 답하고, 문장마다 [E1] 처럼 근거 번호를 붙이세요.")
+    else:
+        tail = "위 [근거]만으로, 지정한 JSON 형식 하나로 답하세요."
+    how = f"[답하는 방식]\n{guide}\n\n" if guide else ""
+    return f"[질문]\n{question}\n\n{how}[근거]\n{block}\n\n{tail}"
+
+
+def _gather(db: Session, project_id: int, queries: list[str], drafts: set[int], limit: int = 8) -> tuple[list, dict]:
+    """검색어마다 하이브리드 검색(의미+키워드, RRF)을 하고 순위를 다시 RRF 로 합친다. 원 질문의 순위를 넓힌 검색어보다 무겁게 본다."""
+    emb = get_embedder()
+    fused: dict[int, list] = {}
+    notice = ""
+    for qi, q in enumerate(queries):
+        try:
+            res = search(db, project_id, q, emb, mode="hybrid", limit=12)
+        except ValueError:  # 연산자만 남은 질의 등
+            continue
+        notice = notice or res.notice
+        weight = 1.0 if qi == 0 else 0.6
+        for rank, hit in enumerate(h for h in res.hits if h.document_id not in drafts):
+            row = fused.setdefault(hit.chunk_id, [0.0, hit])
+            row[0] += weight / (60 + rank + 1)
+    hits = [h for _, h in sorted(fused.values(), key=lambda x: -x[0])[:limit]]
+    return hits, {"vector": sum("vector" in h.via for h in hits), "keyword": sum("keyword" in h.via for h in hits),
+                  "search_notice": notice}
+
+
+def _source_evidence(hits: list, kinds: dict) -> list[dict]:
+    return [{"kind": "source", "text": _mask_sensitive(hit.text[:1100]), "label": f"{hit.filename} · {hit.label}",
+             "document_id": hit.document_id, "chunk_id": hit.chunk_id, "seg": hit.seg_start,
+             "rel_path": hit.rel_path, "doc_kind": kinds.get(hit.document_id, "unknown")} for hit in hits]
 
 
 def answer(db: Session, project: Project, question: str, profile: str | None = None, log: bool = True,
            progress=None) -> dict:
     """후임자 질문에 자료를 근거로 답한다. profile: 쓸 LLM(None: 기능별 설정, 'none': AI 없이).
-    log=False 면 질문 기록(qa_logs)에 남기지 않는다(기능 시험실). progress(비율, 글): 작업으로 돌 때 진행 표시."""
+    log=False 면 질문 기록(qa_logs)에 남기지 않는다(기능 시험실). progress(비율, 글): 작업으로 돌 때 진행 표시.
+
+    상태(trace.status): NO_RESULTS 근거 0건(AI 를 부르지 않음) · LOW_RELEVANCE 질문 낱말이 자료에 거의 없음 ·
+    INSUFFICIENT_EVIDENCE AI 가 근거를 읽고 답을 찾지 못함 · EVIDENCE_FOUND 근거로 답함 · GENERATION_ERROR AI 호출 실패 ·
+    AI_UNAVAILABLE 고른 AI 를 쓸 수 없음."""
     step = progress or (lambda p, m: None)
-    step(0.1, "근거를 찾는 중")
+    step(0.1, "질문을 살피고 근거를 찾는 중")
     h = store.get(db, project.id)
     content, basis = store.published_content(db, h)
     kinds = ensure_kinds(db, project.id)
-    # 최종판이 따로 있는 초안은 근거로 쓰지 않는다(값이 최종판과 달라 틀린 답이 섞이고, 같은 글을 두 번 보내게 된다)
+    # 최종본이 따로 있는 초안은 근거로 쓰지 않는다(값이 최종본과 달라 틀린 답이 섞이고, 같은 글을 두 번 보내게 된다)
     drafts = superseded_drafts(db.scalars(select(Document).where(Document.project_id == project.id, Document.status == "done")))
-    hits = [h for h in search(db, project.id, question, get_embedder(), mode="hybrid", limit=12).hits
-            if h.document_id not in drafts][:8]
+    it = analyze(question)
+    # 업무 전체를 묻는 질문('앞으로 해야 할 일')은 자료가 쓰는 표현으로 넓혀 여러 번 찾는다
+    queries = expand(question, it) if it.broad else [question]
+    hits, found_by = _gather(db, project.id, queries, drafts)
     # 근거: 인수인계서 항목 · 전임자 질문함에서 답했지만 아직 반영하지 않은 답 · 원문 검색 결과
-    evidence = _handover_evidence(content, question, 5) + evidence_for(db, project.id, question)
-    for hit in hits:
-        evidence.append({"kind": "source", "text": _mask_sensitive(hit.text[:1100]), "label": f"{hit.filename} · {hit.label}",
-                         "document_id": hit.document_id, "chunk_id": hit.chunk_id, "seg": hit.seg_start,
-                         "rel_path": hit.rel_path, "doc_kind": kinds.get(hit.document_id, "unknown")})
+    handover = _handover_evidence(content, question, 10 if it.broad else 5, it)
+    interview = evidence_for(db, project.id, question)
+    sources = _source_evidence(hits, kinds)
+    texts = [ev["text"] for ev in handover + interview + sources]
+    cov = 1.0 if it.broad else coverage(question, texts)
+    retried = False
+    if not it.broad and (not texts or cov < MIN_COVERAGE):
+        # 질문 낱말이 자료에 거의 없으면 비슷한 말(업무 용어 사전)로 한 번만 더 찾는다 — 표현이 달라 놓친 근거를 줍는다
+        present, ws = _word_hits(question, texts)
+        more = expand(question, it, [w for w in ws if w not in present])
+        if len(more) > 1:
+            retried = True
+            seen = {h.chunk_id for h in hits}
+            extra, more_by = _gather(db, project.id, more[1:], drafts, limit=6)
+            new = [h for h in extra if h.chunk_id not in seen][:4]
+            sources += _source_evidence(new, kinds)
+            found_by = {k: found_by[k] + sum(k in h.via for h in new) for k in ("vector", "keyword")} | {
+                "search_notice": found_by["search_notice"] or more_by["search_notice"]}
+            queries += more[1:]
+            texts = [ev["text"] for ev in handover + interview + sources]
+            cov = coverage(question, texts)
+    evidence = handover + interview + sources
     for i, ev in enumerate(evidence):
         ev["eid"] = f"E{i + 1}"
+    lexical = it.broad or cov >= MIN_COVERAGE  # 질문 낱말이 근거에 충분히 나온다(아니면 AI 가 뜻으로 판단하게 한다)
     profile = llm.task_key("qa") if profile is None else profile
     ref = "" if profile == "none" else f"{profile}:{llm.model_name(profile)}"  # 고른 AI(쓰지 못해도 무엇을 골랐는지 남긴다)
-    if not evidence or coverage(question, [ev["text"] for ev in evidence]) < MIN_COVERAGE:
-        # 질문의 핵심 낱말이 자료에 거의 없으면 AI 를 부르지 않는다(지어낸 답을 막는다) — mode skip: AI 를 골랐지만 부르지 않음
-        result = {"answer": NOT_FOUND + " 질문의 핵심 낱말이 자료에 없습니다. 전임자 질문함에 물어보세요.", "citations": [],
-                  "mode": "skip" if ref else "rules", "found": False, "model": ref}
-        return _log(db, project.id, question, result, basis, log)
+    trace = {"v": PROMPT_VERSION, "intent": it.key, "broad": it.broad, "queries": len(queries), "retry": retried,
+             "handover": len(handover), "interview": len(interview), "sources": len(sources),
+             "vector": found_by["vector"], "keyword": found_by["keyword"], "coverage": round(cov, 2), "llm": False}
+    if found_by.get("search_notice"):
+        trace["search_notice"] = found_by["search_notice"]
+    if not evidence:
+        # 근거가 하나도 없으면 AI 를 부르지 않는다(읽을 것이 없다) — mode skip: AI 를 골랐지만 부르지 않음
+        result = {"answer": NOT_FOUND + " 올린 자료와 인수인계서에서 질문과 관련된 내용을 찾지 못했습니다." + ASK_PREDECESSOR,
+                  "citations": [], "mode": "skip" if ref else "rules", "found": False, "model": ref}
+        return _log(db, project.id, question, result, basis, log, trace | {"status": "NO_RESULTS"})
 
-    notice = ""
+    notice, status = "", ""
     if profile != "none":
         local = is_local(profile)
-        out_tokens = 600 if local else 1500  # 답은 짧다 — 이 PC 모델은 출력 몫을 줄여 근거를 더 읽는다
+        guide = GUIDES.get(it.key, "") if it.broad or it.key in ("future_tasks", "progress") else ""
+        if guide and it.key in ("future_tasks", "progress", "schedule"):  # '앞으로' · '이번 달'의 기준(근거의 날짜를 바꾸지는 않는다)
+            guide += (f"\n- 기준일(오늘)은 {dt.date.today():%Y-%m-%d} 입니다. 순서를 정하는 데만 쓰고 답에 적지 않으며, 근거에 없는 날짜·기간을 만들지 않습니다."
+                      " 이미 지난 일은 해마다 하는 일일 때만 '다음 해'라고 밝혀 뒤에 적습니다.")
+        # 답은 짧다 — 이 PC 모델은 출력 몫을 줄여 근거를 더 읽는다(할 일 목록처럼 여러 줄인 답은 조금 더)
+        out_tokens = (800 if guide else 600) if local else 1500
         chars, count = evidence_budget(profile, out_tokens)
         if local:  # CPU 는 입력을 읽는 데 오래 걸린다 — 질문에 가까운 근거만
             chars, count = min(chars, QA_LOCAL_CHARS), min(count, 8)
-        sent = fit_evidence(question, evidence, chars, count)
+        sent = fit_evidence(question, evidence, chars, count, share=2 if it.broad else 3)
         plain = _plain_answers(profile)
+        listy = bool(guide)  # 할 일 목록처럼 여러 줄로 답하는 질문
+        if not lexical:  # 낱말은 안 겹치지만 근거는 있다 — 같은 뜻인지 AI 가 먼저 판단하게 한다
+            guide = "\n".join(x for x in (guide, LOW_MATCH_PLAIN if plain else LOW_MATCH) if x)
         step(0.35, f"{llm.model_label(ref)} 이(가) 근거 {len(sent)}개를 읽고 답을 쓰는 중")
+        trace["llm"], trace["sent"] = True, len(sent)
         for attempt in range(3):
             try:
-                res = llm.generate(_qa_prompt(question, sent, plain), system=SYSTEM_QA_PLAIN if plain else SYSTEM_QA,
+                res = llm.generate(_qa_prompt(question, sent, plain, guide, listy), system=SYSTEM_QA_PLAIN if plain else SYSTEM_QA,
                                    schema=None if plain else QA_SCHEMA, profile=profile, task="질의응답",
                                    project_id=project.id, max_tokens=out_tokens)
                 if plain:
                     res.data = {"answer": res.text.strip(), "evidence": [], "found": not res.text.strip().startswith(NOT_FOUND[:9])}
             except llm.LLMUnavailable as e:
-                notice = str(e)
+                notice, status = str(e), "AI_UNAVAILABLE"
                 break
             except llm.LLMError as e:
                 if attempt < 2 and "너무 깁니다" in str(e) and len(sent) > 2:  # 이 PC 모델 문맥을 넘으면 근거를 반으로
                     sent = _renumber(sent[:max(2, len(sent) // 2)])
                     continue
-                notice = f"AI 호출에 실패해 근거 문장을 보여 드립니다: {e}"
+                notice, status = f"AI 호출에 실패해 근거 문장을 보여 드립니다: {e}", "GENERATION_ERROR"
                 break
             if isinstance(res.data, dict) and str(res.data.get("answer", "")).strip():
                 ans = _mask_sensitive(str(res.data["answer"]))
                 ids = [str(e).strip("[] ") for e in res.data.get("evidence") or []] + re.findall(r"\[(E\d+)\]", ans)
                 by_id = {ev["eid"]: ev for ev in sent}
                 cited = [by_id[i] for i in dict.fromkeys(ids) if i in by_id]
-                result = {"answer": ans, "found": bool(res.data.get("found", True)), "mode": "llm",
+                found = bool(res.data.get("found", True)) and not ans.startswith(NOT_FOUND[:9])
+                note = res.notice
+                if found and not lexical:  # 뜻으로 고른 근거 — 사람이 출처를 열어 보게 알린다
+                    note = " ".join(x for x in (note, "질문의 낱말이 자료에 그대로 나오지 않아 뜻이 가까운 자료로 답했습니다. 근거를 열어 확인하세요.") if x)
+                result = {"answer": ans, "found": found, "mode": "llm",
                           "model": f"{res.profile}:{res.model}", "citations": [_citation(ev, ans) for ev in cited],
-                          "notice": res.notice, "elapsed_ms": res.elapsed_ms}
+                          "notice": note, "elapsed_ms": res.elapsed_ms}
                 texts = [ev["text"] for ev in sent]
-                if missing := unsupported_facts(ans, texts) + unsupported_terms(ans, texts):  # 근거에 없는 숫자·날짜·이름
+                plain_ans = _EVID_MARK.sub("", ans)  # 근거 번호([E14])의 숫자는 답의 값이 아니다
+                if missing := unsupported_facts(plain_ans, texts) + unsupported_terms(plain_ans, texts):  # 근거에 없는 숫자·날짜·이름
                     result["unverified"] = list(dict.fromkeys(missing))[:5]
-                return _log(db, project.id, question, result, basis, log)
-            notice = "AI 응답에 답이 없어 근거 문장을 보여 드립니다."
+                status = "EVIDENCE_FOUND" if found else "LOW_RELEVANCE" if not lexical else "INSUFFICIENT_EVIDENCE"
+                return _log(db, project.id, question, result, basis, log, trace | {"status": status, "found": found})
+            notice, status = "AI 응답에 답이 없어 근거 문장을 보여 드립니다.", "GENERATION_ERROR"
             break
-    result = _extractive(question, evidence, notice)
+    if lexical:
+        result = _extractive(question, evidence, notice, it)
+    else:  # AI 없이는 뜻이 같은지 판단할 수 없다 — 낱말이 거의 안 겹치는 문장을 답처럼 보이지 않는다
+        result = {"answer": NOT_FOUND + " 질문의 낱말이 자료에 거의 나오지 않습니다."
+                  + ("" if ref else " AI 를 연결하면 표현이 다른 자료까지 뜻으로 읽고 답합니다.") + ASK_PREDECESSOR,
+                  "citations": [], "mode": "rules", "found": False, "model": "", "notice": notice}
     if ref:  # AI 를 골랐는데 쓰지 못함(연결 실패 등) — 규칙 발췌로 대신했음을 남긴다
         result |= {"mode": "fallback", "model": ref,
                    "answer": result["answer"].replace("AI 를 쓰지 않는 설정이라", "AI 답을 받지 못해", 1)}
-    return _log(db, project.id, question, result, basis, log)
+    status = status or ("LOW_RELEVANCE" if not lexical else "EVIDENCE_FOUND" if result["found"] else "INSUFFICIENT_EVIDENCE")
+    return _log(db, project.id, question, result, basis, log, trace | {"status": status, "found": result["found"]})
 
 
-def _log(db: Session, project_id: int, question: str, result: dict, basis: str, log: bool = True) -> dict:
-    result = result | {"model_label": llm.model_label(result.get("model", ""))}
+def _log(db: Session, project_id: int, question: str, result: dict, basis: str, log: bool = True,
+         trace: dict | None = None) -> dict:
+    trace = trace or {}
+    trace.setdefault("found", result.get("found", True))
+    _logger.info("질의응답 %s", json.dumps(trace | {"mode": result.get("mode", "rules")}, ensure_ascii=False))  # 질문 글은 남기지 않는다
+    result = result | {"model_label": llm.model_label(result.get("model", "")), "trace": trace}
     if not log:
         return result | {"id": None, "basis": basis, "question": question}
     row = QALog(project_id=project_id, question=question[:2000], answer=result["answer"], citations=result["citations"],
                 model=result.get("model", ""), mode=result.get("mode", "rules"), basis=basis,
-                unverified=result.get("unverified") or [])
+                unverified=result.get("unverified") or [], trace=trace)
     db.add(row)
     db.commit()
     return result | {"id": row.id, "basis": basis, "question": question, "created_at": row.created_at}
@@ -313,7 +440,8 @@ def history(db: Session, project_id: int, limit: int = 30) -> list[dict]:
     rows = db.scalars(select(QALog).where(QALog.project_id == project_id).order_by(QALog.id.desc()).limit(limit)).all()
     return [{"id": r.id, "question": r.question, "answer": r.answer, "citations": r.citations, "mode": r.mode,
              "model": r.model, "model_label": llm.model_label(r.model), "basis": r.basis, "feedback": r.feedback, "unverified": r.unverified or [],
-             "found": not r.answer.startswith(NOT_FOUND), "created_at": r.created_at} for r in rows]
+             "found": (r.trace or {}).get("found", not r.answer.startswith(NOT_FOUND)), "trace": r.trace or {},
+             "created_at": r.created_at} for r in rows]
 
 
 # ───────────────────────── 업무매뉴얼 ─────────────────────────

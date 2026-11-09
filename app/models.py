@@ -123,7 +123,7 @@ class PIIRule(Base):
 
 
 class Handover(Base):
-    """인수인계서(프로젝트마다 하나). 지금 내용(content)과 검토 상태를 두고, 바뀔 때마다 HandoverRevision 에 판을 남긴다.
+    """인수인계서(프로젝트마다 하나). 지금 내용(content)과 검토 상태를 두고, 바뀔 때마다 HandoverRevision 에 버전을 남긴다.
 
     content = {"sections": [{"key", "title", "generated_by", "notice", "review", "items": [항목…]}]}
     항목 = {"id", "text", "origin": rule|llm|user, "certainty", "flags", "review": draft|edited|confirmed, "data",
@@ -147,7 +147,7 @@ class Handover(Base):
 
 
 class HandoverRevision(Base):
-    """인수인계서 판(버전). 생성·저장·승인·게시·복원 때마다 그때의 내용 전체를 남긴다(비교·복원의 기준)."""
+    """인수인계서 버전. 생성·저장·승인·게시·복원 때마다 그때의 내용 전체를 남긴다(비교·복원의 기준)."""
     __tablename__ = "handover_revisions"
     __table_args__ = (UniqueConstraint("handover_id", "version_no"),)
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -158,12 +158,12 @@ class HandoverRevision(Base):
     author: Mapped[str] = mapped_column(String(100), default="")
     comment: Mapped[str] = mapped_column(Text, default="")
     content: Mapped[dict] = mapped_column(JSONB, default=dict)
-    usage: Mapped[dict] = mapped_column(JSONB, default=dict)  # AI 로 만든 판: 호출 수·토큰·어림 사용료·걸린 초(판 비교에 보인다)
+    usage: Mapped[dict] = mapped_column(JSONB, default=dict)  # AI 로 만든 버전: 호출 수·토큰·어림 사용료·걸린 초(버전 비교에 보인다)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class ManualVersion(Base):
-    """후임자 업무매뉴얼 판. 만들 때마다 내용 전체를 남겨 모델·상황별 결과를 비교하고 파일로 받는다.
+    """후임자 업무매뉴얼 버전. 만들 때마다 내용 전체를 남겨 모델·상황별 결과를 비교하고 파일로 받는다.
 
     content = {"summary", "first_week": [단계], "monthly": [{"month", "tasks": [단계]}], "faq": [{"q", "a", "refs"}]}
     단계 = {"title", "text", "refs": [{"document_id", "seg", "rel_path", "label", "quote", "eid", "text"}]}
@@ -177,7 +177,7 @@ class ManualVersion(Base):
     who: Mapped[str] = mapped_column(String(400), default="")      # 후임자 상황(덧붙인 말 포함)
     mode: Mapped[str] = mapped_column(String(20), default="rules")  # llm | rules
     model: Mapped[str] = mapped_column(String(200), default="")     # 'profile:model' (규칙이면 비움)
-    basis: Mapped[str] = mapped_column(String(100), default="")     # 근거로 쓴 인수인계서 판
+    basis: Mapped[str] = mapped_column(String(100), default="")     # 근거로 쓴 인수인계서 버전
     notice: Mapped[str] = mapped_column(Text, default="")
     content: Mapped[dict] = mapped_column(JSONB, default=dict)
     usage: Mapped[dict] = mapped_column(JSONB, default=dict)
@@ -185,7 +185,7 @@ class ManualVersion(Base):
 
 
 class HandoverAck(Base):
-    """후임자의 인수 확인(게시판의 섹션마다). 다시 게시하면 새 판 기준으로 처음부터 확인한다."""
+    """후임자의 인수 확인(게시한 버전의 섹션마다). 다시 게시하면 새 버전 기준으로 처음부터 확인한다."""
     __tablename__ = "handover_acks"
     __table_args__ = (UniqueConstraint("handover_id", "version_no", "section_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -206,9 +206,11 @@ class QALog(Base):
     citations: Mapped[list] = mapped_column(JSONB, default=list)
     mode: Mapped[str] = mapped_column(String(20), default="rules")  # llm | rules | skip(AI 를 부르지 않음) | fallback(AI 실패)
     model: Mapped[str] = mapped_column(String(200), default="")
-    basis: Mapped[str] = mapped_column(String(100), default="")     # 근거로 쓴 인수인계서 판
+    basis: Mapped[str] = mapped_column(String(100), default="")     # 근거로 쓴 인수인계서 버전
     feedback: Mapped[str] = mapped_column(String(10), default="")   # up | down
     unverified: Mapped[list] = mapped_column(JSONB, default=list)   # AI 답에 있으나 근거에서 확인되지 않는 값
+    # 어떻게 찾았는지(질문 의도·검색어 수·근거 수·AI 호출 여부·상태 NO_RESULTS|LOW_RELEVANCE|…) — 질문 글·DB 번호는 넣지 않는다
+    trace: Mapped[dict] = mapped_column(JSONB, default=dict)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

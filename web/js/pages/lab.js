@@ -1,7 +1,7 @@
 // 기능 시험실: 기능 하나(초안 섹션 · 초안 AI 검토 · 질의응답 · 업무매뉴얼)를 고른 모델 여러 개로 같은 입력에 돌려
 // 결과 · 시간 · 토큰 · 실행 장치(규칙/CPU/GPU/LLM 서버/외부 API)를 나란히 비교한다. 저장된 인수인계서·질문 기록은 바꾸지 않는다.
 import { api, waitJob } from "../api.js";
-import { showSource } from "../ai.js";
+import { answerBy, searchSummary, showSource } from "../ai.js";
 import * as jobs from "../jobs.js";
 import { setUrl } from "../nav.js";
 import { $, $$, fmtDate, fmtNum, html, mount, progressBar, toast, pageChip } from "../ui.js";
@@ -163,8 +163,8 @@ export async function render(main, { project, query }) {
       return html`<div class="lab-answer">${o.answer}</div>
         ${o.unverified?.length ? html`<div class="notice warn small">검증 필요 — 근거에서 확인되지 않는 값: ${o.unverified.join(", ")}</div>` : ""}
         ${o.notice ? html`<div class="tiny muted">${o.notice}</div>` : ""}
-        <div class="tiny muted">${o.mode === "llm" ? `AI 답 · ${o.model_label || o.model}` : o.mode === "skip" ? "AI 호출 안 함(자료에 없음)"
-          : o.mode === "fallback" ? `AI 답 못 받음 → 근거 문장 발췌 · ${o.model_label}` : "근거 문장 발췌(AI 없이)"}${o.found === false ? " · 자료에서 못 찾음" : ""}</div>
+        <div class="tiny muted">${answerBy(o).text}${o.found === false && o.mode !== "llm" ? " · 자료에서 못 찾음" : ""}</div>
+        ${searchSummary(o.trace) ? html`<div class="tiny faint">${searchSummary(o.trace)}</div>` : ""}
         <div class="srcs">${cites(o.citations, `${ri}-a`)}</div>`;
     }
     const step = (s) => html`<li>${s.text}</li>`;

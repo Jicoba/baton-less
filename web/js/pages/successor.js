@@ -135,7 +135,7 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
     });
   }
 
-  // 인수 확인할 섹션을 읽기 전용으로(게시한 판)
+  // 인수 확인할 섹션을 읽기 전용으로(게시한 버전)
   function readSection(key) {
     const sec = home.sections.find((s) => s.key === key);
     if (!sec) return;
@@ -158,7 +158,7 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
         <span class="badge ${acks.acknowledged ? "ok" : done === acks.sections.length ? "info" : "muted"}">${acks.acknowledged ? "인수 확인 완료" : `${done}/${acks.sections.length} 섹션 확인`}</span>
         <div class="right row"><label class="small muted" for="ack-name">후임자</label>
           <input class="input" id="ack-name" value="${home.info?.successor || reviewer()}" placeholder="이름" style="width:120px;height:32px"></div></div>
-      <div class="tiny muted" style="margin-bottom:8px">게시한 판 v${acks.version_no} 의 섹션을 [읽기]로 읽고 체크합니다('읽고 넘겨받았다'는 표시). 다 체크하면 [인수 확인 완료]를 누르세요.</div>
+      <div class="tiny muted" style="margin-bottom:8px">게시한 버전 v${acks.version_no} 의 섹션을 [읽기]로 읽고 체크합니다('읽고 넘겨받았다'는 표시). 다 체크하면 [인수 확인 완료]를 누르세요.</div>
       <div class="ack-grid">${acks.sections.map((s) => html`<div class="row" style="gap:6px;flex-wrap:nowrap"><label class="check small" style="flex:1;min-width:0"><input type="checkbox" data-ack="${s.key}" ${s.acked_by ? "checked" : ""} ${acks.acknowledged ? "disabled" : ""}>
         ${s.title} <span class="faint">(${s.items})</span>${s.acked_by ? html` <span class="tiny faint">${s.acked_by} · ${fmtDate(s.acked_at)}</span>` : ""}</label><button type="button" class="btn ghost sm" data-read-sec="${s.key}">읽기</button></div>`)}</div>
       ${acks.acknowledged ? "" : html`<div class="row" style="margin-top:10px"><span class="spacer"></span>
@@ -193,7 +193,7 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
       } catch (err) { toast(err.message, true); c.checked = !c.checked; }
     }));
     if ($("#ack-done")) $("#ack-done").onclick = async () => {
-      if (!confirm("모든 섹션을 확인했습니다. 인수 확인을 마칠까요? (인수인계서 판 기록에 남습니다)")) return;
+      if (!confirm("모든 섹션을 확인했습니다. 인수 확인을 마칠까요? (인수인계서 버전 기록에 남습니다)")) return;
       try {
         await api.post(`/projects/${pid}/handover/status`, { action: "acknowledge", author: name() });
         toast("인수 확인을 마쳤습니다.");

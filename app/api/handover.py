@@ -1,4 +1,4 @@
-"""인수인계서 API: 초안 만들기(작업) · 검토 저장 · 승인·게시 · 판 비교·복원 · 내보내기 · 달력 · 질의응답 · 업무매뉴얼."""
+"""인수인계서 API: 초안 만들기(작업) · 검토 저장 · 승인·게시 · 버전 비교·복원 · 내보내기 · 달력 · 질의응답 · 업무매뉴얼."""
 from __future__ import annotations
 
 import datetime as dt
@@ -87,7 +87,7 @@ def put_plan(pid: int, body: PlanIn, db: Session = Depends(get_db)):
 
 @router.get("/projects/{pid}/handover/head")
 def handover_head(pid: int, db: Session = Depends(get_db)):
-    """지금 판 번호·상태·마지막으로 바꾼 사람(가벼운 조회) — 같은 망의 여러 PC 에서 함께 검토할 때 화면이 새 판을 알아챈다."""
+    """지금 버전 번호·상태·마지막으로 바꾼 사람(가벼운 조회) — 같은 망의 여러 PC 에서 함께 검토할 때 화면이 새 버전을 알아챈다."""
     get_project_or_404(db, pid)
     h = store.get(db, pid)
     if h is None:
@@ -138,7 +138,7 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
     def run(s: Session, prog):
         p = s.get(Project, pid)
         step = prog
-        if use_ai:  # 규칙 초안(몇 초)을 먼저 판으로 남겨 바로 검토하게 하고, AI 결과는 끝나면 합친다
+        if use_ai:  # 규칙 초안(몇 초)을 먼저 버전으로 남겨 바로 검토하게 하고, AI 결과는 끝나면 합친다
             prog(0.02, "규칙 초안 만드는 중")
             first = draft.generate(s, p, info, "none", keys or None)
             ruled = store.save_generated(s, p, first, info, body.author, partial=bool(keys), keep_edits=body.keep_edits,
@@ -155,7 +155,7 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
         st = store.stats(saved.content)
         ai = sum(1 for r in results if r.generated_by != "rules")
         usage = llm.usage_since(pid, last)
-        if ai and (rev := store.revision(s, saved, saved.version_no)):  # 판 비교에서 모델별 호출 수·사용료·시간을 보인다
+        if ai and (rev := store.revision(s, saved, saved.version_no)):  # 버전 비교에서 모델별 호출 수·사용료·시간을 보인다
             rev.usage = usage | {"seconds": round(time.perf_counter() - began)}
             s.commit()
         return {"message": f"초안 v{saved.version_no} — 항목 {st['items']}개(출처 연결 {st['cited']}) · "
@@ -176,7 +176,7 @@ class EditIn(BaseModel):
     title: str = ""
     author: str = ""
     comment: str = ""
-    base_version: int | None = None       # 화면이 읽은 판(다른 곳에서 먼저 저장했으면 409)
+    base_version: int | None = None       # 화면이 읽은 버전(다른 곳에서 먼저 저장했으면 409)
 
 
 @router.put("/projects/{pid}/handover")
@@ -223,7 +223,7 @@ def set_status(pid: int, body: StatusIn, db: Session = Depends(get_db)):
 
 @router.get("/projects/{pid}/handover/acks")
 def ack_status(pid: int, db: Session = Depends(get_db)):
-    """후임자의 섹션별 인수 확인(게시판 기준)."""
+    """후임자의 섹션별 인수 확인(게시한 버전 기준)."""
     return store.ack_status(db, _handover_or_404(db, pid))
 
 
@@ -246,14 +246,14 @@ def get_version(pid: int, version_no: int, db: Session = Depends(get_db)):
     h = _handover_or_404(db, pid)
     rev = store.revision(db, h, version_no)
     if rev is None:
-        raise HTTPException(404, "그 판이 없습니다.")
+        raise HTTPException(404, "그 버전이 없습니다.")
     return {"version_no": rev.version_no, "action": rev.action, "author": rev.author, "comment": rev.comment,
             "created_at": rev.created_at, "content": rev.content, "stats": store.stats(rev.content)}
 
 
 @router.get("/projects/{pid}/handover/versions")
 def list_versions(pid: int, db: Session = Depends(get_db)):
-    """판 목록: 판마다 어떤 AI 가 썼고 항목·출처가 얼마인지(판 비교 화면)."""
+    """버전 목록: 버전마다 어떤 AI 가 썼고 항목·출처가 얼마인지(버전 비교 화면)."""
     h = store.get(db, pid)
     if h is None:
         return {"versions": [], "current": 0, "published": None}
@@ -263,24 +263,24 @@ def list_versions(pid: int, db: Session = Depends(get_db)):
 
 @router.get("/projects/{pid}/handover/compare")
 def compare_versions(pid: int, a: int, b: int, db: Session = Depends(get_db)):
-    """두 판을 나란히: 항목마다 같음 · 바뀜 · 한쪽에만 있음, 출처가 달라졌는지."""
+    """두 버전을 나란히: 항목마다 같음 · 바뀜 · 한쪽에만 있음, 출처가 달라졌는지."""
     h = _handover_or_404(db, pid)
     left, right = store.revision(db, h, a), store.revision(db, h, b)
     if left is None or right is None:
-        raise HTTPException(404, "그 판이 없습니다.")
+        raise HTTPException(404, "그 버전이 없습니다.")
     return versions.compare(left.content, right.content) | {"a": store.version_row(left), "b": store.version_row(right)}
 
 
 @router.get("/projects/{pid}/handover/diff")
 def diff(pid: int, a: int, b: int = 0, db: Session = Depends(get_db)):
-    """판 비교: a(이전) ↔ b(이후, 0 이면 지금 내용)."""
+    """버전 비교: a(이전) ↔ b(이후, 0 이면 지금 내용)."""
     h = _handover_or_404(db, pid)
     old = store.revision(db, h, a)
     if old is None:
-        raise HTTPException(404, f"v{a} 판이 없습니다.")
+        raise HTTPException(404, f"v{a} 버전이 없습니다.")
     new = store.revision(db, h, b) if b else None
     if b and new is None:
-        raise HTTPException(404, f"v{b} 판이 없습니다.")
+        raise HTTPException(404, f"v{b} 버전이 없습니다.")
     return store.diff(old.content, new.content if new else h.content) | {"a": a, "b": b or h.version_no}
 
 
@@ -302,7 +302,7 @@ def restore(pid: int, body: RestoreIn, db: Session = Depends(get_db)):
 
 @router.get("/projects/{pid}/handover/export")
 def export(pid: int, format: str = "hwpx", published: bool = False, db: Session = Depends(get_db)):
-    """내려받기: format=hwpx(한글) | md(마크다운). published=true 면 게시판."""
+    """내려받기: format=hwpx(한글) | md(마크다운). published=true 면 게시한 버전."""
     h = _handover_or_404(db, pid)
     content, _ = store.published_content(db, h) if published else (h.content, "")
     stamp = dt.date.today().strftime("%Y%m%d")
@@ -313,7 +313,7 @@ def export(pid: int, format: str = "hwpx", published: bool = False, db: Session 
 
 
 def _for_successor(db: Session, pid: int):
-    """후임자용 내려받기의 기준: 게시판이 있으면 게시판, 없으면 지금 내용."""
+    """후임자용 내려받기의 기준: 게시한 버전이 있으면 그 버전, 없으면 지금 내용."""
     h = _handover_or_404(db, pid)
     content, _ = store.published_content(db, h)
     published = bool(h.published_version)
@@ -378,7 +378,7 @@ def short_title(text: str, limit: int = 30) -> str:
 
 @router.get("/projects/{pid}/calendar")
 def calendar(pid: int, db: Session = Depends(get_db)):
-    """연간 업무 달력: 인수인계서 '시기별 할 일' 항목(게시판이 있으면 게시판)을 달별로."""
+    """연간 업무 달력: 인수인계서 '시기별 할 일' 항목(게시한 버전이 있으면 그 버전)을 달별로."""
     get_project_or_404(db, pid)
     content, basis = store.published_content(db, store.get(db, pid))
     months: dict[int, list] = {m: [] for m in range(1, 13)}
@@ -652,7 +652,7 @@ def answer_question(qid: int, body: AnswerIn, db: Session = Depends(get_db)):
 
 @router.post("/questions/{qid}/apply")
 def apply_answer(qid: int, body: ByIn, db: Session = Depends(get_db)):
-    """답을 인수인계서에 반영한다(새 판)."""
+    """답을 인수인계서에 반영한다(새 버전)."""
     q = _question_or_404(db, qid)
     try:
         questions.apply(db, db.get(Project, q.project_id), q, body.by)
@@ -674,7 +674,7 @@ class ManualIn(BaseModel):
 
 @router.post("/projects/{pid}/manual")
 def make_manual(pid: int, body: ManualIn, db: Session = Depends(get_db)):
-    """후임자 맞춤형 업무매뉴얼(백그라운드 작업 — 새 판으로 저장하고 결과는 작업의 result.manual)."""
+    """후임자 맞춤형 업무매뉴얼(백그라운드 작업 — 새 버전으로 저장하고 결과는 작업의 result.manual)."""
     get_project_or_404(db, pid)
     _handover_or_404(db, pid)
     profile = _profile(body.profile)
@@ -700,13 +700,13 @@ def make_manual(pid: int, body: ManualIn, db: Session = Depends(get_db)):
 def _manual_or_404(db: Session, pid: int, version_no: int):
     row = manuals.get(db, pid, version_no)
     if row is None:
-        raise HTTPException(404, "그 업무매뉴얼 판이 없습니다.")
+        raise HTTPException(404, "그 업무매뉴얼 버전이 없습니다.")
     return row
 
 
 @router.get("/projects/{pid}/manual")
 def get_manual(pid: int, db: Session = Depends(get_db)):
-    """가장 최근 업무매뉴얼과 판 목록."""
+    """가장 최근 업무매뉴얼과 버전 목록."""
     get_project_or_404(db, pid)
     rows = manuals.all_rows(db, pid)
     return {"latest": manuals.out(rows[0]) if rows else None, "versions": [manuals.version_row(r) for r in rows]}
@@ -725,7 +725,7 @@ def compare_manuals(pid: int, a: int, b: int, db: Session = Depends(get_db)):
 
 @router.get("/projects/{pid}/manual/export")
 def export_manual(pid: int, version: int = 0, format: str = "hwpx", db: Session = Depends(get_db)):
-    """업무매뉴얼 내려받기: format=hwpx(한글) | md(마크다운). version 을 비우면 가장 최근 판."""
+    """업무매뉴얼 내려받기: format=hwpx(한글) | md(마크다운). version 을 비우면 가장 최근 버전."""
     project = get_project_or_404(db, pid)
     row = _manual_or_404(db, pid, version)
     h = store.get(db, pid)

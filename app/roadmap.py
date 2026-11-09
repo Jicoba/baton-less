@@ -476,7 +476,7 @@ def check_review(db: Session) -> CheckResult:
 
 
 def check_handover_store(db: Session) -> CheckResult:
-    """데모 인수인계서의 판(버전) 기록과 판 비교."""
+    """데모 인수인계서의 버전 기록과 버전 비교."""
     from .handover import store
 
     p, skip = _demo(db)
@@ -487,7 +487,7 @@ def check_handover_store(db: Session) -> CheckResult:
         return CheckResult("warn", "데모 인수인계서가 아직 없습니다(앱을 다시 켜거나 데모를 다시 불러오세요).")
     first = store.revision(db, h, 1)
     d = store.diff(first.content, h.content) if first else {"summary": {}}
-    return CheckResult("ok", f"{store.STATUS_LABELS.get(h.status, h.status)} v{h.version_no} · 판 {h.version_no}개 · "
+    return CheckResult("ok", f"{store.STATUS_LABELS.get(h.status, h.status)} v{h.version_no} · 버전 {h.version_no}개 · "
                              f"v1→지금 바뀜 {d['summary'].get('changed', 0)} · 추가 {d['summary'].get('added', 0)} · "
                              f"삭제 {d['summary'].get('removed', 0)}")
 
@@ -635,7 +635,7 @@ def check_versions(db: Session) -> CheckResult:
 
 
 CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
-    "versions": ("판 비교 짝짓기", check_versions),
+    "versions": ("버전 비교 짝짓기", check_versions),
     "dates": ("일정 오탐 거르기", check_dates),
     "section_plan": ("섹션 구성 추천", check_section_plan),
     "db": ("DB · pgvector", check_db),
@@ -661,7 +661,7 @@ CHECKS: dict[str, tuple[str, Callable[[Session], CheckResult]]] = {
     "questions": ("전임자 질문함", check_questions),
     "llm_pii": ("외부 LLM 전송 가명처리", check_llm_pii),
     "handover": ("인수인계서 규칙 초안·출처", check_handover),
-    "handover_store": ("인수인계서 판·비교", check_handover_store),
+    "handover_store": ("인수인계서 버전·비교", check_handover_store),
     "verify": ("AI 문장 출처 대조", check_verify),
     "qa": ("질의응답(근거 발췌)", check_qa),
     "kinds": ("공식문서·개인메모 분류", check_kinds),

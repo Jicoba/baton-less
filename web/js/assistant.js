@@ -2,9 +2,9 @@
 //  ① 작업 현황 — 뒤에서 도는 작업(자료 처리·초안·매뉴얼·질의응답·요약…)과 최근에 끝난 작업. 작업은 화면을 떠나도 계속 돈다.
 //  ② 묻기·맡기기 — 지금 프로젝트 자료로 답한다(질의응답 화면과 같은 기록·같은 근거 대조). 인수인계서 초안·업무매뉴얼도 맡긴다.
 //     맡기는 일은 화면의 버튼과 같은 API 를 같은 기본값으로 부른다(결과 품질이 같다). 낱말로 알아들은 일은 바로 하지 않고
-//     확인 카드를 먼저 보인다 — 잘못 알아들어 판을 새로 만드는 일을 막는다. 섹션 고르기 같은 세부는 그 화면에서 한다.
+//     확인 카드를 먼저 보인다 — 잘못 알아들어 버전을 새로 만드는 일을 막는다. 섹션 고르기 같은 세부는 그 화면에서 한다.
 import { api } from "./api.js";
-import { aiName, aiOptions, answerHtml, capabilities, reviewer, showSource } from "./ai.js";
+import { AI_CHANGED, aiName, aiOptions, answerBy, answerHtml, capabilities, placeChip, reviewer, searchSummary, showSource, taskModel } from "./ai.js";
 import * as jobs from "./jobs.js";
 import { NAV_EVENT } from "./nav.js";
 import { $, $$, fmtDate, html, icon, mount, progressBar } from "./ui.js";
@@ -93,7 +93,14 @@ export function initAssistant({ project }) {
   window.addEventListener("popstate", moved);
   window.addEventListener(jobs.JOBS_EVENT, () => { updateFab(); if (open) draw(false); });
   window.addEventListener(jobs.JOB_ENDED, (e) => ended(e.detail));
+  // AI 설정(지금 쓰는 AI · 기능별 AI)을 바꾸면 저장해 둔 목록을 버리고 다시 읽는다 — '답: …' 이 설정 화면과 같게
+  window.addEventListener(AI_CHANGED, () => loadAI(true).then(() => { if (open) draw(true); }));
   updateFab();
+}
+
+// AI 목록·기능별 사용 가능 여부(ai.js 가 30초 동안 재사용하고, 설정을 바꾸면 버린다)
+async function loadAI(force = false) {
+  [caps, opts] = await Promise.all([capabilities(force).catch(() => caps), aiOptions(force).catch(() => opts)]);
 }
 
 function setOpen(on) {
@@ -105,6 +112,7 @@ function setOpen(on) {
   if (on) {
     hidePop();
     draw(true);
+    loadAI().then(() => { if (open) hint(); });  // 다른 탭·창에서 바꾼 AI 설정도 열 때 맞춘다
     (tab === "chat" && getProject() ? $("#as-q") : $(`#as-tab-${tab}`)).focus({ preventScroll: true });
   }
 }
@@ -277,7 +285,7 @@ async function loadHistory(pid) {
     t.history = list.slice(0, SHOWN_QA).reverse();
   } catch { /* 기록을 못 읽어도 새로 물을 수 있다 */ }
   t.loading = false;
-  if (!caps) [caps, opts] = await Promise.all([capabilities().catch(() => null), aiOptions().catch(() => null)]);
+  if (!caps || !opts) await loadAI();
   draw(false);
 }
 
@@ -306,8 +314,8 @@ function chatView(p, t) {
 }
 
 function qaEntry(p, a) {
-  const by = a.mode === "llm" ? `AI 답 · ${a.model_label}` : a.mode === "skip" ? "자료에 없음(AI 호출 안 함)"
-    : a.mode === "fallback" ? "AI 답 못 받음 → 근거 문장 발췌" : "근거 문장 발췌(AI 없이)";
+  const b = answerBy(a);
+  const how = searchSummary(a.trace);
   const cites = a.citations || [];
   return html`<div class="as-qa" data-qa="${a.id}">
     <div class="as-q">${a.question}</div>
@@ -315,7 +323,7 @@ function qaEntry(p, a) {
       <div class="as-a-text">${answerHtml(a.answer, cites)}</div>
       ${a.unverified?.length ? html`<div class="as-warn tiny"><b>검증 필요</b> — 근거에서 확인되지 않는 값: ${a.unverified.join(", ")}</div>` : ""}
       ${cites.length ? html`<div class="as-cites">${cites.slice(0, 4).map((c, k) => html`<button type="button" class="src-chip" data-cite="${k}" title="${c.quote || ""}"><b>${c.eid}</b>&nbsp;${(c.rel_path || c.label || "").split("/").pop()}</button>`)}${cites.length > 4 ? html`<span class="tiny faint">+${cites.length - 4}</span>` : ""}</div>` : ""}
-      <div class="as-a-foot tiny faint"><span>${by}</span>${a.found === false ? html`<span class="flag warn">자료에서 못 찾음</span>` : ""}<span class="spacer"></span><span>${ago(a.created_at)}</span></div>
+      <div class="as-a-foot tiny faint"><span title="${[b.title, how].filter(Boolean).join(" · ")}">${b.text}</span>${a.found === false ? html`<span class="flag warn">자료에서 못 찾음</span>` : ""}<span class="spacer"></span><span>${ago(a.created_at)}</span></div>
     </div></div>`;
 }
 
@@ -337,8 +345,7 @@ function pendingEntry(j) {
 // 맡기기 확인 카드: ask(고르기) → busy(보내는 중) → started(작업 진행 · 끝) | error
 function aiPick(c, feature, task) {
   const f = caps?.features?.[feature];
-  const key = opts?.tasks?.[task] || opts?.active;
-  const o = opts?.options?.find((x) => x.key === key && x.kind !== "none");
+  const o = taskModel(opts, task);
   const can = Boolean(f?.available && o);
   if (c.ai === undefined) c.ai = can ? "" : "none";
   return html`<label class="as-field"><span>쓸 AI</span><select class="select input" data-ai>
@@ -371,9 +378,9 @@ function cardView(p, c) {
       <div class="as-card-foot"><button type="button" class="btn sm primary" data-switch="${c.id}">초안부터 만들기</button><button type="button" class="btn sm" data-drop="${c.id}">그만두기</button></div></div>`;
   }
   const desc = c.kind === "draft"
-    ? (c.version ? `지금 v${c.version} 다음 판으로 모든 섹션을 다시 만듭니다. 사람이 고치거나 확인한 항목은 그대로 남습니다.` : "올린 자료로 첫 초안을 만듭니다. 모든 문장에 출처가 붙습니다.")
+    ? (c.version ? `지금 v${c.version} 다음 버전으로 모든 섹션을 다시 만듭니다. 사람이 고치거나 확인한 항목은 그대로 남습니다.` : "올린 자료로 첫 초안을 만듭니다. 모든 문장에 출처가 붙습니다.")
       + " AI 로 다듬을 때는 규칙 초안이 먼저 저장돼 바로 검토할 수 있습니다."
-    : "인수인계서로 후임자에게 맞춘 첫 주 할 일 · 달마다 할 일 · 꼭 챙길 점을 새 판으로 만듭니다. 이전 판은 남습니다.";
+    : "인수인계서로 후임자에게 맞춘 첫 주 할 일 · 달마다 할 일 · 꼭 챙길 점을 새 버전으로 만듭니다. 이전 버전은 남습니다.";
   return html`${said}<div class="as-card" data-card="${c.id}"><div class="as-card-h">${icon(c.kind === "draft" ? "book" : "guide")}<b>${head}</b></div>
     <div class="small muted">${desc}</div>
     ${c.kind === "manual" ? html`<label class="as-field"><span>후임자 상황</span><select class="select input" data-level>
@@ -386,13 +393,13 @@ function cardView(p, c) {
 
 async function addCard(p, kind, said = "") {
   const t = thread(p.id);
-  if (!caps || !opts) [caps, opts] = await Promise.all([capabilities(true).catch(() => null), aiOptions(true).catch(() => null)]);
+  await loadAI(true);
   const c = { id: ++cardSeq, kind, said, at: new Date().toISOString(), state: "ask", level: "new" };
-  try {  // 지금 판 번호 · 초안이 있는지(다른 화면에서 막 만든 초안도 보이게 늘 새로 읽는다)
+  try {  // 지금 버전 번호 · 초안이 있는지(다른 화면에서 막 만든 초안도 보이게 늘 새로 읽는다)
     const fresh = await api.get(`/projects/${p.id}`);
     c.version = fresh.handover?.version_no || 0;
     if (kind === "manual") c.handover = Boolean(fresh.handover);
-  } catch { /* 판 번호 없이 묻는다 */ }
+  } catch { /* 버전 번호 없이 묻는다 */ }
   t.cards.push(c);
   draw(true);
 }
@@ -431,11 +438,14 @@ function bindChat(body, p, t) {
   });
 }
 
+// 질문에 답할 AI: 기능별 AI(질의응답) → 지금 쓰는 AI. 설정 화면 · 질의응답 화면의 '쓸 AI' 와 같은 값이다
 function hint() {
+  if (!caps || !opts) return mount($("#as-hint"), "답: 쓸 AI 를 확인하는 중…");  // 아직 못 읽었을 때 'AI 없이'로 잘못 보이지 않게
   const f = caps?.features?.qa;
   const key = opts?.tasks?.qa || opts?.active;
-  const o = opts?.options?.find((x) => x.key === key && x.kind !== "none");
-  mount($("#as-hint"), f?.available && o ? html`답: ${aiName(o)}`
+  const o = taskModel(opts, "qa");
+  const own = o && opts?.active !== o.key;  // 질의응답만 다른 AI 를 쓰도록 정함
+  mount($("#as-hint"), f?.available && o ? html`답: ${placeChip(o)}${aiName(o)}${own ? html` <a href="/settings" title="AI 설정 → 기능별 AI 에서 질의응답에 따로 고른 AI">(기능별 AI)</a>` : ""}`
     : html`답: AI 없이 근거 문장 발췌${f && !f.available && key && key !== "none" ? html` — 고른 AI 를 지금 쓸 수 없습니다. <a href="/settings">AI 설정</a>` : ""}`);
 }
 
@@ -453,7 +463,7 @@ async function submit() {
 }
 
 async function ask(p, question) {
-  if (!caps || !opts) [caps, opts] = await Promise.all([capabilities(true).catch(() => null), aiOptions(true).catch(() => null)]);
+  await loadAI();
   // 고른 AI 를 쓸 수 없으면 근거 문장 발췌로 답하고 그렇게 적는다(아래 안내 줄) — 조용히 바꾸지 않는다
   const profile = caps?.features?.qa?.available ? null : "none";
   const t = thread(p.id);

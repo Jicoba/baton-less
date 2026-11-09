@@ -4,7 +4,7 @@
 //   LLM 서버가 다른 PC 면(주소가 127.0.0.1 이 아니면) 외부 API 처럼 개인정보를 가명처리해 보낸다(config.yaml mypc.external: auto).
 //   그 아래 '이 PC 진단'은 CPU·메모리·GPU·디스크로 검색 모델·OCR·글쓰기 AI 를 권하고, OCR 엔진을 고르고 받는다(app/sysinfo.py).
 import { api, waitJob } from "../api.js";
-import { aiOptions, capabilities } from "../ai.js";
+import { PLACES, aiChanged, byPlace, placeChip, placeOf } from "../ai.js";
 import { $, $$, fmtNum, html, icon, mount, progressBar, toast } from "../ui.js";
 import { go } from "../nav.js";
 
@@ -50,7 +50,7 @@ export async function render(main) {
 
   async function reload() {
     st = await api.get("/settings/ai");
-    await Promise.all([aiOptions(true), capabilities(true)]);
+    aiChanged();  // 도우미 · 왼쪽 아래 상태 · 다른 화면이 저장해 둔 AI 목록을 버리고 다시 읽는다(고른 AI 가 화면마다 같게)
     window.dispatchEvent(new CustomEvent("baton:status"));
     if (!stopped) draw();
   }
@@ -179,9 +179,14 @@ export async function render(main) {
       summary: "문서 하나를 근거 번호와 함께 요약", classify: "규칙이 애매한 문서만 공식문서·개인메모 등으로 판정",
       facts: "상용 API 로 초안을 쓸 때 경량 모델이 자료를 넓게 읽어 사실만 뽑음(비용 절감·더 넓게 읽기)" };
     const src = { screen: "화면에서 고름", config: "설정 파일(llm.tasks)", active: "지금 쓰는 AI 따름", light: "지금 쓰는 AI 의 경량 모델" };
+    const cur = st.profiles.find((p) => p.active && p.kind !== "none");
+    const other = st.tasks.filter((t) => t.profile !== st.active && t.profile !== cur?.light);
     return html`<div class="card" style="margin-top:20px">
       <div class="card-head"><h2>기능별 AI</h2><span class="spacer"></span><a class="small" href="/" id="lab-link">기능 시험실에서 재어 보기 →</a></div>
-      <p class="small muted" style="margin:0 0 10px">비워 두면 위에서 고른 AI 를 씁니다. 쓸 수 없는 AI 는 고를 수 없고, 고른 AI 를 쓸 수 없게 되면 그 기능은 '제한'으로 표시됩니다.</p>
+      <p class="small muted" style="margin:0 0 6px">비워 두면 위에서 고른 AI(${cur ? html`<b>${cur.name} · ${cur.place}</b>` : "AI 없이"})를 씁니다. 쓸 수 없는 AI 는 고를 수 없고, 고른 AI 를 쓸 수 없게 되면 그 기능은 '제한'으로 표시됩니다.
+        ${other.length ? html`<b>지금 ${other.length}개 기능(${other.map((t) => t.label).join(" · ")})은 다른 AI 를 씁니다</b> — 도우미와 각 화면의 '쓸 AI' 에도 그 AI 가 보입니다.` : ""}</p>
+      <div class="row tiny muted" style="margin:0 0 10px">도는 곳: ${Object.entries(PLACES).map(([k, v]) => html`<span class="ai-place ${k}">${v.tag}</span>`)}
+        <span>외부 API 는 개인정보를 가명으로 바꿔 보내고 사용료가 들며, 이 PC 는 자료가 밖으로 나가지 않습니다.</span></div>
       <div class="task-grid">${st.tasks.map((t) => {
         const f = st.capabilities.features[t.key];
         // 초안과 같은 외부 API 를 고르면 사실표로 줄일 까닭이 없어 앱이 이 단계를 건너뛴다(handover/factsheet.py) — 고른 것이 그대로 쓰인다고 오해하지 않게
@@ -195,12 +200,13 @@ export async function render(main) {
         <div><b>${t.label}</b> ${f ? html`<span class="flag ${f.available ? "muted" : "fail"}">${f.available ? "사용 가능" : "제한"}</span>` : ""}<div class="tiny muted">${hint[t.key] || ""}</div>
           ${skipped ? html`<div class="tiny" style="color:var(--warn)">초안과 같은 AI 라 이 단계는 건너뜁니다. 초안 AI 가 원문을 바로 읽어 씁니다.</div>` : ""}
           ${light && !skipped ? html`<div class="tiny" style="color:var(--warn)">많이 읽고 짧게 쓰는 일이라 같은 회사의 경량 모델(${light.name})로도 충분하고 사용료가 훨씬 적습니다(목록에서 고름).</div>` : ""}</div>
-        <select class="select input" data-task="${t.key}" aria-label="${t.label}에 쓸 AI" ${st.can_edit ? "" : "disabled"}>
+        <select class="select input ai-select" data-task="${t.key}" data-place="${placeOf(chosen)}" aria-label="${t.label}에 쓸 AI" ${st.can_edit ? "" : "disabled"}>
           <option value="" ${t.source !== "screen" ? "selected" : ""}>${t.source === "light" ? "자동(경량 모델)" : "지금 쓰는 AI 따름"}${t.config ? ` (설정 파일: ${t.config})` : ""}</option>
           <option value="none" ${t.source === "screen" && t.profile === "none" ? "selected" : ""}>AI 없이(규칙 기반)</option>
-          ${usable.map((p) => html`<option value="${p.key}" ${t.source === "screen" && t.profile === p.key ? "selected" : ""}>${p.name} · ${p.place}</option>`)}
+          ${byPlace(usable).map(([k, list]) => html`<optgroup label="${PLACES[k].group}">${list.map((p) => html`
+            <option value="${p.key}" ${t.source === "screen" && t.profile === p.key ? "selected" : ""}>${p.name} · ${p.place}</option>`)}</optgroup>`)}
         </select>
-        <span class="tiny faint">${src[t.source]} · 지금: ${((p) => (p && p.kind !== "none" ? `${p.name} · ${p.place}` : "AI 없이"))(st.profiles.find((p) => p.key === t.profile))}</span>
+        <span class="tiny faint task-now">${placeChip(chosen)}<span>${src[t.source]} · 지금: ${chosen && chosen.kind !== "none" ? `${chosen.name} · ${chosen.place}` : "AI 없이"}</span></span>
       </div>`;
       })}</div>
     </div>`;

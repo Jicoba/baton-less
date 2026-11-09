@@ -1,4 +1,4 @@
-"""인수인계서: 규칙 초안(출처·충돌·누락 표시) → 검토 저장 → 승인·게시 → 판 비교·복원 → 내보내기 → 달력 · 질의응답 · 업무매뉴얼.
+"""인수인계서: 규칙 초안(출처·충돌·누락 표시) → 검토 저장 → 승인·게시 → 버전 비교·복원 → 내보내기 → 달력 · 질의응답 · 업무매뉴얼.
 
 AI 경로는 app.llm.generate 를 가짜로 바꿔 근거 번호 → 출처, 숫자 대조('검증 필요')를 확인한다(외부 API 를 부르지 않는다).
 """
@@ -116,7 +116,7 @@ def test_review_approve_publish_diff_restore(client, project):
     assert hwpx.status_code == 200
     with zipfile.ZipFile(io.BytesIO(hwpx.content)) as zf:
         xml = "".join(zf.read(n).decode("utf-8", "ignore") for n in zf.namelist() if n.endswith(".xml"))
-    assert "사무 인계·인수서" in xml and "전임자 확인: 11월 첫 주까지" in xml and "출처" in xml  # 게시판 내용
+    assert "사무 인계·인수서" in xml and "전임자 확인: 11월 첫 주까지" in xml and "출처" in xml  # 게시한 버전의 내용
     md = client.get(f"/api/projects/{project}/handover/export", params={"format": "md"}).text
     assert md.startswith("# 사무 인계·인수서") and "출처:" in md
 
@@ -205,7 +205,7 @@ def test_docsys_connector_import(client):
 
 
 def test_regenerate_keeps_human_work_and_stale_saves(client, project):
-    """다시 만들어도 사람이 고치거나 확인한 항목은 남는다. 옛 판으로 저장하면 — 그사이 초안 생성만 있었으면 합쳐 저장하고,
+    """다시 만들어도 사람이 고치거나 확인한 항목은 남는다. 옛 버전으로 저장하면 — 그사이 초안 생성만 있었으면 합쳐 저장하고,
     사람이 저장했으면 409(나중 저장이 앞 저장을 덮어쓰지 않게)."""
     h = client.get(f"/api/projects/{project}/handover").json()
     if not h.get("exists"):
@@ -242,7 +242,7 @@ def test_regenerate_keeps_human_work_and_stale_saves(client, project):
 
 
 def test_ai_generate_saves_rules_draft_first(client, project, monkeypatch):
-    """AI 를 고르면 규칙 초안을 먼저 판으로 남기고(바로 검토), AI 결과는 끝나면 새 판으로 합친다."""
+    """AI 를 고르면 규칙 초안을 먼저 버전으로 남기고(바로 검토), AI 결과는 끝나면 새 버전으로 합친다."""
     def fake_generate(prompt=None, *, system="", schema=None, profile=None, task="", project_id=None, **kw):
         assert "month" not in schema["properties"]["items"]["items"]["properties"]  # 일정이 아닌 섹션은 시기 칸 없음
         data = {"items": [{"text": "위탁운영사 강사 섭외 진행 상황 확인 필요함", "evidence": ["E1"], "certainty": "high"}],
@@ -381,7 +381,7 @@ def test_handover_hwpx_official_layout():
 
 
 def test_saving_after_publish_keeps_acknowledgement_possible(client):
-    """게시 뒤 정보만 고쳐도 상태가 그대로이고, 내용을 고쳐도 후임자는 게시한 판으로 인수 확인을 끝낼 수 있다."""
+    """게시 뒤 정보만 고쳐도 상태가 그대로이고, 내용을 고쳐도 후임자는 게시한 버전으로 인수 확인을 끝낼 수 있다."""
     pid = client.post("/api/projects", json={"name": "게시 뒤 저장"}).json()["id"]
     memo = "# 업무 메모\n- 꼭 챙길 것: 매월 말일 실적 입력\n- 시설관리과 박지훈 주무관 031-8000-2314\n"
     client.post(f"/api/projects/{pid}/files", files=[("files", ("m.md", memo.encode("utf-8"))), ("paths", (None, "m.md"))])
@@ -401,7 +401,7 @@ def test_saving_after_publish_keeps_acknowledgement_possible(client):
     # 인계·인수 정보만 저장 → 게시 상태 그대로
     h = client.put(f"/api/projects/{pid}/handover", json=body(h, info={**h["info"], "successor": "이하늘"})).json()
     assert h["status"] == "published" and h["info"]["successor"] == "이하늘"
-    # 내용을 고침 → 검토 중, 후임자 화면은 게시한 판 그대로
+    # 내용을 고침 → 검토 중, 후임자 화면은 게시한 버전 그대로
     edited = body(h)
     edited["sections"][0]["items"][0]["text"] += " (고침)"
     h = client.put(f"/api/projects/{pid}/handover", json=edited).json()

@@ -1,10 +1,10 @@
 // ④ 인수인계서: 초안 만들기(규칙 · LLM 서버 · 외부 LLM API) → 항목 검토·수정(출처 확인) → 승인 → 후임자에게 게시
-//    → 판 기록(비교·복원) → 내려받기(한글 HWPX · 마크다운). 섹션마다 AI 검토(출처 대조 제안),
-//    같은 망의 다른 PC 에서 새 판을 저장하면 알려 준다(덮어쓰기는 서버가 base_version 으로 막는다).
+//    → 버전 기록(비교·복원) → 내려받기(한글 HWPX · 마크다운). 섹션마다 AI 검토(출처 대조 제안),
+//    같은 망의 다른 PC 에서 새 버전을 저장하면 알려 준다(덮어쓰기는 서버가 base_version 으로 막는다).
 //    화면: 왼쪽 섹션 목록 + 오른쪽은 한 번에 하나(한눈에 보기 · 확인할 곳 · 섹션 하나) — 내용은 유형에 맞게(달력·표·명함·폴더).
 //    계산은 handover_model.js(DOM 없음).
 import { api, waitJob } from "../api.js";
-import { aiOptions, aiSelect, capabilities, picksAI, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
+import { aiOptions, aiSelect, bindAiSelect, capabilities, picksAI, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
 import { docStyleDialog, docStyleLine } from "../docstyle.js";
 import { handoffDialog, packageDialog } from "../handoff.js";
 import * as jobs from "../jobs.js";
@@ -21,7 +21,7 @@ const FLAG = {
 };
 const ORIGIN = { llm: ["info", "AI"], user: ["ok", "직접 작성"] };
 const KIND_LABEL = { official: "공식 문서", reference: "참고 자료", email: "업무 메일", memo: "개인 메모", external: "외부 자료", unknown: "미분류" };
-const EDIT_AFTER_PUBLISH = "이미 후임자에게 게시한 인수인계서입니다.\n\n계속하면 '검토 중'으로 돌아갑니다. 후임자 화면은 다시 승인·게시할 때까지 지금 게시한 판 그대로입니다.\n\n이어받은 분(후임자)이라면 [취소]를 누르고 후임자 홈을 쓰세요.";
+const EDIT_AFTER_PUBLISH = "이미 후임자에게 게시한 인수인계서입니다.\n\n계속하면 '검토 중'으로 돌아갑니다. 후임자 화면은 다시 승인·게시할 때까지 지금 게시한 버전 그대로입니다.\n\n이어받은 분(후임자)이라면 [취소]를 누르고 후임자 홈을 쓰세요.";
 const STATUS = { draft: ["muted", "초안"], in_review: ["warn", "검토 중"], approved: ["ok", "승인"], published: ["info", "게시"],
   acknowledged: ["ok", "인수 확인"] };
 const INFO = [["org", "기관"], ["dept", "부서"], ["task", "담당 업무"], ["predecessor", "전임자(인계자)"], ["successor", "후임자(인수자)"], ["witness", "입회자(감독자)"], ["date", "인계일"]];
@@ -81,7 +81,7 @@ export async function render(main, { project, refreshNav, query, saved, keepView
           <button class="btn" id="plan" title="이 업무에 맞는 섹션을 고르거나 직접 더합니다">섹션 구성</button>
           <button class="btn" id="doc-style" title="한글 파일의 글꼴·크기·앞 기호(□ - *) — 기관 양식을 올려 맞출 수 있습니다">한글 서식</button>
           ${h.exists ? html`
-            <button class="btn" id="history">판 기록 ${h.revisions.length}</button>
+            <button class="btn" id="history">버전 기록 ${h.revisions.length}</button>
             <button class="btn" id="downloads" title="인수인계서(한글·마크다운) · 업무 달력 · 연락망 · 완료 보고 · 옮기기 파일">내려받기</button>` : ""}
           <button class="btn primary" id="generate">${h.exists ? "다시 만들기" : "초안 만들기"}</button>
         </div>
@@ -282,7 +282,7 @@ export async function render(main, { project, refreshNav, query, saved, keepView
         ${by ? html`<span class="badge info" title="${sec.generated_by}">AI · ${by}</span>` : html`<span class="badge muted" title="자료의 문장·표·날짜를 AI 없이 그대로 정리했습니다">자동 정리</span>`}
         ${meta.core === false ? html`<span class="badge outline" title="이 자료에 맞춰 더한 섹션입니다. [섹션 구성]에서 끌 수 있습니다">업무별</span>` : ""}
         <div class="right">
-          <button class="btn ghost sm" data-review="${sec.key}" title="항목을 출처 원문과 대조해 맞지 않는 곳·고칠 문장을 제안합니다(저장된 판 기준)">${caps?.features?.review?.available ? "AI 검토" : "숫자·날짜 대조"}</button>
+          <button class="btn ghost sm" data-review="${sec.key}" title="항목을 출처 원문과 대조해 맞지 않는 곳·고칠 문장을 제안합니다(저장된 버전 기준)">${caps?.features?.review?.available ? "AI 검토" : "숫자·날짜 대조"}</button>
           ${meta.title ? html`<button class="btn ghost sm" data-regen="${sec.key}" title="이 섹션만 다시 만듭니다(다른 섹션은 그대로)">이 섹션 다시 만들기</button>` : ""}
         </div>
       </div>
@@ -475,7 +475,7 @@ export async function render(main, { project, refreshNav, query, saved, keepView
   function openInfo(focus = "") {
     drawer("인계·인수 정보", (body, close) => {
       mount(body, html`<div class="stack" style="gap:12px">
-        <p class="small muted">한글 문서의 머리말과 서명란에 들어갑니다. 고친 뒤 [저장]하면 새 판으로 남습니다.</p>
+        <p class="small muted">한글 문서의 머리말과 서명란에 들어갑니다. 고친 뒤 [저장]하면 새 버전으로 남습니다.</p>
         ${INFO.map(([k, l]) => html`<div class="field"><label for="info-${k}">${l}</label><input class="input" id="info-${k}" data-info="${k}" value="${info[k] || ""}" type="${k === "date" ? "date" : "text"}"></div>`)}
         <button type="button" class="btn" id="info-done">닫기</button></div>`);
       $$("[data-info]", body).forEach((el) => (el.oninput = () => { info[el.dataset.info] = el.value; markDirty(); }));
@@ -642,6 +642,7 @@ export async function render(main, { project, refreshNav, query, saved, keepView
         <div id="rv-job"></div><div id="rv-out" class="stack" style="gap:6px"></div>
         <div class="foot"><button class="btn" id="rv-close">닫기</button></div></div>`);
       $("#rv-close", body).onclick = closeAll;
+      bindAiSelect($("#rv-ai", body), opts, "review");
       // 검토는 작업으로 돈다 — 창을 닫거나 화면을 옮겨도 계속하고, 도우미의 [결과 보기](?review=번호)로 이 창을 다시 연다
       const watch = async (job) => {
         const btn = $("#rv-run", body);
@@ -694,11 +695,11 @@ export async function render(main, { project, refreshNav, query, saved, keepView
       redrawSections();
       b.disabled = true;
       b.textContent = "고침(저장 전)";
-      toast("항목을 고쳤습니다. [저장]하면 새 판으로 남습니다.");
+      toast("항목을 고쳤습니다. [저장]하면 새 버전으로 남습니다.");
     }));
   }
 
-  // ───────── 같은 망의 다른 PC 에서 저장한 새 판 알림 ─────────
+  // ───────── 같은 망의 다른 PC 에서 저장한 새 버전 알림 ─────────
   let jobRunning = false;
   let headTimer = null;
   async function watchHead() {
@@ -708,10 +709,10 @@ export async function render(main, { project, refreshNav, query, saved, keepView
       const head = await api.get(`/projects/${pid}/handover/head`);
       const box = $("#remote");
       if (box && h?.exists && head.exists && head.version_no !== h.version_no && !jobRunning) {
-        mount(box, html`<div class="notice warn small" style="margin-bottom:12px">다른 곳에서 새 판 <b>v${head.version_no}</b>을(를) 남겼습니다
+        mount(box, html`<div class="notice warn small" style="margin-bottom:12px">다른 곳에서 새 버전 <b>v${head.version_no}</b>을(를) 남겼습니다
           (${head.author || "이름 없음"} · ${fmtDate(head.at)}).${dirty ? " 지금 고친 내용을 저장하면 덮어쓰지 않도록 다시 불러오라고 묻습니다." : ""}
-          <button class="btn sm" id="remote-load" style="margin-left:6px">새 판 불러오기</button></div>`);
-        $("#remote-load").onclick = () => { if (!dirty || confirm("저장하지 않은 수정을 버리고 새 판을 불러올까요?")) load(); };
+          <button class="btn sm" id="remote-load" style="margin-left:6px">새 버전 불러오기</button></div>`);
+        $("#remote-load").onclick = () => { if (!dirty || confirm("저장하지 않은 수정을 버리고 새 버전을 불러올까요?")) load(); };
       } else if (box) mount(box, "");
     } catch { /* 연결이 잠깐 끊겨도 다음에 다시 본다 */ }
     headTimer = setTimeout(watchHead, 15000);
@@ -768,11 +769,11 @@ export async function render(main, { project, refreshNav, query, saved, keepView
       const merged = (saved.revisions?.[0]?.comment || "").includes("AI 초안과 합쳐");
       toast(merged ? "AI 가 다듬은 초안에 고친 내용을 합쳐 저장했습니다."
         : !edited ? "인계·인수 정보를 저장했습니다."
-          : h.published_version ? `저장했습니다. 후임자 화면은 다시 승인·게시할 때까지 v${h.published_version} 그대로입니다.` : "저장했습니다(새 판이 남았습니다).");
+          : h.published_version ? `저장했습니다. 후임자 화면은 다시 승인·게시할 때까지 v${h.published_version} 그대로입니다.` : "저장했습니다(새 버전이 남았습니다).");
       await load();
     } catch (err) {
       btn.disabled = false;
-      if (err.status === 409 && confirm(`${err.message}\n\n지금 판을 다시 불러올까요? (저장하지 않은 수정은 사라집니다)`)) return load();
+      if (err.status === 409 && confirm(`${err.message}\n\n지금 버전을 다시 불러올까요? (저장하지 않은 수정은 사라집니다)`)) return load();
       toast(err.message, true);
     }
   }
@@ -793,7 +794,7 @@ export async function render(main, { project, refreshNav, query, saved, keepView
       override = await approveDialog(ready);
       if (override === null) return;
     }
-    if (action === "publish" && !confirm("후임자 화면(업무 달력·질의응답·업무매뉴얼)에 이 판을 게시합니다.")) return;
+    if (action === "publish" && !confirm("후임자 화면(업무 달력·질의응답·업무매뉴얼)에 이 버전을 게시합니다.")) return;
     try {
       await api.post(`/projects/${pid}/handover/status`, { action, author: name, base_version: h.version_no, override });
       toast({ approve: "승인했습니다.", publish: "후임자에게 게시했습니다.", reopen: "검토를 다시 열었습니다." }[action]);
@@ -815,7 +816,7 @@ export async function render(main, { project, refreshNav, query, saved, keepView
               <button type="button" class="hit-pick" data-go="${i}"><div class="small"><b>${b.section_title}</b>
                 ${b.flags.map((f) => html` <span class="badge ${FLAG[f]?.[0] || "muted"}">${FLAG[f]?.[1] || f}</span>`)}</div>
                 <div class="tiny muted">${b.text}</div></button>`)}</div>
-            <div class="field"><label for="ap-reason">그래도 지금 승인하려면 사유를 적으세요(판 기록과 한글 문서에 남습니다)</label>
+            <div class="field"><label for="ap-reason">그래도 지금 승인하려면 사유를 적으세요(버전 기록과 한글 문서에 남습니다)</label>
               <input class="input" id="ap-reason" maxlength="300" placeholder="예: 충돌한 기한은 후임자와 함께 확인 예정"></div>`
           : html`<div class="notice ok small">확인할 곳(검증 필요·충돌·누락)이 모두 정리되었습니다.</div>`}
           <div class="tiny muted">참고: 확인함 표시 안 한 항목 ${w.unconfirmed}개 · 검토 완료 안 한 섹션 ${w.unreviewed_sections.length}개 · 출처 없는 자동 항목 ${w.uncited}개${w.stale ? ` · 원문이 바뀐 출처가 있는 항목 ${w.stale}개` : ""}${ready.questions_open ? ` · 답 기다리는 질문 ${ready.questions_open}개` : ""}</div>
@@ -873,11 +874,11 @@ export async function render(main, { project, refreshNav, query, saved, keepView
             <div class="info-grid" style="margin-top:8px">${INFO.map(([k, l]) => html`<div class="field"><label>${l}</label><input class="input" data-ginfo="${k}" value="${info[k] || ""}" type="${k === "date" ? "date" : "text"}"></div>`)}</div></details>`}
         ${h.exists ? html`<label class="check small"><input type="checkbox" id="gen-keep" checked> 고치거나 확인한 항목은 그대로 두기</label>
           <label class="check small" title="같은 자료·같은 AI 면 저장한 응답을 다시 써서 사용료가 들지 않습니다. 다른 결과를 받아 보려면 켜세요."><input type="checkbox" id="gen-fresh"> 상용 API 를 새로 부르기(사용료가 다시 듭니다)</label>
-          <div class="notice small">지금 내용은 판 기록에 남아 있어 언제든 복원할 수 있습니다. AI 를 고르면 자동 정리한 초안이 먼저 나오고, AI 가 다듬는 사이에도 검토할 수 있습니다.</div>` : ""}
+          <div class="notice small">지금 내용은 버전 기록에 남아 있어 언제든 복원할 수 있습니다. AI 를 고르면 자동 정리한 초안이 먼저 나오고, AI 가 다듬는 사이에도 검토할 수 있습니다.</div>` : ""}
         <div class="foot"><button type="button" class="btn" id="gen-cancel">취소</button><button class="btn primary">만들기</button></div>
       </form>`);
       const note = () => {
-        const v = $("#gen-ai", body).value || opts.active;
+        const v = $("#gen-ai", body).value || opts.tasks?.draft || opts.active;  // 비우면 기능별 AI(초안) → 지금 쓰는 AI
         const o = opts.options.find((x) => x.key === v);
         const txt = !picksAI($("#gen-ai", body).value, opts, "draft") || !o || o.kind === "none" ? "자료에서 찾은 문장·표·날짜·연락처를 그대로 정리합니다(몇 초 · AI 없이)."
           : o.kind === "api" ? "외부 API 로는 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 답에서 되돌립니다. 섹션을 함께 보내 1분 안팎 걸립니다(사용료 발생)."
@@ -887,6 +888,7 @@ export async function render(main, { project, refreshNav, query, saved, keepView
         $("#gen-ai-note", body).textContent = txt;
       };
       $("#gen-ai", body).onchange = note;
+      bindAiSelect($("#gen-ai", body), opts, "draft");
       note();
       $$("[data-gsec]", body).forEach((c) => (c.closest("label").onclick = (e) => { e.preventDefault(); c.checked = !c.checked; c.closest("label").classList.toggle("on", c.checked); }));
       $("#gen-cancel", body).onclick = close;
@@ -988,7 +990,7 @@ export async function render(main, { project, refreshNav, query, saved, keepView
     ];
     modal("내려받기", (body, close) => {
       mount(body, html`<div class="stack" style="gap:8px">
-        <div class="small muted">${h.published_version ? `게시한 판 v${h.published_version} 기준입니다(인수인계서 한글·마크다운은 지금 판 v${h.version_no}).` : `지금 판 v${h.version_no} 기준입니다(아직 게시 전).`}</div>
+        <div class="small muted">${h.published_version ? `게시한 버전 v${h.published_version} 기준입니다(인수인계서 한글·마크다운은 지금 버전 v${h.version_no}).` : `지금 버전 v${h.version_no} 기준입니다(아직 게시 전).`}</div>
         <div id="dl-style"></div>
         <button type="button" class="hit-pick" id="dl-move" style="text-align:left"><div class="small"><b>후임자 PC 로 옮기는 파일 — 옮기기 파일(.baton.zip)</b></div><div class="tiny muted">후임자가 프로그램에서 이어 씁니다. 원본·개인정보가 함께 담깁니다</div></button>
         ${files.map(([href, label, desc]) => html`<a class="hit-pick" href="${href}"><div class="small"><b>${label}</b></div><div class="tiny muted">${desc}</div></a>`)}
@@ -999,13 +1001,13 @@ export async function render(main, { project, refreshNav, query, saved, keepView
     });
   }
 
-  // ───────── 판 기록 · 비교 · 복원 ─────────
+  // ───────── 버전 기록 · 비교 · 복원 ─────────
   function historyDialog() {
-    modal("판 기록", (body, close) => {
+    modal("버전 기록", (body, close) => {
       mount(body, html`<div class="stack" style="gap:10px">
-        <div class="small muted">생성·저장·승인·게시·복원 때마다 그때의 내용 전체를 남깁니다. 지금 내용과 비교하거나 이전 판으로 되돌릴 수 있습니다.
+        <div class="small muted">생성·저장·승인·게시·복원 때마다 그때의 내용 전체를 남깁니다. 지금 내용과 비교하거나 이전 버전으로 되돌릴 수 있습니다.
           <a href="/p/${pid}/versions?doc=handover" data-close-hist>모델별 차이를 나란히 보기 →</a></div>
-        <div class="table-wrap"><table class="tbl"><thead><tr><th>판</th><th>한 일</th><th>누가</th><th>언제</th><th></th></tr></thead><tbody>
+        <div class="table-wrap"><table class="tbl"><thead><tr><th>버전</th><th>한 일</th><th>누가</th><th>언제</th><th></th></tr></thead><tbody>
           ${h.revisions.map((r) => html`<tr><td><b>v${r.version_no}</b>${r.version_no === h.published_version ? html` <span class="badge info">게시</span>` : ""}</td>
             <td class="small">${r.action_label}<div class="tiny faint">${r.comment}</div><div class="tiny muted">${(r.models || []).map((m) => m.label).join(" + ")}</div></td><td class="small">${r.author || "-"}</td>
             <td class="tiny nowrap">${fmtDate(r.created_at)}</td>
@@ -1022,7 +1024,7 @@ export async function render(main, { project, refreshNav, query, saved, keepView
         mount($("#diff-box", body), diffView(d));
       }));
       $$("[data-restore]", body).forEach((b) => (b.onclick = async () => {
-        if (!confirm(`v${b.dataset.restore} 판으로 되돌릴까요? 지금 내용도 판 기록에 남습니다.`)) return;
+        if (!confirm(`v${b.dataset.restore} 버전으로 되돌릴까요? 지금 내용도 버전 기록에 남습니다.`)) return;
         try {
           await api.post(`/projects/${pid}/handover/restore`, { version_no: Number(b.dataset.restore), author: reviewer() });
           close();

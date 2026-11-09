@@ -217,7 +217,7 @@ def build(title: str, info: dict, content: dict, version: str, *, flag_labels: d
            (f"원문과 대조할 곳 {flagged}개" if flagged else "원문과 대조할 곳은 없습니다", "td_flag" if flagged else "box"),
            ("는 [검증 필요]·[충돌]·[불확실]로 표시했습니다." if flagged else ".", "box")])
     w.para("", "note", line=100, after=6)
-    rows = [[label, info.get(k, "") or "-"] for k, label in info_rows] + [["판", version]]
+    rows = [[label, info.get(k, "") or "-"] for k, label in info_rows] + [["버전", version]]
     half = (len(rows) + 1) // 2
     grid = [[*rows[i], *(rows[i + half] if i + half < len(rows) else ["", ""])] for i in range(half)]
     w.table(grid, [2, 4, 2, 4], header=False, shade=w.label_shade([(r, c) for r in range(half) for c in (0, 2)]))

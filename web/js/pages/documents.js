@@ -50,7 +50,7 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
         <p class="sub">업무 폴더를 통째로 올리면 하위 파일(한글·PDF·엑셀·워드·ODT·PPTX·텍스트·메일·그림)의 내용을 읽고, 개인정보를 찾고, 검색을 준비합니다.</p>
       </div>
       <div class="actions">
-        <button class="btn" id="move-pkg" title="원본·인수인계서(판 기록)·질의응답·질문함을 한 파일(.baton.zip)로 — 후임자 PC 의 [전임자에게 받은 파일 열기]로 엽니다">다른 PC 로 옮기기</button>
+        <button class="btn" id="move-pkg" title="원본·인수인계서(버전 기록)·질의응답·질문함을 한 파일(.baton.zip)로 — 후임자 PC 의 [전임자에게 받은 파일 열기]로 엽니다">다른 PC 로 옮기기</button>
         <a class="btn" href="/api/projects/${pid}/markdown?deid=true" title="표·제목을 살린 글 파일(.md, 개인정보 가림) — 다른 AI 도구에 넣거나 읽기 좋게">개인정보 가린 글 묶음(ZIP)</a>
         <button class="btn" id="reprocess" title="모든 문서를 처음부터 다시 추출합니다">전체 다시 처리</button>
         <button class="btn danger" id="delete-project">프로젝트 삭제</button>

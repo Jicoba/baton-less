@@ -1,4 +1,4 @@
-// 판 비교: 같은 자료로 만든 두 판을 나란히 놓고, 모델이나 사람의 수정에 따라 무엇이 달라졌는지 본다(인수인계서 · 업무매뉴얼)
+// 버전 비교: 같은 자료로 만든 두 버전을 나란히 놓고, 모델이나 사람의 수정에 따라 무엇이 달라졌는지 본다(인수인계서 · 업무매뉴얼)
 import { api } from "../api.js";
 import { showSource, sourceChips } from "../ai.js";
 import { setUrl } from "../nav.js";
@@ -15,7 +15,7 @@ const optionLabel = (v) => `v${v.version_no} · ${v.main_model.label}${v.models.
 const flagCount = (v) => Object.values(v.stats.flags || {}).reduce((n, x) => n + x, 0);
 const pct = (n, total) => (total ? `${Math.round((100 * n) / total)}%` : "-");
 
-/** 비교할 두 판의 기본값: B 는 가장 최근 판, A 는 B 와 모델이 다른 가장 가까운 판(없으면 바로 앞 판) */
+/** 비교할 두 버전의 기본값: B 는 가장 최근 버전, A 는 B 와 모델이 다른 가장 가까운 버전(없으면 바로 앞 버전) */
 export function defaultPair(list, a, b) {
   const has = (n) => list.some((v) => v.version_no === n);
   const right = has(b) ? list.find((v) => v.version_no === b) : list[0];
@@ -27,7 +27,7 @@ export function defaultPair(list, a, b) {
   return [pick ? pick.version_no : right.version_no, right.version_no];
 }
 
-/** 판 목록을 대표 모델별로 묶는다(최근 판이 앞): 모델끼리 바로 고르는 카드 */
+/** 버전 목록을 대표 모델별로 묶는다(최근 버전이 앞): 모델끼리 바로 고르는 카드 */
 export function modelGroups(list) {
   const groups = new Map();
   for (const v of list) {
@@ -82,8 +82,8 @@ export async function render(main, { project, query }) {
   function readout(r) {
     const s = r.summary;
     const total = s.same + s.changed + s.only_a + s.only_b;
-    if (!total) return "두 판 모두 항목이 없습니다.";
-    if (!(s.changed + s.only_a + s.only_b)) return "두 판의 내용이 같습니다.";
+    if (!total) return "두 버전 모두 항목이 없습니다.";
+    if (!(s.changed + s.only_a + s.only_b)) return "두 버전의 내용이 같습니다.";
     const parts = [];
     if (s.same) parts.push(`${fmtNum(s.same)}개는 같고`);
     if (s.changed) parts.push(`${fmtNum(s.changed)}개는 같은 내용을 다르게 썼습니다`);
@@ -100,7 +100,7 @@ export async function render(main, { project, query }) {
   function cell(row, side, key) {
     const it = row[side];
     const name = side.toUpperCase();
-    if (!it) return html`<div class="vs-cell none"><span class="vs-mark">${name}</span><span class="tiny faint">이 판에는 없습니다</span></div>`;
+    if (!it) return html`<div class="vs-cell none"><span class="vs-mark">${name}</span><span class="tiny faint">이 버전에는 없습니다</span></div>`;
     const text = row.type === "changed" ? raw(changedText(row, side)) : it.text;
     cited[`${key}-${side}`] = it;
     return html`<div class="vs-cell ${row.type === "only_a" || row.type === "only_b" ? "only" : ""}"><span class="vs-mark">${name}</span>
@@ -129,7 +129,7 @@ export async function render(main, { project, query }) {
       <div class="vs-sec-head"><h3>${sec.title}</h3><span class="tiny muted">${byNote}</span><span class="spacer"></span>
         ${!sec.in_a ? html`<span class="badge muted">B 에만 있는 섹션</span>` : !sec.in_b ? html`<span class="badge muted">A 에만 있는 섹션</span>` : ""}
         <span class="tiny muted">같음 ${c.same} · 달라짐 ${c.changed} · A ${c.only_a} · B ${c.only_b}</span></div>
-      ${rows.length ? rows.map(({ r, i }) => rowView(r, `${si}-${i}`)) : html`<div class="tiny muted vs-allsame">이 섹션은 두 판이 같습니다.</div>`}
+      ${rows.length ? rows.map(({ r, i }) => rowView(r, `${si}-${i}`)) : html`<div class="tiny muted vs-allsame">이 섹션은 두 버전이 같습니다.</div>`}
       ${hidden && rows.length ? html`<div class="tiny faint vs-allsame">같은 항목 ${hidden}개는 숨겼습니다.</div>` : ""}
     </section>`;
   }
@@ -164,7 +164,7 @@ export async function render(main, { project, query }) {
         <label class="check small"><input type="checkbox" id="vs-only" ${onlyChanged ? "checked" : ""}> 달라진 것만</label>
         <label class="check small"><input type="checkbox" id="vs-src" ${showSources ? "checked" : ""}> 출처 함께 보기</label>
       </div>
-      <div id="vs-body">${shown.length ? r.sections.map((sec, si) => (sec.rows.length ? sectionView(sec, si) : "")) : html`<div class="card empty">두 판 모두 항목이 없습니다.</div>`}</div>`);
+      <div id="vs-body">${shown.length ? r.sections.map((sec, si) => (sec.rows.length ? sectionView(sec, si) : "")) : html`<div class="card empty">두 버전 모두 항목이 없습니다.</div>`}</div>`);
     $("#vs-only", box).onchange = (e) => { onlyChanged = e.target.checked; sync(); drawCompare(); };
     $("#vs-src", box).onchange = (e) => { showSources = e.target.checked; drawCompare(); };
     $$("[data-jump]", box).forEach((el) => (el.onclick = () => {
@@ -183,7 +183,7 @@ export async function render(main, { project, query }) {
   async function load() {
     const box = $("#vs-out");
     if (!a || !b || a === b) { result = null; return drawCompare(); }
-    mount(box, html`<div class="loading">두 판을 맞대는 중…</div>`);
+    mount(box, html`<div class="loading">두 버전을 맞대는 중…</div>`);
     try {
       const r = await api.get(`/projects/${pid}/${doc === "manual" ? "manual" : "handover"}/compare?a=${a}&b=${b}`);
       if (stopped) return;
@@ -201,33 +201,33 @@ export async function render(main, { project, query }) {
     const openHref = doc === "manual" ? `/p/${pid}/manual` : `/p/${pid}/handover`;
     const pickBox = $("#vs-pick");
     if (list.length < 2) {
-      mount(pickBox, html`<div class="card empty"><div class="big">${list.length ? "판이 하나뿐입니다" : `${DOCS[doc]} 판이 아직 없습니다`}</div>
-        <p>다른 AI 를 골라 다시 만들면 판이 쌓이고, 모델마다 결과가 어떻게 다른지 여기서 비교할 수 있습니다.</p>
+      mount(pickBox, html`<div class="card empty"><div class="big">${list.length ? "버전이 하나뿐입니다" : `${DOCS[doc]} 버전이 아직 없습니다`}</div>
+        <p>다른 AI 를 골라 다시 만들면 버전이 쌓이고, 모델마다 결과가 어떻게 다른지 여기서 비교할 수 있습니다.</p>
         <a class="btn primary" href="${openHref}">${DOCS[doc]}로 가기</a></div>`);
       result = null;
       mount($("#vs-out"), "");
       return false;
     }
     mount(pickBox, html`
-      ${groups.length > 1 ? html`<div class="vs-models" aria-label="모델별 최근 판">${groups.map((g) => {
+      ${groups.length > 1 ? html`<div class="vs-models" aria-label="모델별 최근 버전">${groups.map((g) => {
         const v = g.latest;
         const onA = a === v.version_no;
         const onB = b === v.version_no;
         return html`<div class="vs-model ${onA ? "on-a" : ""} ${onB ? "on-b" : ""}">
           <div class="vs-model-name" title="${g.label}">${g.label}</div>
-          <div class="tiny muted">최근 v${v.version_no} · ${shortDate(v.created_at)} · 판 ${g.count}개</div>
+          <div class="tiny muted">최근 v${v.version_no} · ${shortDate(v.created_at)} · 버전 ${g.count}개</div>
           <div class="tiny muted">항목 ${fmtNum(v.stats.items)} · 출처 ${pct(v.stats.cited, v.stats.items)}</div>
           <div class="row vs-model-acts"><button type="button" class="btn sm ${onA ? "primary" : ""}" data-set-a="${v.version_no}">A 로</button>
             <button type="button" class="btn sm ${onB ? "primary" : ""}" data-set-b="${v.version_no}">B 로</button></div></div>`;
       })}</div>` : ""}
       <div class="card vs-pickers">
-        <div class="field"><label for="vs-a"><span class="vs-mark">A</span> 기준 판</label>
+        <div class="field"><label for="vs-a"><span class="vs-mark">A</span> 기준 버전</label>
           <select class="select input" id="vs-a">${list.map((v) => html`<option value="${v.version_no}" ${v.version_no === a ? "selected" : ""}>${optionLabel(v)}</option>`)}</select></div>
         <button type="button" class="btn vs-swap" id="vs-swap" title="A·B 바꾸기" aria-label="A·B 바꾸기">⇄</button>
-        <div class="field"><label for="vs-b"><span class="vs-mark">B</span> 비교할 판</label>
+        <div class="field"><label for="vs-b"><span class="vs-mark">B</span> 비교할 버전</label>
           <select class="select input" id="vs-b">${list.map((v) => html`<option value="${v.version_no}" ${v.version_no === b ? "selected" : ""}>${optionLabel(v)}</option>`)}</select></div>
       </div>
-      ${a === b ? html`<div class="notice warn small" style="margin-bottom:14px">같은 판을 골랐습니다. 다른 판을 고르세요.</div>` : ""}`);
+      ${a === b ? html`<div class="notice warn small" style="margin-bottom:14px">같은 버전을 골랐습니다. 다른 버전을 고르세요.</div>` : ""}`);
     const set = (na, nb) => { a = na; b = nb; sync(); drawHead(); load(); };
     $("#vs-a", pickBox).onchange = (e) => set(Number(e.target.value), b);
     $("#vs-b", pickBox).onchange = (e) => set(a, Number(e.target.value));
@@ -239,8 +239,8 @@ export async function render(main, { project, query }) {
 
   mount(main, html`
     <div class="page-head">
-      <div>${pageChip("versions")}<h1>판 비교</h1>
-        <p class="sub">같은 자료로 만든 두 판을 나란히 놓고, 모델이나 수정에 따라 무엇이 달라졌는지 봅니다.</p></div>
+      <div>${pageChip("versions")}<h1>버전 비교</h1>
+        <p class="sub">같은 자료로 만든 두 버전을 나란히 놓고, 모델이나 수정에 따라 무엇이 달라졌는지 봅니다.</p></div>
       <div class="actions"><div class="tabs" id="vs-doc" role="group" aria-label="비교할 결과물">
         ${Object.entries(DOCS).map(([k, label]) => html`<button type="button" class="${k === doc ? "on" : ""}" data-doc="${k}">${label} ${lists[k].length}</button>`)}
       </div></div>

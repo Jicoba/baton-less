@@ -127,7 +127,7 @@ def interview_citation(q: HandoverQuestion) -> dict:
 
 
 def apply(db: Session, project: Project, q: HandoverQuestion, by: str) -> HandoverQuestion:
-    """답을 인수인계서에 반영한다(새 판). 관련 항목이 있으면 그 항목을, 없으면 섹션에 새 항목을 더한다."""
+    """답을 인수인계서에 반영한다(새 버전). 관련 항목이 있으면 그 항목을, 없으면 섹션에 새 항목을 더한다."""
     if not q.answer.strip():
         raise ValueError("답을 먼저 적어 주세요.")
     h = store.get(db, project.id)

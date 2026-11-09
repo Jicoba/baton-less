@@ -1,4 +1,4 @@
-"""판 비교: 같은 자료로 만든 두 판이 어떻게 다른지 계산한다(서로 다른 AI 가 썼을 수 있다).
+"""버전 비교: 같은 자료로 만든 두 버전이 어떻게 다른지 계산한다(서로 다른 AI 가 썼을 수 있다).
 
 인수인계서와 업무매뉴얼을 같은 모양(섹션 → 항목)으로 맞춰 비교한다. 다른 모델이 쓴 글은 뜻이 같아도 문장이 달라
 글자 비교로는 짝을 찾지 못하므로, 글자 조각(2-gram) 겹침과 같은 출처로 짝을 짓는다.
@@ -129,7 +129,7 @@ def _rows(left: list[dict], right: list[dict]) -> tuple[list[dict], Counter]:
 
 
 def compare(a: dict, b: dict) -> dict:
-    """두 판을 섹션별로 맞대어 항목마다 같음 · 바뀜 · 한쪽에만 있음을 돌려준다."""
+    """두 버전을 섹션별로 맞대어 항목마다 같음 · 바뀜 · 한쪽에만 있음을 돌려준다."""
     secs_a = {s["key"]: s for s in a.get("sections", [])}
     secs_b = {s["key"]: s for s in b.get("sections", [])}
     order = [s["key"] for s in b.get("sections", [])] + [s["key"] for s in a.get("sections", []) if s["key"] not in secs_b]
@@ -153,7 +153,7 @@ def model_name(ref: str | None) -> str:
 
 
 def models_of(content: dict) -> list[dict]:
-    """이 판을 어떤 AI 가 썼는지: 모델마다 맡은 섹션·항목 수(많은 순). 섹션마다 모델이 다를 수 있다(일부만 다시 만들 때)."""
+    """이 버전을 어떤 AI 가 썼는지: 모델마다 맡은 섹션·항목 수(많은 순). 섹션마다 모델이 다를 수 있다(일부만 다시 만들 때)."""
     sections: Counter = Counter()
     items: Counter = Counter()
     for sec in content.get("sections", []):
@@ -165,7 +165,7 @@ def models_of(content: dict) -> list[dict]:
 
 
 def main_model(models: list[dict]) -> dict:
-    """이 판을 대표하는 모델: AI 가 쓴 섹션이 있으면 그중 가장 많이 쓴 AI, 없으면 규칙."""
+    """이 버전을 대표하는 모델: AI 가 쓴 섹션이 있으면 그중 가장 많이 쓴 AI, 없으면 규칙."""
     return next((m for m in models if m["ai"]), models[0] if models else {"ref": RULES, "label": "규칙", "ai": False})
 
 
@@ -174,7 +174,7 @@ def char_count(content: dict) -> int:
 
 
 def manual_sections(m: dict) -> dict:
-    """업무매뉴얼을 인수인계서와 같은 모양(섹션 → 항목)으로: 판 비교 · 통계 · 내보내기가 같은 코드를 쓴다."""
+    """업무매뉴얼을 인수인계서와 같은 모양(섹션 → 항목)으로: 버전 비교 · 통계 · 내보내기가 같은 코드를 쓴다."""
     by = m.get("model") or RULES
     origin = "llm" if by != RULES else "rule"
 

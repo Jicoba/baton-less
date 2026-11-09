@@ -119,7 +119,7 @@ def _priority(r: dict) -> int:
 
 def review(db: Session, project: Project, section_key: str | None = None, profile: str | None = None,
            progress=None) -> dict:
-    """지금 초안(검토 중인 판)의 항목을 검토한다. section_key 를 주면 그 섹션만. profile: None 이면 기능별 설정(review)."""
+    """지금 초안(검토 중인 버전)의 항목을 검토한다. section_key 를 주면 그 섹션만. profile: None 이면 기능별 설정(review)."""
     progress = progress or (lambda p, m: None)
     h = store.get(db, project.id)
     if h is None or not (h.content or {}).get("sections"):

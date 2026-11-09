@@ -1,7 +1,7 @@
 // ⑥ 질의응답(후임자): 전임자 자료와 인수인계서를 근거로 답한다. 답의 [E1] 을 누르면 근거 원문이 보인다
 // 질문은 작업으로 돈다(background) — 다른 화면으로 옮겨도 답이 기록에 남고, 돌아오면 '답하는 중' 을 이어 보여 준다.
 import { api } from "../api.js";
-import { aiLock, aiOptions, aiSelect, answerHtml, capabilities, previewNotice, showSource } from "../ai.js";
+import { aiLock, aiOptions, aiSelect, answerBy, answerHtml, bindAiSelect, capabilities, previewNotice, searchSummary, showSource } from "../ai.js";
 import * as jobs from "../jobs.js";
 import { $, $$, docIcon, fmtDate, html, mount, progressBar, toast, pageChip } from "../ui.js";
 
@@ -20,7 +20,7 @@ export async function render(main, { project }) {
   mount(main, html`
     <div class="page-head">
       <div>${pageChip("qa")}<h1>질의응답</h1>
-        <p class="sub">후임자가 묻는 말에 전임자 자료와 인수인계서(게시했으면 게시한 판)를 근거로 답합니다. 자료에 없으면 없다고 답합니다.</p></div>
+        <p class="sub">후임자가 묻는 말에 전임자 자료와 인수인계서(게시했으면 게시한 버전)를 근거로 답합니다. 의미 검색과 키워드 검색으로 함께 찾고, 질문 낱말이 자료에 그대로 없어도 AI 가 뜻으로 판단합니다. 자료에 없으면 없다고 답합니다.</p></div>
     </div>
     ${previewNotice(project)}
     ${caps.features.qa.available ? "" : html`<div style="margin-bottom:16px">${aiLock(caps, "qa")}</div>`}
@@ -41,10 +41,9 @@ export async function render(main, { project }) {
 
   // 한 번의 묻고 답하기: 질문 말풍선 + 답 카드(근거는 문서 카드로)
   function card(a, i) {
-    const by = a.mode === "llm" ? html`<span class="badge info" title="${a.model}">AI 답 · ${a.model_label}</span>`
-      : a.mode === "skip" ? html`<span class="badge muted" title="질문의 핵심 낱말이 자료에 없으면 AI 를 부르지 않습니다(지어낸 답을 막음)">AI 호출 안 함 — 자료에 없음 · ${a.model_label}</span>`
-      : a.mode === "fallback" ? html`<span class="badge warn" title="${a.model}">AI 답 못 받음 → 근거 문장 발췌 · ${a.model_label}</span>`
-      : html`<span class="badge muted">근거 문장 발췌(AI 없이)</span>`;
+    const b = answerBy(a);
+    const by = html`<span class="badge ${b.tone}" title="${b.title || ""}">${b.text}</span>`;
+    const how = searchSummary(a.trace);
     const ext = (c) => ((c.rel_path || "").split(".").pop() || "").toLowerCase();
     return html`<article class="qa-card" data-i="${i}">
       <div class="qa-bubble">${a.question}</div>
@@ -52,6 +51,7 @@ export async function render(main, { project }) {
         <div class="qa-a">${answerHtml(a.answer, a.citations || [])}</div>
         ${a.unverified?.length ? html`<div class="notice warn small" style="margin-top:10px"><b>검증 필요</b> — 근거에서 확인되지 않는 값: ${a.unverified.join(", ")}. 근거 원문과 대조하세요.</div>` : ""}
         ${a.notice ? html`<div class="tiny muted" style="margin-top:6px">${a.notice}</div>` : ""}
+        ${how ? html`<div class="tiny faint qa-trace">${how}</div>` : ""}
         ${(a.citations || []).length ? html`<div class="qa-evidence"><div class="side-group-label">근거 <span class="n">${a.citations.length}</span></div>
           <div class="qa-cites">${a.citations.map((c, k) => html`<button type="button" class="qa-cite" data-cite="${k}" title="${c.quote || ""}">
             ${c.kind === "handover" ? html`<span class="doc-ico fmt-txt" aria-hidden="true">인수</span>` : docIcon(ext(c))}
@@ -153,6 +153,7 @@ export async function render(main, { project }) {
   }
 
   $("#qa-form").onsubmit = (e) => { e.preventDefault(); ask(); };
+  bindAiSelect($("#qa-ai"), opts, "qa");
   $("#qa-q").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); } };
   draw({ toEnd: items.length > 0 });
   $("#qa-q").focus({ preventScroll: true });

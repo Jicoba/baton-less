@@ -30,7 +30,7 @@ export async function render(main) {
       </div>
     </section>
     <div class="row" style="align-items:baseline"><h2 class="section-title">프로젝트</h2><span class="small muted">업무 폴더 하나 = 프로젝트 하나</span><span class="spacer"></span>
-      <button class="btn sm" id="import-pkg" title="받은 파일 이름이 .baton.zip 으로 끝나면 이 버튼입니다 — 원본·인수인계서(판 기록)·질의응답·질문함을 그대로 가져옵니다">전임자에게 받은 파일 열기</button>
+      <button class="btn sm" id="import-pkg" title="받은 파일 이름이 .baton.zip 으로 끝나면 이 버튼입니다 — 원본·인수인계서(버전 기록)·질의응답·질문함을 그대로 가져옵니다">전임자에게 받은 파일 열기</button>
       <input type="file" id="import-file" accept=".zip" hidden></div>
     <div id="import-job"></div>
     <div class="home-split">

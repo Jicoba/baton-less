@@ -86,7 +86,7 @@ const GROUPS = [
   ["준비", [["", "자료", "documents", (p) => p.stats.documents], ["/search", "검색", "search"], ["/pii", "개인정보", "pii", (p) => p.stats.pii]]],
   ["전임자", [["/handover", "인수인계서", "handover"], ["/questions", "질문함", "questions", (p) => p.questions_open || ""]]],
   ["후임자", [["/home", "후임자 홈", "home"], ["/calendar", "업무 달력", "calendar"], ["/qa", "질의응답", "qa"], ["/manual", "업무매뉴얼", "manual"]]],
-  ["도구", [["/brain", "Brain", "brain"], ["/versions", "판 비교", "versions"], ["/lab", "기능 시험실", "lab"]]],
+  ["도구", [["/brain", "Brain", "brain"], ["/versions", "버전 비교", "versions"], ["/lab", "기능 시험실", "lab"]]],
 ];
 const ICON = { projects: "folder", brain: "graph", documents: "doc", search: "search", pii: "shield", handover: "book", questions: "inbox", home: "home",
   calendar: "calendar", qa: "chat", manual: "guide", versions: "versions", lab: "lab", settings: "spark", admin: "cpu" };
@@ -181,13 +181,17 @@ async function renderStatus() {
     const ai = s.llm || {};
     const aiOn = ai.active && ai.active !== "none";
     const aiCls = caps.all ? "ok" : caps.any ? "warn" : aiOn ? "fail" : "";
-    const aiText = caps.all ? `AI · ${ai.name || ai.label}` : caps.any ? `AI 일부 제한 · ${ai.name || ai.label}` : aiOn ? "AI 연결 안 됨" : "AI 없이 쓰는 중";
+    const aiText = caps.all ? `AI · ${ai.name || ai.label}` : caps.any ? `AI 일부 제한 · ${aiOn ? ai.name || ai.label : "기능별 AI"}` : aiOn ? "AI 연결 안 됨" : "AI 없이 쓰는 중";
+    // 기능별 AI 로 다른 모델을 쓰는 기능이 있으면 함께 보인다(도우미 · 질의응답의 '답: …' 과 맞춰 볼 수 있게)
+    const others = ai.tasks || [];
+    const otherText = others.map((t) => `${t.label}: ${t.name}`).join("\n");
     // 검색 모델(임베딩)은 준비되면 숨기고, 받는 중·없음·오류처럼 사람이 알아야 할 때만 보인다
     mount($("#topbar-status"), html`
       ${s.offline ? html`<a class="pill-dark" href="/settings" title="인터넷 없이 실행 중입니다 — 외부 AI API 와 모델 내려받기를 쓰지 않습니다. 이 PC 의 모델·같은 망의 LLM 서버는 씁니다."><span class="dot warn"></span>오프라인</a>` : ""}
       ${s.prepare && s.prepare.running ? html`<a class="pill-dark" href="/settings" title="이 폴더만으로 인터넷 없이 켜지도록 모델을 뒤에서 받고 있습니다. 화면은 그대로 쓰면 됩니다."><span class="dot info"></span>모델 받는 중${s.prepare.label ? ` · ${s.prepare.label} ${Math.round((s.prepare.progress || 0) * 100)}%` : ""}</a>` : ""}
       ${st.state === "ready" ? "" : html`<span class="pill-dark" title="임베딩 ${s.embedding.active} — ${st.message}"><span class="dot ${cls}"></span>검색 모델 · ${text}</span>`}
-      <a class="pill-dark" href="/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}"><span class="dot ${aiCls}"></span>${aiText}</a>`);
+      <a class="pill-dark" href="/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}${others.length ? `\n기능별로 다른 AI:\n${otherText}` : ""}"><span class="dot ${aiCls}"></span><span class="pill-t">${aiText}</span></a>
+      ${others.length ? html`<a class="pill-dark sub" href="/settings" title="기능별로 다른 AI:\n${otherText}">${icon("spark")}<span class="pill-t">${others.length === 1 ? `${others[0].label} · ${others[0].name}` : `기능별 다른 AI ${others.length}개`}</span></a>` : ""}`);
     renderAiStrip(caps, aiOn);
     if (st.state === "downloading" || s.job || (s.prepare && s.prepare.running)) statusTimer = setTimeout(renderStatus, 2500);
   } catch {

@@ -26,7 +26,7 @@ export function nextAction(p) {
       ? { title: "검토하고 승인하세요", desc: `답을 기다리는 질문이 ${fmtNum(p.questions_open)}개 있습니다. 답하면 인수인계서에 반영됩니다.`, href: `${base}/questions`, label: "질문함 열기", more: [`${base}/handover`, "인수인계서"] }
       : { title: "검토하고 승인하세요", desc: "항목의 출처를 눌러 확인하고 고친 뒤 승인합니다.", href: `${base}/handover`, label: "인수인계서로" };
   }
-  if (st === "approved") return { title: "후임자에게 게시하세요", desc: "게시한 판을 후임자가 읽고 인수 확인합니다.", href: `${base}/handover`, label: "인수인계서로" };
+  if (st === "approved") return { title: "후임자에게 게시하세요", desc: "게시한 버전을 후임자가 읽고 인수 확인합니다.", href: `${base}/handover`, label: "인수인계서로" };
   if (st === "published") return { title: "후임자의 인수 확인 차례입니다", desc: "기한 지난 일과 30일 안 할 일부터 살펴봅니다.", href: `${base}/home`, label: "후임자 홈" };
   return { title: "인수인계를 마쳤습니다", desc: "후임자 홈에서 완료 보고를 받을 수 있습니다.", href: `${base}/home`, label: "후임자 홈" };
 }
@@ -51,7 +51,7 @@ export function renderRail(box, p) {
       <a href="/p/${p.id}"><b>${fmtNum(s.done)}</b><span>읽은 문서</span></a>
       <a href="/p/${p.id}/pii"><b>${fmtNum(s.pii)}</b><span>개인정보</span></a>
       <a href="/p/${p.id}/questions"><b>${fmtNum(p.questions_open || 0)}</b><span>답 기다리는 질문</span></a>
-      <a href="/p/${p.id}/handover"><b>${h ? `${fmtNum(h.version_no)}판` : "없음"}</b><span>인수인계서</span></a>
+      <a href="/p/${p.id}/handover"><b>${h ? `v${fmtNum(h.version_no)}` : "없음"}</b><span>인수인계서</span></a>
     </div>
     <section class="rail-links">
       <h3>자료 탐색</h3>

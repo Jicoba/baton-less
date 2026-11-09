@@ -33,9 +33,13 @@ def status(db: Session = Depends(get_db)):
     """위쪽 바 상태 표시: 시스템 정보 없이 검색 모델 · AI · 진행 중인 작업 · 오프라인 여부만."""
     emb = get_embedder()
     key = llm.active_key()
+    prof = get_settings().llm.profiles[key]
+    # 기능별 AI 로 지금 쓰는 AI 와 다른 모델을 쓰는 기능(경량 짝이 자동으로 맡는 요약·분류·사실표는 빼고) — 화면마다 다른 AI 가 보여도 헷갈리지 않게
+    others = [{"task": t, "label": label, "name": llm.model_label(f"{k}:{llm.model_name(k)}")}
+              for t, label in llm.TASKS.items() if (k := llm.task_key(t)) not in (key, prof.light)]
     return {"embedding": {"active": emb.key, "status": emb.status()},
-            "llm": {"active": key, "label": get_settings().llm.profiles[key].label or key,
-                    "name": llm.model_label(f"{key}:{llm.model_name(key)}")},
+            "llm": {"active": key, "label": prof.label or key, "kind": prof.kind, "place": llm.place(prof),
+                    "name": llm.model_label(f"{key}:{llm.model_name(key)}"), "tasks": others},
             "offline": get_settings().app.offline, "job": job_out(active_job(db, None)), "prepare": prepare.summary()}
 
 

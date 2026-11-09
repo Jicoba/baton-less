@@ -100,7 +100,7 @@ def test_human_edits_survive_when_recommendation_drops_a_section(client, project
     assert extra in _keys(after) and not set(untouched) & set(_keys(after))
     kept = next(s for s in after["content"]["sections"] if s["key"] == extra)
     assert any(it["text"] == "직접 고친 문장" for it in kept["items"])
-    # 사람이 고른 구성에서 뺐으면 고친 내용이 있어도 뺀다(판 기록에는 남는다)
+    # 사람이 고른 구성에서 뺐으면 고친 내용이 있어도 뺀다(버전 기록에는 남는다)
     client.put(f"/api/projects/{project}/handover/plan", json={"on": [], "off": [], "custom": []})
     assert extra not in _keys(_generate(client, project))
 

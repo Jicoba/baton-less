@@ -162,7 +162,7 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
       await api.post(`/questions/${id}/answer`, { answer: text, by: name() });
       if (alsoApply) await api.post(`/questions/${id}/apply`, { by: name() });
       toast(!alsoApply ? "답을 저장했습니다. 질의응답 근거로도 쓰입니다."
-        : q?.kind === "conflict" ? "답을 반영했습니다. 달력 날짜는 그대로이니 인수인계서에서 항목의 날짜도 고쳐 주세요." : "답을 인수인계서에 반영했습니다(새 판).");
+        : q?.kind === "conflict" ? "답을 반영했습니다. 달력 날짜는 그대로이니 인수인계서에서 항목의 날짜도 고쳐 주세요." : "답을 인수인계서에 반영했습니다(새 버전).");
       drafts.delete(Number(id));
       await moveOn(Number(id));
       refreshNav();
@@ -221,7 +221,7 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
     $$("[data-apply]", box).forEach((b) => (b.onclick = async () => {
       try {
         await api.post(`/questions/${b.dataset.apply}/apply`, { by: name() });
-        toast("인수인계서에 반영했습니다(새 판).");
+        toast("인수인계서에 반영했습니다(새 버전).");
         await moveOn(q.id);
       } catch (err) { toast(err.message, true); }
     }));

@@ -1,6 +1,6 @@
 """문서 비교(신구대조): 두 문서를 문단·표 행 단위로 맞대고, 바뀐 곳은 글자·표 칸 단위로 보여 준다.
 
-같은 업무 폴더에 '계획(안)'과 '계획(최종)'처럼 판이 여러 개 있으면 후임자는 무엇이 바뀌었는지 알아야 한다.
+같은 업무 폴더에 '계획(안)'과 '계획(최종)'처럼 버전이 여러 개 있으면 후임자는 무엇이 바뀌었는지 알아야 한다.
 인수인계서 버전 비교에서도 같은 함수를 쓴다.
 
 blocks: [(라벨, 글, 칸 목록 또는 None)]
@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from .models import Document, Segment
 
 _SPACE = re.compile(r"\s+")
-# 판 표시(초안·최종·수정·v2·날짜 등)를 빼고 이름을 비교한다.
+# 버전 표시(초안·최종·수정·v2·날짜 등)를 빼고 이름을 비교한다.
 _VERSION = re.compile(r"[\(\[](초안|최종안?|수정안?|수정본|변경안?|안|사본|복사본|final|draft|copy|v?\d+(\.\d+)?|\d+차)[\)\]]"
                       r"|(?<=[_\-\s])(초안|최종|수정본|사본|final|draft|copy|v\d+(\.\d+)?)$", re.I)
 _SEP = re.compile(r"[_\-\s]+")
@@ -153,15 +153,15 @@ def segment_blocks(db: Session, doc: Document, ctx=None) -> tuple[list[Block], d
 
 
 def version_stem(path: str) -> str:
-    """'계획(초안)_v2.hwpx' → '계획' (판 표시·확장자·구분 기호를 뺀 이름)."""
+    """'계획(초안)_v2.hwpx' → '계획' (버전 표시·확장자·구분 기호를 뺀 이름)."""
     stem = PurePosixPath(path).stem
-    for _ in range(2):  # '계획_v2(수정)'처럼 판 표시가 겹친 경우
+    for _ in range(2):  # '계획_v2(수정)'처럼 버전 표시가 겹친 경우
         stem = _VERSION.sub("", stem)
     return _SEP.sub("", stem).lower()
 
 
 def similar_names(target: str, others: list[tuple[int, str]], limit: int = 5) -> list[tuple[int, float]]:
-    """이름이 비슷한 문서(판이 다른 같은 문서일 가능성). others: [(문서 id, 경로)]."""
+    """이름이 비슷한 문서(버전이 다른 같은 문서일 가능성). others: [(문서 id, 경로)]."""
     base = version_stem(target)
     scored = []
     for did, path in others:

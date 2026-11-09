@@ -1,6 +1,6 @@
-// ⑦ 후임자 업무매뉴얼: 후임자 상황에 맞춘 첫 주 할 일 · 달마다 할 일 · 꼭 챙길 점. 만들 때마다 판으로 남고 한글 파일로 받는다
+// ⑦ 후임자 업무매뉴얼: 후임자 상황에 맞춘 첫 주 할 일 · 달마다 할 일 · 꼭 챙길 점. 만들 때마다 버전으로 남고 한글 파일로 받는다
 import { api, waitJob } from "../api.js";
-import { aiLock, aiOptions, aiSelect, capabilities, previewNotice, showSource } from "../ai.js";
+import { aiLock, aiOptions, aiSelect, bindAiSelect, capabilities, previewNotice, showSource } from "../ai.js";
 import { docStyleDialog } from "../docstyle.js";
 import * as jobs from "../jobs.js";
 import { setUrl } from "../nav.js";
@@ -33,13 +33,13 @@ export async function render(main, { project, query, saved, keepView }) {
   mount(main, html`
     <div class="page-head">
       <div>${pageChip("manual")}<h1>후임자 업무매뉴얼</h1>
-        <p class="sub">인수인계서로 후임자 상황에 맞는 할 일을 정리합니다. 만들 때마다 판으로 남아 파일로 받거나 모델별로 비교할 수 있습니다.</p></div>
+        <p class="sub">인수인계서로 후임자 상황에 맞는 할 일을 정리합니다. 만들 때마다 버전으로 남아 파일로 받거나 모델별로 비교할 수 있습니다.</p></div>
       <div class="actions" id="m-actions"></div>
     </div>
     ${previewNotice(project)}
     ${caps.features.manual.available ? "" : html`<div style="margin-bottom:16px">${aiLock(caps, "manual")}</div>`}
     <details class="card m-make" id="m-make" ${manual ? "" : "open"}>
-      <summary><b>${manual ? "새로 만들기" : "매뉴얼 만들기"}</b><span class="small muted">후임자 상황이나 AI 를 바꿔 새 판을 만듭니다. 이전 판은 그대로 남습니다.</span></summary>
+      <summary><b>${manual ? "새로 만들기" : "매뉴얼 만들기"}</b><span class="small muted">후임자 상황이나 AI 를 바꿔 새 버전을 만듭니다. 이전 버전은 그대로 남습니다.</span></summary>
       <div class="m-make-body">
         <form id="m-form" class="grid-3" style="align-items:end">
           <div class="field"><label for="m-level">후임자 상황</label>
@@ -52,6 +52,7 @@ export async function render(main, { project, query, saved, keepView }) {
       </div>
     </details>
     <div id="m-out"></div>`);
+  bindAiSelect($("#m-ai"), opts, "manual");
 
   const reg = (key, list) => { refMap[key] = list || []; return key; };
 
@@ -60,7 +61,7 @@ export async function render(main, { project, query, saved, keepView }) {
     return html`<div class="srcs" data-refs="${key}">${refMap[key].slice(0, 2).map((r, i) => html`<button type="button" class="src-chip" data-ref="${i}">${(r.rel_path || "").split("/").pop()}<span class="faint"> · ${r.label}</span></button>`)}</div>`;
   }
 
-  // 제목이 없는 예전 판: 첫 쉼표·마침표 앞까지를 제목처럼 쓰지 않고 본문만 보인다
+  // 제목이 없는 예전 버전: 첫 쉼표·마침표 앞까지를 제목처럼 쓰지 않고 본문만 보인다
   const stepBody = (s, key) => html`<div class="m-body">
       ${s.title ? html`<div class="m-title">${s.title}</div>` : ""}
       <div class="m-text">${s.text}</div>
@@ -129,9 +130,9 @@ export async function render(main, { project, query, saved, keepView }) {
           ${m.summary ? html`<p class="m-summary">${m.summary}</p>` : ""}
           ${m.notice ? html`<div class="notice warn small" style="margin-bottom:10px">${m.notice}</div>` : ""}
           <div class="m-verbar">
-            <label class="tiny muted" for="m-ver">판</label>
+            <label class="tiny muted" for="m-ver">버전</label>
             <select class="select input" id="m-ver">${versions.map((x) => html`<option value="${x.version_no}" ${x.version_no === m.version_no ? "selected" : ""}>v${x.version_no} · ${x.main_model.label} · ${LEVEL_SHORT[x.level] || ""} · ${fmtDate(x.created_at)}</option>`)}</select>
-            ${versions.length > 1 ? html`<a class="small" href="/p/${pid}/versions?doc=manual&b=${m.version_no}">다른 판과 비교 →</a>` : ""}
+            ${versions.length > 1 ? html`<a class="small" href="/p/${pid}/versions?doc=manual&b=${m.version_no}">다른 버전과 비교 →</a>` : ""}
           </div>
         </div>
         <div class="m-hero-side">

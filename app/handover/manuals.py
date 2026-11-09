@@ -1,4 +1,4 @@
-"""후임자 업무매뉴얼 판: 만들 때마다 판으로 남겨 모델·상황별 결과를 나중에 보고 비교하고 파일로 받는다."""
+"""후임자 업무매뉴얼 버전: 만들 때마다 버전으로 남겨 모델·상황별 결과를 나중에 보고 비교하고 파일로 받는다."""
 from __future__ import annotations
 
 from sqlalchemy import func, select
@@ -12,7 +12,7 @@ CONTENT_KEYS = ("summary", "first_week", "monthly", "faq")
 
 
 def save(db: Session, project_id: int, manual: dict, usage: dict | None = None) -> ManualVersion:
-    """새 판으로 저장한다(이전 판은 그대로 남는다)."""
+    """새 버전으로 저장한다(이전 버전은 그대로 남는다)."""
     last = db.scalar(select(func.max(ManualVersion.version_no)).where(ManualVersion.project_id == project_id)) or 0
     row = ManualVersion(project_id=project_id, version_no=last + 1, level=manual.get("level", "new"), who=manual.get("who", "")[:400],
                         mode=manual.get("mode", "rules"), model=manual.get("model", ""), basis=manual.get("basis", ""),
@@ -38,7 +38,7 @@ def as_sections(row: ManualVersion) -> dict:
 
 
 def version_row(row: ManualVersion) -> dict:
-    """판 목록·비교 머리글에 쓰는 요약(인수인계서 판과 같은 모양)."""
+    """버전 목록·비교 머리글에 쓰는 요약(인수인계서 버전과 같은 모양)."""
     content = as_sections(row)
     models = versions.models_of(content)
     return {"version_no": row.version_no, "action_label": "매뉴얼 생성", "comment": row.who, "author": "", "created_at": row.created_at,
@@ -51,7 +51,7 @@ def all_rows(db: Session, project_id: int) -> list[ManualVersion]:
 
 
 def get(db: Session, project_id: int, version_no: int) -> ManualVersion | None:
-    """version_no 가 0 이면 가장 최근 판."""
+    """version_no 가 0 이면 가장 최근 버전."""
     q = select(ManualVersion).where(ManualVersion.project_id == project_id)
     if version_no:
         return db.scalar(q.where(ManualVersion.version_no == version_no))

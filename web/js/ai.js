@@ -4,7 +4,23 @@ import { drawer, highlightTerms, html, icon, mount, raw, esc } from "./ui.js";
 
 // 연결 방식은 둘: 외부 LLM API(Claude · ChatGPT · Gemini) · LLM 서버(이 PC 바로 실행 · 이 PC/다른 PC 에서 켠 서버)
 export const KIND_LABEL = { api: "외부 LLM API", server: "LLM 서버", local: "LLM 서버", none: "AI 없이" };
-const GROUPS = [["api", ["api"]], ["server", ["server", "local"]]];
+
+// 고르는 목록은 모델이 도는 곳으로 묶는다 — 자료가 밖으로 나가는지 · 사용료가 드는지가 다르다
+export const PLACES = {
+  api: { tag: "외부 API", group: "외부 LLM API — 인터넷 · 사용료, 개인정보는 가명으로 바꿔 보냄" },
+  pc: { tag: "이 PC", group: "이 PC 에서 도는 LLM — 자료가 밖으로 나가지 않음" },
+  remote: { tag: "다른 PC", group: "다른 PC 의 LLM 서버 — 개인정보는 가명으로 바꿔 보냄" },
+};
+/** 모델이 도는 곳: api(외부 API) · pc(이 PC 바로 실행 · 이 PC LLM 서버) · remote(다른 PC LLM 서버) */
+export function placeOf(o) {
+  if (!o || o.kind === "none") return "";
+  if (o.kind === "api") return "api";
+  return o.kind === "local" || /이 PC/.test(o.place || "") ? "pc" : "remote";
+}
+/** 도는 곳 표시(색 · 글자) */
+export const placeChip = (o) => (placeOf(o) ? html`<span class="ai-place ${placeOf(o)}">${PLACES[placeOf(o)].tag}</span>` : "");
+/** 목록을 도는 곳 묶음으로: [[묶음 키, 항목들]] */
+export const byPlace = (list) => Object.keys(PLACES).map((k) => [k, list.filter((o) => placeOf(o) === k)]).filter(([, l]) => l.length);
 
 /** AI 한 줄 이름: '모델 · 도는 곳'(예: qwen3.5:9b · 이 PC LLM 서버) */
 export const aiName = (o) => (o ? `${o.model} · ${o.place}` : "AI 없음");
@@ -20,6 +36,14 @@ export async function capabilities(force = false) {
   return capsCache;
 }
 
+// AI 설정을 바꾸면 이 이름의 알림이 간다 — 도우미 · 왼쪽 아래 상태 · 열린 화면이 저장해 둔 목록을 버리고 다시 읽는다
+export const AI_CHANGED = "baton:ai";
+export function aiChanged() {
+  capsCache = null;
+  cache = null;
+  window.dispatchEvent(new CustomEvent(AI_CHANGED));
+}
+
 /** AI 기능을 쓸 수 없을 때 그 자리에 보이는 안내(이유 · 대신 쓸 수 있는 것 · AI 설정 바로가기). 쓸 수 있으면 빈 글 */
 export function aiLock(caps, feature, { compact = false } = {}) {
   const f = caps?.features?.[feature];
@@ -33,29 +57,50 @@ const DOC_KIND = { official: "공식문서", memo: "개인메모", reference: "�
   unknown: "미분류", handover: "인수인계서", source: "원문", interview: "전임자 답변" };
 
 let cache = null;
+let cacheAt = 0;
 export async function aiOptions(force = false) {
-  if (!cache || force) cache = await api.get("/ai/options");
+  if (!cache || force || Date.now() - cacheAt > 30000) {
+    cache = await api.get("/ai/options");
+    cacheAt = Date.now();
+  }
   return cache;
+}
+
+/** 기능(task)이 지금 쓰는 AI 항목(없거나 AI 없이면 null) — 화면마다 '답: …' 을 같은 값으로 보인다 */
+export function taskModel(opts, task = "") {
+  const key = (task && opts?.tasks?.[task]) || opts?.active;
+  return opts?.options?.find((o) => o.key === key && o.kind !== "none") || null;
 }
 
 /** AI 고르기 상자. value: ""(지금 설정) | "none"(규칙) | 프로필 이름. task: 기능(draft·review·qa·manual) — 그 기능의 기본 모델을 보인다 */
 export function aiSelect(id, opts, value = "", task = "") {
   const key = (task && opts.tasks?.[task]) || opts.active;
-  const active = opts.options.find((o) => o.key === key && o.kind !== "none");
+  const active = taskModel(opts, task);
   const usable = (o) => o.available !== false && o.state !== "error";
   // 지금 설정한 AI 를 쓸 수 없으면 '지금 설정'을 막고 규칙(AI 없이)을 기본으로 고른다 — 조용히 대신 쓰지 않는다
   const current = active && usable(active);
   if (value === "" && !current) value = "none";
-  const groups = GROUPS.map(([k, kinds]) => [k, opts.options.filter((o) => kinds.includes(o.kind))]).filter(([, l]) => l.length);
   const note = (o) => (!usable(o) ? " — 아직 쓸 수 없음(AI 설정에서 연결)" : o.state === "missing" ? " — 처음 쓸 때 내려받음" : "");
   // 같은 모델·같은 곳(예: LLM 서버와 Ollama 직접 연결이 같은 모델)이면 프로필 이름을 붙여 구분한다
   const named = (o) => (opts.options.filter((x) => aiName(x) === aiName(o)).length > 1 ? `${aiName(o)} (${o.label})` : aiName(o));
-  return html`<select class="select input" id="${id}" aria-label="쓸 AI">
+  const picked = value === "" ? active : opts.options.find((o) => o.key === value);
+  return html`<select class="select input ai-select" id="${id}" aria-label="쓸 AI" data-place="${value === "none" ? "" : placeOf(picked)}">
     <option value="" ${value === "" ? "selected" : ""} ${current ? "" : "disabled"}>${task && key !== opts.active ? "이 기능 설정" : "AI 설정 따름"}: ${active ? named(active) + (current ? "" : " (쓸 수 없음)") : "AI 없음"}</option>
     <option value="none" ${value === "none" ? "selected" : ""}>AI 없이(자료에서 자동 정리)</option>
-    ${groups.map(([k, list]) => html`<optgroup label="${KIND_LABEL[k]}">${list.map((o) => html`
+    ${byPlace(opts.options).map(([k, list]) => html`<optgroup label="${PLACES[k].group}">${list.map((o) => html`
       <option value="${o.key}" ${value === o.key ? "selected" : ""} ${usable(o) ? "" : "disabled"}>${named(o)}${note(o)}</option>`)}</optgroup>`)}
   </select>`;
+}
+
+/** aiSelect 로 고른 값이 바뀌면 상자의 도는 곳 표시(왼쪽 색 띠)도 바꾼다 */
+export function bindAiSelect(sel, opts, task = "") {
+  if (!sel) return;
+  const sync = () => {
+    const o = sel.value === "" ? taskModel(opts, task) : sel.value === "none" ? null : opts.options.find((x) => x.key === sel.value);
+    sel.dataset.place = placeOf(o);
+  };
+  sel.addEventListener("change", sync);
+  sync();
 }
 
 /** 고른 값이 AI 를 쓰는지(규칙만이 아닌지) */
@@ -99,6 +144,40 @@ export function showSource(pid, c, statement = "") {
       </div>`);
     body.querySelectorAll("[data-src-go]").forEach((a) => a.addEventListener("click", () => close()));
   });
+}
+
+const INTENT_LABEL = { future_tasks: "앞으로 할 일", progress: "진행 중·끝나지 않은 일", schedule: "일정·기한", person: "담당자·연락처", summary: "업무 요약" };
+
+/** 답을 어떻게 만들었는지(질의응답 화면 · 도우미가 같은 말로): { tone, text, title } */
+export function answerBy(a) {
+  const t = a.trace || {};
+  if (a.mode === "llm") {
+    return a.found === false
+      ? { tone: "warn", text: `AI 가 근거를 읽었지만 답을 찾지 못함 · ${a.model_label}`, title: "찾은 근거가 질문과 같은 뜻이 아니라고 판단했습니다" }
+      : { tone: "info", text: `AI 답 · ${a.model_label}`, title: a.model };
+  }
+  if (a.mode === "skip") {
+    return t.status === "NO_RESULTS"
+      ? { tone: "muted", text: "검색 결과 없음 — AI 호출 안 함", title: "의미·키워드 검색과 인수인계서에서 근거를 하나도 찾지 못해 AI 에게 보내지 않았습니다" }
+      : { tone: "muted", text: "AI 호출 안 함 — 질문 낱말이 자료에 없음", title: "예전 방식의 답입니다. 지금은 근거가 있으면 AI 가 뜻으로 판단합니다" };
+  }
+  if (a.mode === "fallback") return { tone: "warn", text: `AI 답 못 받음 → ${a.found === false ? "자료에서 못 찾음" : "근거 문장 발췌"} · ${a.model_label}`, title: a.model };
+  return t.status === "LOW_RELEVANCE"
+    ? { tone: "muted", text: "AI 없이 — 질문 낱말이 자료에 거의 없음", title: "AI 없이는 표현이 다른 자료의 뜻을 판단하지 않습니다. AI 를 연결하면 뜻으로 읽고 답합니다" }
+    : { tone: "muted", text: "근거 문장 발췌(AI 없이)", title: "" };
+}
+
+/** 근거를 어떻게 찾았는지 한 줄: 질문 유형 · 검색어 수 · 인수인계서 항목 · 원문(의미 · 키워드 검색) */
+export function searchSummary(t) {
+  if (!t || !t.v) return "";
+  const parts = [];
+  if (INTENT_LABEL[t.intent]) parts.push(`질문 유형: ${INTENT_LABEL[t.intent]}`);
+  if (t.queries > 1) parts.push(`검색어 ${t.queries}개${t.retry ? "(비슷한 말로 다시 찾음)" : ""}`);
+  parts.push(`인수인계서 항목 ${t.handover}`);
+  if (t.interview) parts.push(`전임자 답변 ${t.interview}`);
+  parts.push(`원문 ${t.sources}(의미 검색 ${t.vector} · 키워드 검색 ${t.keyword})`);
+  if (t.llm && t.sent) parts.push(`AI 에게 근거 ${t.sent}개`);
+  return `근거 찾기 — ${parts.join(" · ")}${t.search_notice ? ` · ${t.search_notice}` : ""}`;
 }
 
 /** 질의응답의 답: 글 속 [E1] 을 근거 단추로 바꾼다(답에 없는 번호는 그대로 둔다). 질의응답 화면·도우미가 함께 쓴다 */

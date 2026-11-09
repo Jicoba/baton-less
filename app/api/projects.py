@@ -105,7 +105,7 @@ def import_package(file: UploadFile = File(...), db: Session = Depends(get_db)):
 
 @router.get("/projects/{pid}/package")
 def export_package(pid: int, db: Session = Depends(get_db)):
-    """옮기기 파일(.baton.zip) — 원본 · 추출 결과 · 벡터 · 인수인계서(판 기록) · 질의응답 · 질문함을 한 파일로(다른 PC 로 옮기기)."""
+    """옮기기 파일(.baton.zip) — 원본 · 추출 결과 · 벡터 · 인수인계서(버전 기록) · 질의응답 · 질문함을 한 파일로(다른 PC 로 옮기기)."""
     import tempfile
 
     from fastapi.responses import FileResponse
@@ -324,7 +324,7 @@ def reprocess(pid: int, db: Session = Depends(get_db)):
 def list_jobs(project_id: int | None = None, db: Session = Depends(get_db)):
     """작업 현황(도우미): 진행 중인 작업 전부와 최근에 끝난 작업. 이 작업공간에서 보이는 프로젝트의 것만 보인다.
 
-    결과(result)는 크므로 빼고, 화면이 결과로 이어 갈 수 있는 짧은 값(판 번호)만 남긴다. 결과는 GET /jobs/{id}.
+    결과(result)는 크므로 빼고, 화면이 결과로 이어 갈 수 있는 짧은 값(버전 번호)만 남긴다. 결과는 GET /jobs/{id}.
     """
     if project_id is not None:
         get_project_or_404(db, project_id)
@@ -469,7 +469,7 @@ def compare_documents(a: int, b: int, deid: bool = False, db: Session = Depends(
 
 @router.get("/documents/{did}/similar")
 def similar_documents(did: int, db: Session = Depends(get_db)):
-    """이름이 비슷한 문서(같은 문서의 다른 판일 가능성) — 비교 후보."""
+    """이름이 비슷한 문서(같은 문서의 다른 버전일 가능성) — 비교 후보."""
     doc = get_document_or_404(db, did)
     others = db.execute(select(Document.id, Document.rel_path).where(
         Document.project_id == doc.project_id, Document.id != did, Document.status == "done")).all()
