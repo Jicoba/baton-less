@@ -495,6 +495,24 @@ search:
   chunk_chars: 400        # 청크(검색 단위) 최대 글자 수(작을수록 출처 위치가 정확)
   default_mode: hybrid    # hybrid(의미+키워드) | vector(의미) | keyword(키워드)
   top_k: 20
+  # 검색 순위 다시 매기기(재정렬): 하이브리드 검색으로 넓게 찾은 후보를 질문과 함께 읽어 관련 있는 순서로 다시 놓는다.
+  # 질의응답(근거 고르기)과 자료 찾기(하이브리드)에 쓴다. 모델이 없으면(받는 중·오프라인) 원래 순위를 그대로 쓴다.
+  # 모델: KURE-Reranker-nano(고려대 NLP&AI 연구실, 한국어·영어, 1.5억 매개변수, Apache-2.0)의 ONNX 변환본.
+  # 받은 뒤 이 PC 에서 int8 로 줄인다(570MB → 150MB). 폐쇄망은 data/models/rerank/ 에 model_int8.onnx · tokenizer.json 을 넣는다.
+  rerank:
+    use: ${RERANK:-auto}   # auto | off
+    label: KURE-Reranker-nano
+    repo: CreeJee/KURE-Reranker-nano-ONNX
+    revision: 90b87fb95110f252b17b0af429675d4bc40a62aa
+    file: onnx/model.onnx
+    tokenizer_file: tokenizer.json
+    quantize: true
+    candidates: 20
+    max_tokens: 512
+    min_ram_gb: 8
+    download_mb: 570
+    # 데모 질문 18개(app/embed_eval.py) · e5-small · 하이브리드 상위 20 → 다시 매김, 측정 PC CPU(int8)
+    bench: {base_h1: 0.61, base_mrr: 0.76, h1: 0.94, mrr: 0.95, seconds: 0.9, ram_mb: 300}
 
 # ── 개인정보 ──────────────────────────────────────────────────
 pii:

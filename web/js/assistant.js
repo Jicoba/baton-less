@@ -1,13 +1,15 @@
 // 도우미(화면 오른쪽 아래 둥근 단추)
 //  ① 작업 현황 — 뒤에서 도는 작업(자료 처리·초안·매뉴얼·질의응답·요약…)과 최근에 끝난 작업. 작업은 화면을 떠나도 계속 돈다.
-//  ② 묻기·맡기기 — 지금 프로젝트 자료로 답한다(질의응답 화면과 같은 기록·같은 근거 대조). 인수인계서 초안·업무매뉴얼도 맡긴다.
+//     끝난 작업은 목록에서 지울 수 있다(✕ · 목록 비우기 — 결과 화면은 그대로 열린다). 오래된 작업 기록은 앱이 켤 때 정리한다.
+//  ② 묻고 답하기 — 지금 프로젝트 자료로 답한다(질의응답 화면과 같은 기록·같은 근거 대조). 인수인계서 초안·업무매뉴얼도 맡긴다.
+//     최근 RECENT_DAYS 일의 질문만 보이고, [대화 비우기]는 이 브라우저의 도우미에서만 감춘다(기록은 [질의응답]에 남는다).
 //     맡기는 일은 화면의 버튼과 같은 API 를 같은 기본값으로 부른다(결과 품질이 같다). 낱말로 알아들은 일은 바로 하지 않고
 //     확인 카드를 먼저 보인다 — 잘못 알아들어 버전을 새로 만드는 일을 막는다. 섹션 고르기 같은 세부는 그 화면에서 한다.
 import { api } from "./api.js";
 import { AI_CHANGED, aiName, aiOptions, answerBy, answerHtml, capabilities, placeChip, reviewer, searchSummary, showSource, taskModel } from "./ai.js";
 import * as jobs from "./jobs.js";
 import { NAV_EVENT } from "./nav.js";
-import { $, $$, fmtDate, html, icon, mount, progressBar } from "./ui.js";
+import { $, $$, dayLabel, fmtDate, html, icon, mount, progressBar, toast } from "./ui.js";
 
 const TAB_KEY = "baton.assistant.tab";
 const SEEN_KEY = "baton.jobs.seen";  // 확인한 끝난 작업 번호 중 가장 큰 값(이 브라우저)
@@ -20,6 +22,8 @@ const INTENTS = [
 ];
 const EXAMPLES = ["이번 달에 할 일은?", "지금 진행 중인 현안은?", "협의할 사람과 연락처는?"];
 const SHOWN_QA = 6;  // 도우미에 보이는 최근 질문 수(나머지는 질의응답 화면)
+const RECENT_DAYS = 7;  // 도우미에는 이 날 수 안의 질문만(오래된 대화가 계속 쌓여 보이지 않게)
+const CLEAR_KEY = (pid) => `baton.assistant.cleared.${pid}`;  // 이 브라우저에서 [대화 비우기]를 누른 때 {id: 마지막 질문 번호, at: 시각}
 
 let getProject = () => null;
 let open = false;
@@ -33,6 +37,9 @@ let cardSeq = 0;
 
 const readPref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const writePref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* 이번만 */ } };
+function clearedOf(pid) {
+  try { const v = JSON.parse(readPref(CLEAR_KEY(pid), "null")); return { id: Number(v?.id) || 0, at: Number(v?.at) || 0 }; } catch { return { id: 0, at: 0 }; }
+}
 
 function ago(s) {
   if (!s) return "";
@@ -59,7 +66,7 @@ export function initAssistant({ project }) {
       <header class="as-head">
         <div class="as-tabs" role="tablist" aria-label="도우미 묶음">
           <button type="button" role="tab" class="as-tab" data-tab="jobs" id="as-tab-jobs">작업 현황<span class="as-tab-n" id="as-run-n"></span></button>
-          <button type="button" role="tab" class="as-tab" data-tab="chat" id="as-tab-chat">묻기 · 맡기기</button>
+          <button type="button" role="tab" class="as-tab" data-tab="chat" id="as-tab-chat">묻고 답하기</button>
         </div>
         <button type="button" class="close-btn" id="as-close" aria-label="도우미 닫기">✕</button>
       </header>
@@ -70,7 +77,7 @@ export function initAssistant({ project }) {
         <div class="as-hint tiny faint" id="as-hint"></div>
       </form>
     </section>
-    <button type="button" class="as-fab" id="as-fab" aria-expanded="false" aria-controls="as-panel" title="도우미 — 작업 현황 · 묻기">
+    <button type="button" class="as-fab" id="as-fab" aria-expanded="false" aria-controls="as-panel" title="도우미 — 작업 현황 · 묻고 답하기">
       <span class="as-fab-spin" aria-hidden="true"></span>${icon("chat").__html}<span class="as-fab-n hidden" id="as-fab-n"></span><span class="as-fab-dot hidden" id="as-fab-dot"></span>
       <span class="sr-only" id="as-fab-label">도우미 열기</span>
     </button>`;
@@ -144,7 +151,7 @@ function updateFab() {
   n.textContent = run ? String(run) : "";
   n.classList.toggle("hidden", !run);
   $("#as-fab-dot").classList.toggle("hidden", !unseen || run > 0);
-  $("#as-fab").title = run ? `도우미 — 뒤에서 도는 작업 ${run}개` : unseen ? `도우미 — 새로 끝난 작업 ${unseen}개` : "도우미 — 작업 현황 · 묻기";
+  $("#as-fab").title = run ? `도우미 — 뒤에서 도는 작업 ${run}개` : unseen ? `도우미 — 새로 끝난 작업 ${unseen}개` : "도우미 — 작업 현황 · 묻고 답하기";
   $("#as-run-n").textContent = run ? ` ${run}` : "";
 }
 
@@ -168,6 +175,9 @@ function draw(full) {
   $("#as-form").classList.toggle("hidden", tab !== "chat" || !p);
   if (tab === "jobs") {
     mount(body, jobsView());
+    $$("[data-hide]", body).forEach((b) => (b.onclick = () => hideJobs([Number(b.dataset.hide)])));
+    const all = $("#as-hide-all", body);
+    if (all) all.onclick = () => hideJobs(jobs.list().filter((j) => !jobs.isActive(j)).map((j) => j.id));
     markSeen();
     updateFab();
     return;
@@ -218,7 +228,16 @@ function jobsView() {
       <div class="as-job-msg">인터넷 없이도 켜지도록 이 폴더에 모델을 받고 있습니다${prep.waiting ? ` · 남은 ${prep.waiting}개` : ""}.</div>
       <div class="as-job-foot"><span class="tiny faint">이 PC</span><a class="btn sm" href="/settings">AI 설정</a></div></div>` : ""}
     ${run.map(jobRow)}
-    ${done.length ? html`<div class="as-sec">최근에 끝난 작업</div>${done.map(jobRow)}` : ""}`;
+    ${done.length ? html`<div class="as-sec-row"><span class="as-sec">최근에 끝난 작업</span>
+      <button type="button" class="btn ghost sm" id="as-hide-all" title="끝난 작업을 이 목록에서 지웁니다(결과는 그 화면에 그대로 남습니다)">목록 비우기</button></div>${done.map(jobRow)}` : ""}`;
+}
+
+// 끝난 작업을 목록에서 지운다 — 질의응답 답·초안·매뉴얼은 그 화면의 기록에 그대로 남는다
+async function hideJobs(ids) {
+  if (!ids.length) return;
+  try {
+    await jobs.hide(ids);
+  } catch (err) { toast(err.message, true); }
 }
 
 function jobRow(j) {
@@ -229,7 +248,8 @@ function jobRow(j) {
   const go = act ? "화면에서 보기" : j.status === "done" ? "결과 보기" : "그 화면으로";
   return html`<div class="as-job ${act ? "running" : j.status}" data-job="${j.id}">
     <div class="as-job-top"><span class="dot ${dot}" aria-hidden="true"></span><b class="as-job-t" title="${title}">${title}</b>
-      <span class="tiny muted" ${act ? "data-pct" : ""}>${act ? `${Math.round((j.progress || 0) * 100)}%` : ago(j.finished_at)}</span></div>
+      <span class="tiny muted" ${act ? "data-pct" : ""}>${act ? `${Math.round((j.progress || 0) * 100)}%` : ago(j.finished_at)}</span>
+      ${act ? "" : html`<button type="button" class="as-x" data-hide="${j.id}" aria-label="목록에서 지우기: ${title}" title="목록에서 지우기">✕</button>`}</div>
     ${act ? progressBar(j.progress) : ""}
     <div class="as-job-msg ${j.status === "failed" ? "fail" : ""}" data-msg>${j.message}</div>
     <div class="as-job-foot"><span class="tiny faint">${j.project_name || (j.project_id == null ? "전체" : getProject()?.id === j.project_id ? getProject().name : "")}${act ? html` · <span data-took>${took(j.created_at)}</span>` : ""}</span>
@@ -282,7 +302,11 @@ async function loadHistory(pid) {
   if (!t) return;  // 도우미에서 아직 연 적 없는 프로젝트는 열 때 읽는다
   try {
     const list = await api.get(`/projects/${pid}/qa`);
-    t.history = list.slice(0, SHOWN_QA).reverse();
+    const cut = clearedOf(pid);
+    const since = Date.now() - RECENT_DAYS * 86400e3;
+    const recent = list.filter((a) => a.id > cut.id && new Date(a.created_at).getTime() >= since);
+    t.history = recent.slice(0, SHOWN_QA).reverse();
+    t.older = list.length > t.history.length;  // 도우미에 안 보이는 기록이 있다(질의응답 화면에서 본다)
   } catch { /* 기록을 못 읽어도 새로 물을 수 있다 */ }
   t.loading = false;
   if (!caps || !opts) await loadAI();
@@ -294,13 +318,23 @@ function chatView(p, t) {
   // 기록에 이미 있는 답(같은 질문을 작업이 시작된 뒤에 남김)
   const answered = (j) => t.history.some((a) => a.question === j.meta?.question && new Date(a.created_at) >= new Date(j.created_at) - 5000);
   // 도는 질문 · 막 끝났지만 아직 기록을 다시 받지 않은 질문 · 한 시간 안에 실패한 질문
+  const cut = clearedOf(p.id);
   const pending = jobs.list().filter((j) => j.project_id === p.id && j.kind === "qa" && (jobs.isActive(j)
-    || (j.status === "done" && since(j) < 120e3 && !answered(j)) || (j.status === "failed" && since(j) < 3600e3)));
+    || (new Date(j.created_at).getTime() > cut.at && ((j.status === "done" && since(j) < 120e3 && !answered(j)) || (j.status === "failed" && since(j) < 3600e3)))));
   const rows = [
     ...t.history.map((a) => [a.created_at, qaEntry(p, a)]),
     ...pending.map((j) => [j.created_at, pendingEntry(j)]),
     ...t.cards.map((c) => [c.at, cardView(p, c)]),
   ].sort((a, b) => new Date(a[0]) - new Date(b[0]));
+  // 날이 바뀌는 곳에 날짜 줄
+  let lastDay = "";
+  const dated = rows.map(([at, el]) => {
+    const d = dayLabel(at);
+    const line = d !== lastDay ? html`<div class="as-day" role="separator"><span>${d}</span></div>` : "";
+    lastDay = d;
+    return html`${line}${el}`;
+  });
+  const any = t.history.length || t.cards.length;
   return html`<div class="as-intro">
       <div class="small">${icon("chat")}<span><b>${p.name}</b> 자료로 답합니다. 답마다 근거가 붙고 [질의응답] 기록에 함께 남습니다.</span></div>
       <div class="as-chips">
@@ -309,8 +343,10 @@ function chatView(p, t) {
         ${t.history.length ? "" : EXAMPLES.map((e) => html`<button type="button" class="chip" data-ex="${e}">${e}</button>`)}
       </div></div>
     ${t.loading ? html`<div class="tiny muted as-loading">질문 기록을 불러오는 중…</div>` : ""}
-    ${rows.map(([, el]) => el)}
-    ${t.history.length >= SHOWN_QA ? html`<a class="tiny as-more" href="/p/${p.id}/qa">지난 질문 모두 보기(질의응답) →</a>` : ""}`;
+    ${dated}
+    ${any || t.older ? html`<div class="as-sec-row as-chat-foot">
+      ${t.older ? html`<a class="tiny" href="/p/${p.id}/qa">지난 질문 모두 보기(질의응답) →</a>` : html`<span></span>`}
+      ${any ? html`<button type="button" class="btn ghost sm" id="as-clear" title="도우미에서만 감춥니다. 질문 기록은 [질의응답]에 그대로 남습니다">대화 비우기</button>` : ""}</div>` : ""}`;
 }
 
 function qaEntry(p, a) {
@@ -420,7 +456,19 @@ async function start(p, c) {
   draw(true);
 }
 
+// 대화 비우기: 지금까지의 질문·맡기기 카드를 이 브라우저의 도우미에서 감춘다(질문 기록은 지우지 않는다)
+function clearChat(p, t) {
+  const top = Math.max(0, ...t.history.map((a) => a.id));
+  writePref(CLEAR_KEY(p.id), JSON.stringify({ id: Math.max(top, clearedOf(p.id).id), at: Date.now() }));
+  t.history = [];
+  t.cards = t.cards.filter((c) => c.state === "busy");
+  t.older = true;
+  draw(true);
+}
+
 function bindChat(body, p, t) {
+  const clear = $("#as-clear", body);
+  if (clear) clear.onclick = () => clearChat(p, t);
   $$("[data-act]", body).forEach((b) => (b.onclick = () => addCard(p, b.dataset.act)));
   $$("[data-ex]", body).forEach((b) => (b.onclick = () => ask(p, b.dataset.ex)));
   const card = (el, attr) => t.cards.find((c) => c.id === Number(el.dataset[attr] || el.closest("[data-card]")?.dataset.card));

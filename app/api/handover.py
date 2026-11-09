@@ -580,9 +580,34 @@ def ask(pid: int, body: AskIn, db: Session = Depends(get_db)):
 
 
 @router.get("/projects/{pid}/qa")
-def qa_history(pid: int, db: Session = Depends(get_db)):
+def qa_history(pid: int, before: int | None = None, limit: int = 30, db: Session = Depends(get_db)):
+    """질문 기록(새것부터). before: 그 번호보다 앞의 기록(이전 기록 더 보기)."""
     get_project_or_404(db, pid)
-    return qa.history(db, pid)
+    return qa.history(db, pid, max(1, min(limit, 100)), before)
+
+
+@router.get("/projects/{pid}/qa/stats")
+def qa_stats(pid: int, db: Session = Depends(get_db)):
+    get_project_or_404(db, pid)
+    return qa.history_stats(db, pid)
+
+
+@router.delete("/projects/{pid}/qa")
+def qa_clear(pid: int, older_than_days: int | None = None, db: Session = Depends(get_db)):
+    """질문 기록 정리: older_than_days 를 주면 그 날 수가 지난 기록만, 없으면 모두 지운다."""
+    get_project_or_404(db, pid)
+    if older_than_days is not None and older_than_days < 1:
+        raise HTTPException(400, "날 수는 1 이상이어야 합니다.")
+    return {"deleted": qa.delete_history(db, pid, older_days=older_than_days)}
+
+
+@router.delete("/qa/{qid}")
+def qa_delete(qid: int, db: Session = Depends(get_db)):
+    row = db.get(QALog, qid)
+    if row is None:
+        raise HTTPException(404, "질문 기록이 없습니다.")
+    get_project_or_404(db, row.project_id)
+    return {"deleted": qa.delete_history(db, row.project_id, ids=[qid])}
 
 
 class FeedbackIn(BaseModel):

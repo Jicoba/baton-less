@@ -61,6 +61,16 @@ def _ocr_item() -> Item | None:
     return Item("ocr", "스캔 글자 읽기(OCR) 모델", sum(ocr.MODELS[k].mb for k in keys), True, lambda p: ocr.download(name, p))
 
 
+def _rerank_item() -> Item | None:
+    """검색 순위 모델(없어도 검색은 된다 — 질의응답 근거·자료 찾기 순위가 좋아진다)."""
+    from .rerank import get_reranker
+
+    rr = get_reranker()
+    if not rr.allowed() or rr.is_downloaded():
+        return None
+    return Item("rerank", "검색 순위 모델", rr.cfg.download_mb, False, rr.download)
+
+
 def _llm_item(key: str) -> Item | None:
     prof = get_settings().llm.profiles.get(key)
     if prof is None or prof.provider != "local":
@@ -77,8 +87,8 @@ def _llm_item(key: str) -> Item | None:
 
 
 def plan() -> list[Item]:
-    """받을 것: 검색 모델 · OCR 먼저, 그다음 이 PC 에서 돌릴 AI(작은 것부터). 이미 있는 것은 뺀다."""
-    found = [_embed_item(), _ocr_item(), *(_llm_item(k) for k in get_settings().llm.prepare)]
+    """받을 것: 검색 모델 · OCR 먼저, 그다음 검색 순위 모델 · 이 PC 에서 돌릴 AI(작은 것부터). 이미 있는 것은 뺀다."""
+    found = [_embed_item(), _ocr_item(), _rerank_item(), *(_llm_item(k) for k in get_settings().llm.prepare)]
     return [i for i in found if i]
 
 
@@ -98,7 +108,8 @@ def run_items(items: list[Item], say: Callable[[str], None] = _say) -> None:
     for it in items:
         if not told and not it.required and any(i.required for i in items) and all(i.state == "done" for i in items if i.required):
             told = True
-            say("[모델 준비] 검색·글자 읽기 모델은 다 받았습니다. 이어서 이 PC 에서 돌릴 AI 모델을 받습니다.")
+            rest = " · ".join(i.label for i in items if not i.required and i.state != "skip")
+            say(f"[모델 준비] 검색·글자 읽기 모델은 다 받았습니다. 이어서 받습니다: {rest}.")
         if it.state == "skip":
             say(f"[안내] {it.label} 은(는) 받지 않습니다 — {it.note}.")
             continue

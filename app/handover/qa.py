@@ -15,14 +15,15 @@ import json
 import logging
 import re
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from .. import llm
 from ..embed import get_embedder
-from ..models import Document, Project, QALog
+from ..models import Document, HandoverQuestion, Project, QALog
 from ..pii import Deidentifier
 from ..pii.service import detector
+from ..rerank import rerank
 from ..search import search, tokens
 from ..settings import get_settings
 from . import store
@@ -268,14 +269,19 @@ def _qa_prompt(question: str, evidence: list[dict], plain: bool = False, guide: 
     return f"[질문]\n{question}\n\n{how}[근거]\n{block}\n\n{tail}"
 
 
-def _gather(db: Session, project_id: int, queries: list[str], drafts: set[int], limit: int = 8) -> tuple[list, dict]:
-    """검색어마다 하이브리드 검색(의미+키워드, RRF)을 하고 순위를 다시 RRF 로 합친다. 원 질문의 순위를 넓힌 검색어보다 무겁게 본다."""
+def _gather(db: Session, project_id: int, queries: list[str], drafts: set[int], limit: int = 8,
+            rerank_for: str = "") -> tuple[list, dict]:
+    """검색어마다 하이브리드 검색(의미+키워드, RRF)을 하고 순위를 다시 RRF 로 합친다. 원 질문의 순위를 넓힌 검색어보다 무겁게 본다.
+
+    rerank_for(원 질문)를 주면 합친 후보를 넓게(search.rerank.candidates) 뽑아 재정렬 모델로 다시 매긴 뒤 limit 개만 쓴다.
+    업무 전체를 묻는 질문은 주지 않는다 — 막연한 질문 하나로 매기면 넓혀 찾은 여러 갈래의 근거가 한쪽으로 쏠린다."""
     emb = get_embedder()
+    pool = max(limit, get_settings().search.rerank.candidates) if rerank_for else limit
     fused: dict[int, list] = {}
     notice = ""
     for qi, q in enumerate(queries):
         try:
-            res = search(db, project_id, q, emb, mode="hybrid", limit=12)
+            res = search(db, project_id, q, emb, mode="hybrid", limit=max(12, pool))
         except ValueError:  # 연산자만 남은 질의 등
             continue
         notice = notice or res.notice
@@ -283,9 +289,13 @@ def _gather(db: Session, project_id: int, queries: list[str], drafts: set[int], 
         for rank, hit in enumerate(h for h in res.hits if h.document_id not in drafts):
             row = fused.setdefault(hit.chunk_id, [0.0, hit])
             row[0] += weight / (60 + rank + 1)
-    hits = [h for _, h in sorted(fused.values(), key=lambda x: -x[0])[:limit]]
+    hits = [h for _, h in sorted(fused.values(), key=lambda x: -x[0])[:pool]]
+    info: dict = {}
+    if rerank_for:
+        hits, info = rerank(rerank_for, hits)
+    hits = hits[:limit]
     return hits, {"vector": sum("vector" in h.via for h in hits), "keyword": sum("keyword" in h.via for h in hits),
-                  "search_notice": notice}
+                  "search_notice": notice, "rerank": bool(info.get("used"))}
 
 
 def _source_evidence(hits: list, kinds: dict) -> list[dict]:
@@ -312,7 +322,7 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
     it = analyze(question)
     # 업무 전체를 묻는 질문('앞으로 해야 할 일')은 자료가 쓰는 표현으로 넓혀 여러 번 찾는다
     queries = expand(question, it) if it.broad else [question]
-    hits, found_by = _gather(db, project.id, queries, drafts)
+    hits, found_by = _gather(db, project.id, queries, drafts, rerank_for="" if it.broad else question)
     # 근거: 인수인계서 항목 · 전임자 질문함에서 답했지만 아직 반영하지 않은 답 · 원문 검색 결과
     handover = _handover_evidence(content, question, 10 if it.broad else 5, it)
     interview = evidence_for(db, project.id, question)
@@ -327,11 +337,11 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
         if len(more) > 1:
             retried = True
             seen = {h.chunk_id for h in hits}
-            extra, more_by = _gather(db, project.id, more[1:], drafts, limit=6)
+            extra, more_by = _gather(db, project.id, more[1:], drafts, limit=6, rerank_for=question)
             new = [h for h in extra if h.chunk_id not in seen][:4]
             sources += _source_evidence(new, kinds)
             found_by = {k: found_by[k] + sum(k in h.via for h in new) for k in ("vector", "keyword")} | {
-                "search_notice": found_by["search_notice"] or more_by["search_notice"]}
+                "search_notice": found_by["search_notice"] or more_by["search_notice"], "rerank": found_by["rerank"]}
             queries += more[1:]
             texts = [ev["text"] for ev in handover + interview + sources]
             cov = coverage(question, texts)
@@ -343,7 +353,8 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
     ref = "" if profile == "none" else f"{profile}:{llm.model_name(profile)}"  # 고른 AI(쓰지 못해도 무엇을 골랐는지 남긴다)
     trace = {"v": PROMPT_VERSION, "intent": it.key, "broad": it.broad, "queries": len(queries), "retry": retried,
              "handover": len(handover), "interview": len(interview), "sources": len(sources),
-             "vector": found_by["vector"], "keyword": found_by["keyword"], "coverage": round(cov, 2), "llm": False}
+             "vector": found_by["vector"], "keyword": found_by["keyword"], "rerank": found_by["rerank"],
+             "coverage": round(cov, 2), "llm": False}
     if found_by.get("search_notice"):
         trace["search_notice"] = found_by["search_notice"]
     if not evidence:
@@ -436,12 +447,42 @@ def _log(db: Session, project_id: int, question: str, result: dict, basis: str, 
     return result | {"id": row.id, "basis": basis, "question": question, "created_at": row.created_at}
 
 
-def history(db: Session, project_id: int, limit: int = 30) -> list[dict]:
-    rows = db.scalars(select(QALog).where(QALog.project_id == project_id).order_by(QALog.id.desc()).limit(limit)).all()
+def history(db: Session, project_id: int, limit: int = 30, before: int | None = None) -> list[dict]:
+    """질문 기록(새것부터 limit 개). before 를 주면 그 번호보다 앞의 기록(화면의 '이전 기록 더 보기')."""
+    stmt = select(QALog).where(QALog.project_id == project_id)
+    if before:
+        stmt = stmt.where(QALog.id < before)
+    rows = db.scalars(stmt.order_by(QALog.id.desc()).limit(limit)).all()
     return [{"id": r.id, "question": r.question, "answer": r.answer, "citations": r.citations, "mode": r.mode,
              "model": r.model, "model_label": llm.model_label(r.model), "basis": r.basis, "feedback": r.feedback, "unverified": r.unverified or [],
              "found": (r.trace or {}).get("found", not r.answer.startswith(NOT_FOUND)), "trace": r.trace or {},
              "created_at": r.created_at} for r in rows]
+
+
+def history_stats(db: Session, project_id: int, older_days: int = 30) -> dict:
+    """질문 기록 수 · older_days 일이 지난 기록 수(기록 정리 창)."""
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=older_days)
+    where = QALog.project_id == project_id
+    return {"total": db.scalar(select(func.count(QALog.id)).where(where)) or 0,
+            "older": db.scalar(select(func.count(QALog.id)).where(where, QALog.created_at < cutoff)) or 0,
+            "older_days": older_days}
+
+
+def delete_history(db: Session, project_id: int, ids: list[int] | None = None, older_days: int | None = None) -> int:
+    """질문 기록을 지운다(지운 수). ids 를 주면 그 기록만, older_days 를 주면 그 날 수가 지난 기록만, 둘 다 없으면 모두.
+    전임자 질문함에 넣은 질문은 질문 글을 따로 가지고 있어 그대로 남는다(기록과의 연결만 끊는다)."""
+    where = [QALog.project_id == project_id]
+    if ids is not None:
+        where.append(QALog.id.in_(ids))
+    if older_days is not None:
+        where.append(QALog.created_at < dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=older_days))
+    gone = list(db.scalars(select(QALog.id).where(*where)))
+    if not gone:
+        return 0
+    db.execute(update(HandoverQuestion).where(HandoverQuestion.qa_log_id.in_(gone)).values(qa_log_id=None))
+    db.execute(delete(QALog).where(QALog.id.in_(gone)))
+    db.commit()
+    return len(gone)
 
 
 # ───────────────────────── 업무매뉴얼 ─────────────────────────

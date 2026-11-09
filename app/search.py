@@ -123,6 +123,7 @@ class SearchResult:
     embed_model: str = ""
     operators: dict = field(default_factory=dict)
     terms: list[str] = field(default_factory=list)  # 화면에서 강조할 낱말
+    query_text: str = ""  # 연산자를 뺀 검색어(재정렬 모델에 줄 질문)
 
 
 def _filters(stmt, project_id: int, exts: list[str] | None, path_prefix: str, q: Query | None = None):
@@ -246,4 +247,4 @@ def search(db: Session, project_id: int, query: str, embedder: Embedder, mode: s
     hits = _load(db, ranked, kw_scores, vec_scores, via)
     terms = [t for t in query.split() if t not in " ".join(parsed.phrases).split()] + parsed.phrases
     return SearchResult(hits=hits, mode=mode, notice=notice, embed_model=embedder.model_id,
-                        operators=parsed.operators, terms=terms)
+                        operators=parsed.operators, terms=terms, query_text=query)

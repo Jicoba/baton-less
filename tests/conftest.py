@@ -20,6 +20,7 @@ os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")
 os.environ["MODELS_DIR"] = os.environ.get("TEST_MODELS_DIR", "")  # 받아 둔 모델로 시험하려면 data/models
 os.environ["LLM_ACTIVE"] = "none"
 os.environ["OCR_ENGINE"] = os.environ.get("TEST_OCR_ENGINE", "off")  # 켜면 모델을 받으러 감
+os.environ["RERANK"] = os.environ.get("TEST_RERANK", "off")  # 켜면 검색 순위 모델을 받으러 감(받아 둔 모델: TEST_MODELS_DIR)
 os.environ["LLM_CALLS_PER_HOUR"] = "0"
 os.environ["DEV_DOCS_DIR"] = ""
 os.environ["BATON_PROVIDED_CODE"] = ""  # 제공 키는 시험에서 쓰지 않는다(개발 PC .env 의 코드로 열지 않게)

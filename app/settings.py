@@ -118,10 +118,27 @@ class EmbeddingSection(BaseModel):
     profiles: dict[str, EmbeddingProfile]
 
 
+class RerankSettings(BaseModel):
+    """검색 순위 다시 매기기(cross-encoder, app/rerank.py)."""
+    use: str = "auto"            # auto(모델이 있으면 · 없으면 뒤에서 받음) | off
+    label: str = ""
+    repo: str = ""
+    revision: str = ""
+    file: str = "onnx/model.onnx"
+    tokenizer_file: str = "tokenizer.json"
+    quantize: bool = True        # 받은 뒤 이 PC 에서 int8 로 줄임(속도 2배 · 메모리 절반 · 순위 같음 — 실측)
+    candidates: int = 20         # 다시 매길 후보 수(하이브리드 검색 상위)
+    max_tokens: int = 512        # 질문 + 청크 길이 상한
+    min_ram_gb: int = 8          # 이보다 작은 PC 에서는 쓰지 않음
+    download_mb: int = 570
+    bench: dict = Field(default_factory=dict)
+
+
 class SearchSection(BaseModel):
     chunk_chars: int = 400
     default_mode: str = "hybrid"
     top_k: int = 20
+    rerank: RerankSettings = Field(default_factory=RerankSettings)
 
 
 class LLMInfo(BaseModel):

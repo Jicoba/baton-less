@@ -45,6 +45,17 @@ export function fmtDate(s) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/** 날짜 줄: 오늘 · 어제 · 11월 3일(월) · 해가 다르면 2025년 11월 3일(월) */
+export function dayLabel(s, now = new Date()) {
+  const d = new Date(s);
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return "오늘";
+  if (diff === 1) return "어제";
+  const wd = "일월화수목금토"[d.getDay()];
+  return `${d.getFullYear() === now.getFullYear() ? "" : `${d.getFullYear()}년 `}${d.getMonth() + 1}월 ${d.getDate()}일(${wd})`;
+}
+
 export const fmtNum = (n) => Number(n || 0).toLocaleString("ko-KR");
 
 const STATUS = {

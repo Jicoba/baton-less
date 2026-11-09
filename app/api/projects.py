@@ -18,7 +18,7 @@ from ..db import get_db
 from ..diff import compare, segment_blocks, similar_names
 from ..export import markdown_file, project_markdown_zip
 from ..ingest import Registered, converted_hwpx, embed_project, expand_zip, process_project, register_file, register_skipped
-from ..jobs import JobBusy, active_job, job_out, recent_jobs, start_job
+from ..jobs import JobBusy, active_job, hide, job_out, recent_jobs, start_job
 from ..models import Chunk, Document, DocumentFile, Handover, HandoverQuestion, Job, PIIFinding, Project, Segment
 from ..pii import TYPE_LABELS
 from ..pii.service import Context, detect_project, segment_matches
@@ -336,6 +336,17 @@ def list_jobs(project_id: int | None = None, db: Session = Depends(get_db)):
         row["version_no"] = res.get("version_no") or (res.get("manual") or {}).get("version_no")
         out.append(row | {"project_name": name})
     return {"jobs": out, "prepare": prepare.summary()}
+
+
+class HideJobsIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=200)
+
+
+@router.post("/jobs/hide")
+def hide_jobs(body: HideJobsIn, db: Session = Depends(get_db)):
+    """끝난 작업을 작업 현황에서 지운다(목록에서만 — 결과 화면 주소는 그대로 열리고, 오래된 기록은 앱이 켤 때 정리한다)."""
+    owner = workspace.current() if workspace.enabled() else None
+    return {"hidden": hide(db, body.ids, owner)}
 
 
 @router.get("/jobs/{job_id}")

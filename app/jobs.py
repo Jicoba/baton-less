@@ -11,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -22,6 +22,10 @@ _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="job")
 # 함께 돌아도 되는 작업: 자료를 읽기만 하고 짧다(질의응답). 프로젝트 작업 잠금에 걸리지 않고 따로 줄 선다 —
 # 초안을 오래 만드는 동안에도 질문할 수 있게. 이 PC 모델은 생성 잠금(local.py)이 있어 차례로 돈다.
 PARALLEL = frozenset({"qa"})
+ENDED = ("done", "failed")
+# 끝난 작업 기록을 남겨 두는 날 수. 작업 결과(질의응답 답 · 검토 결과 등)가 기록마다 들어 있어 계속 두면 DB 만 커진다 —
+# 질의응답 답은 qa_logs 에, 초안·매뉴얼은 버전 기록에 따로 남으므로 작업 기록은 지난 일의 진행 모습뿐이다.
+KEEP_DAYS = 30
 _quick = ThreadPoolExecutor(max_workers=2, thread_name_prefix="job-quick")
 _lock = threading.Lock()
 _unfinished = [0]  # 줄 서 있거나 도는 작업 수
@@ -93,7 +97,7 @@ def recent_jobs(db: Session, project_id: int | None = None, owner: str | None = 
         scope.append(or_(Job.project_id.is_(None), Project.owner == owner))
     base = select(Job, Project.name).outerjoin(Project, Job.project_id == Project.id).where(*scope)
     running = db.execute(base.where(Job.status.in_(("queued", "running"))).order_by(Job.id.desc())).all()
-    ended = db.execute(base.where(Job.status.in_(("done", "failed")), Job.finished_at >= since)
+    ended = db.execute(base.where(Job.status.in_(ENDED), Job.finished_at >= since, Job.hidden.is_(False))
                        .order_by(Job.id.desc()).limit(finished)).all()
     return [(j, name or "") for j, name in [*running, *ended]]
 
@@ -150,10 +154,36 @@ def _run(job_id: int, fn: JobFn) -> None:
 
 
 def recover_interrupted(db: Session) -> None:
-    """앱이 작업 도중 꺼졌다면 남은 '진행 중' 표시를 실패로 바꾼다."""
+    """앱이 작업 도중 꺼졌다면 남은 '진행 중' 표시를 실패로 바꾸고, 오래된 작업 기록을 지운다."""
     for job in db.scalars(select(Job).where(Job.status.in_(("queued", "running")))):
         job.status, job.message = "failed", "앱이 다시 시작되어 중단되었습니다. 다시 실행하세요."
     db.commit()
+    prune(db)
+
+
+def prune(db: Session, days: int = KEEP_DAYS) -> int:
+    """끝난 지 days 일이 지난 작업 기록을 지운다(지운 수). 진행 중인 작업은 건드리지 않는다."""
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+    n = db.execute(delete(Job).where(Job.status.in_(ENDED), Job.finished_at < cutoff)).rowcount or 0
+    db.commit()
+    if n:
+        log.info("오래된 작업 기록 %d건 정리", n)
+    return n
+
+
+def hide(db: Session, ids: list[int], owner: str | None = None) -> int:
+    """끝난 작업을 작업 현황 목록에서 지운다(숨긴 수). 진행 중인 작업은 숨기지 않는다.
+    owner 를 주면(작업공간을 나눈 공개 서버) 그 작업공간의 프로젝트와 전체 작업만."""
+    from .models import Project
+
+    stmt = select(Job).outerjoin(Project, Job.project_id == Project.id).where(Job.id.in_(ids), Job.status.in_(ENDED))
+    if owner is not None:
+        stmt = stmt.where(or_(Job.project_id.is_(None), Project.owner == owner))
+    rows = db.scalars(stmt).all()
+    for j in rows:
+        j.hidden = True
+    db.commit()
+    return len(rows)
 
 
 def embed_missing() -> None:

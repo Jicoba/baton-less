@@ -175,7 +175,7 @@ export function searchSummary(t) {
   if (t.queries > 1) parts.push(`검색어 ${t.queries}개${t.retry ? "(비슷한 말로 다시 찾음)" : ""}`);
   parts.push(`인수인계서 항목 ${t.handover}`);
   if (t.interview) parts.push(`전임자 답변 ${t.interview}`);
-  parts.push(`원문 ${t.sources}(의미 검색 ${t.vector} · 키워드 검색 ${t.keyword})`);
+  parts.push(`원문 ${t.sources}(의미 검색 ${t.vector} · 키워드 검색 ${t.keyword}${t.rerank ? " · 순위 다시 매김" : ""})`);
   if (t.llm && t.sent) parts.push(`AI 에게 근거 ${t.sent}개`);
   return `근거 찾기 — ${parts.join(" · ")}${t.search_notice ? ` · ${t.search_notice}` : ""}`;
 }

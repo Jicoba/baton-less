@@ -309,5 +309,6 @@ class Job(Base):
     message: Mapped[str] = mapped_column(Text, default="")
     result: Mapped[dict] = mapped_column(JSONB, default=dict)
     meta: Mapped[dict] = mapped_column(JSONB, default=dict)  # 작업 현황에 보일 대상(질문 · 문서 · 섹션 등)
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False)  # 작업 현황 목록에서 지움(결과 화면 주소는 그대로 열린다)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

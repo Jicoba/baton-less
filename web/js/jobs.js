@@ -89,6 +89,18 @@ export async function fresh() {
   return jobs;
 }
 
+/** 끝난 작업을 작업 현황에서 지운다(목록에서만 — 결과 화면은 그대로 열린다). */
+export async function hide(ids) {
+  const gone = new Set(ids);
+  jobs = jobs.filter((j) => isActive(j) || !gone.has(j.id));  // 바로 빠지게(서버가 확인하면 목록을 다시 받는다)
+  emit(JOBS_EVENT, jobs);
+  try {
+    await api.post("/jobs/hide", { ids });
+  } finally {
+    refresh();
+  }
+}
+
 /** 앱이 접근 확인을 마친 뒤 한 번 부른다(그 전에는 401 로 접근 코드 화면을 다시 띄우게 된다). */
 export function startWatching() {
   if (started) return;

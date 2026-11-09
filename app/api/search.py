@@ -9,6 +9,7 @@ from ..db import get_db
 from ..embed import get_embedder
 from ..models import Project, Segment
 from ..pii.service import Context, segment_matches
+from ..rerank import rerank
 from ..search import MODES, search
 from ..settings import get_settings
 from .common import get_project_or_404
@@ -36,11 +37,20 @@ def search_project(
     mode = mode or settings.search.default_mode
     if mode not in MODES:
         raise HTTPException(400, f"알 수 없는 검색 방식입니다: {mode}")
+    want = limit or settings.search.top_k
+    # 하이브리드는 후보를 넓게 찾아 재정렬 모델로 다시 매긴다(모델이 없으면 원래 순위 그대로)
+    pool = max(want, settings.search.rerank.candidates) if mode == "hybrid" else want
     try:
-        res = search(db, pid, q.strip(), get_embedder(), mode=mode, limit=limit or settings.search.top_k,
+        res = search(db, pid, q.strip(), get_embedder(), mode=mode, limit=pool,
                      exts=[e.lower() for e in ext if e] or None, path_prefix=path.strip())
     except ValueError as e:
         raise HTTPException(400, str(e))
+    reranked = False
+    if mode == "hybrid" and res.hits:
+        top = settings.search.rerank.candidates
+        head, info = rerank(res.query_text or q.strip(), res.hits[:top])
+        res.hits = (head + res.hits[top:])[:want]
+        reranked = bool(info.get("used"))
     ctx = Context(db, project) if mask else None
     match_cache: dict[int, dict] = {}
     hits = []
@@ -59,5 +69,5 @@ def search_project(
             "seg_start": h.seg_start, "seg_end": h.seg_end, "score": h.score, "keyword_score": h.keyword_score,
             "vector_score": None if h.vector_score is None else round(h.vector_score, 4), "via": h.via,
         })
-    return {"query": q, "mode": res.mode, "mode_label": MODES[res.mode], "notice": res.notice,
+    return {"query": q, "mode": res.mode, "mode_label": MODES[res.mode], "notice": res.notice, "reranked": reranked,
             "embed_model": res.embed_model, "masked": mask, "operators": res.operators, "terms": res.terms, "hits": hits}
