@@ -221,9 +221,12 @@ def _qa_prompt(question: str, evidence: list[dict], plain: bool = False) -> str:
     return f"[질문]\n{question}\n\n[근거]\n{block}\n\n{tail}"
 
 
-def answer(db: Session, project: Project, question: str, profile: str | None = None, log: bool = True) -> dict:
+def answer(db: Session, project: Project, question: str, profile: str | None = None, log: bool = True,
+           progress=None) -> dict:
     """후임자 질문에 자료를 근거로 답한다. profile: 쓸 LLM(None: 기능별 설정, 'none': AI 없이).
-    log=False 면 질문 기록(qa_logs)에 남기지 않는다(기능 시험실)."""
+    log=False 면 질문 기록(qa_logs)에 남기지 않는다(기능 시험실). progress(비율, 글): 작업으로 돌 때 진행 표시."""
+    step = progress or (lambda p, m: None)
+    step(0.1, "근거를 찾는 중")
     h = store.get(db, project.id)
     content, basis = store.published_content(db, h)
     kinds = ensure_kinds(db, project.id)
@@ -256,6 +259,7 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
             chars, count = min(chars, QA_LOCAL_CHARS), min(count, 8)
         sent = fit_evidence(question, evidence, chars, count)
         plain = _plain_answers(profile)
+        step(0.35, f"{llm.model_label(ref)} 이(가) 근거 {len(sent)}개를 읽고 답을 쓰는 중")
         for attempt in range(3):
             try:
                 res = llm.generate(_qa_prompt(question, sent, plain), system=SYSTEM_QA_PLAIN if plain else SYSTEM_QA,

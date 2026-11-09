@@ -12,13 +12,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import extract, ocr, package, preview, workspace
+from .. import extract, ocr, package, prepare, preview, workspace
 from ..auth import can_change_settings
 from ..db import get_db
 from ..diff import compare, segment_blocks, similar_names
 from ..export import markdown_file, project_markdown_zip
 from ..ingest import Registered, converted_hwpx, embed_project, expand_zip, process_project, register_file, register_skipped
-from ..jobs import JobBusy, active_job, job_out, start_job
+from ..jobs import JobBusy, active_job, job_out, recent_jobs, start_job
 from ..models import Chunk, Document, DocumentFile, Handover, HandoverQuestion, Job, PIIFinding, Project, Segment
 from ..pii import TYPE_LABELS
 from ..pii.service import Context, detect_project, segment_matches
@@ -318,6 +318,24 @@ def process(pid: int, db: Session = Depends(get_db)):
 def reprocess(pid: int, db: Session = Depends(get_db)):
     get_project_or_404(db, pid)
     return _start(db, pid, reprocess=True)
+
+
+@router.get("/jobs")
+def list_jobs(project_id: int | None = None, db: Session = Depends(get_db)):
+    """작업 현황(도우미): 진행 중인 작업 전부와 최근에 끝난 작업. 이 작업공간에서 보이는 프로젝트의 것만 보인다.
+
+    결과(result)는 크므로 빼고, 화면이 결과로 이어 갈 수 있는 짧은 값(판 번호)만 남긴다. 결과는 GET /jobs/{id}.
+    """
+    if project_id is not None:
+        get_project_or_404(db, project_id)
+    owner = workspace.current() if workspace.enabled() else None
+    out = []
+    for j, name in recent_jobs(db, project_id, owner):
+        row = job_out(j)
+        res = row.pop("result") or {}
+        row["version_no"] = res.get("version_no") or (res.get("manual") or {}).get("version_no")
+        out.append(row | {"project_name": name})
+    return {"jobs": out, "prepare": prepare.summary()}
 
 
 @router.get("/jobs/{job_id}")

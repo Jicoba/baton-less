@@ -34,6 +34,7 @@
   --gnav-h: 0px; --subnav-h: 52px; --topbar-h: 52px;
   /* 폭: 본문 좌우 여백 · 읽는 글 한 줄(실측 한글 약 72자, 숫자가 섞여도 90자 안쪽) · 글을 여러 열로 놓을 때 한 열의 최소 폭 · 오른쪽 패널 · 서랍.
      본문은 상한 없이 화면을 채우고, 글은 --measure 로 줄 길이를 지킨다. em 은 쓰는 곳의 글자 크기를 따른다. */
+  --fab-room: 68px; /* 오른쪽 아래 도우미 단추 자리(아래에 붙는 막대가 비켜 준다) */
   --gutter: clamp(16px, 2.2vw, 48px); --measure: 58em; --read-col: 38em; --rail-w: clamp(288px, 17vw, 360px); --drawer-w: clamp(440px, 24vw, 600px);
 }
 :root[data-theme="dark"] {
@@ -618,7 +619,7 @@ pre.md { white-space: pre-wrap; word-break: break-word; font-family: var(--mono)
 blockquote.quote { margin: 0; padding: 12px 16px; border-left: 3px solid var(--accent); background: var(--pearl); border-radius: 0 var(--r-md) var(--r-md) 0;
   white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.6; }
 blockquote.quote mark { background: var(--hl); border-radius: 3px; padding: 0 1px; color: inherit; }
-.save-bar { position: sticky; bottom: 16px; z-index: 20; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 20px; padding: 12px 16px 12px 22px;
+.save-bar { position: sticky; bottom: 16px; z-index: 20; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 20px var(--fab-room) 0 0; padding: 12px 16px 12px 22px;
   border-radius: var(--r-pill); background: rgba(29, 29, 31, .92); color: #fff; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
 .save-bar span { font-size: 14px; flex: 1; min-width: 160px; }
 .save-bar .input { background: rgba(255, 255, 255, .12); border-color: transparent; color: #fff; height: 36px; border-radius: var(--r-pill); }
@@ -920,6 +921,7 @@ button.ev-more { cursor: pointer; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media print {
+  .as-root,
   .ai-strip, .page-head .actions, #m-form, .save-bar, .ho-meta .btn, .notice-banner, .ho-toc, .cal-toolbar .btn, .cal-toolbar .nav-round, .cal-toolbar .tabs, .cal-bento, .cal-strip, .cal-legend .tiny { display: none !important; }
   body { background: #fff; }
   .main { padding: 0; }
@@ -1469,7 +1471,7 @@ button.bn-link:hover { background: var(--fill); }
 .qa-empty { display: grid; gap: 8px; justify-items: center; text-align: center; padding: 36px 20px; }
 .qa-empty b { font-size: 16px; font-weight: 650; }
 .qa-examples { justify-content: center; margin-top: 6px; }
-.qa-composer { position: sticky; bottom: 12px; z-index: 6; width: 100%; max-width: var(--measure); padding: 10px 12px; box-shadow: var(--shadow-pop); border: 0; }
+.qa-composer { position: sticky; bottom: 12px; z-index: 6; width: calc(100% - var(--fab-room)); max-width: var(--measure); padding: 10px 12px; box-shadow: var(--shadow-pop); border: 0; }
 .qa-composer textarea { border: 0; box-shadow: none !important; padding: 6px 4px; background: transparent; resize: none; font-size: 14.5px; }
 .q-card .qa-q { font-size: 14.5px; }
 /* 넓으면 답 글은 읽는 폭으로 두고 근거를 옆에 놓는다. 질문 말풍선은 답 글의 오른쪽 끝에 맞춘다 */
@@ -1894,3 +1896,83 @@ button.bn-link:hover { background: var(--fill); }
 .ds-now .tiny { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .flag.ok { color: var(--ok); }
 @media (max-width: 860px) { .ds-wrap { grid-template-columns: minmax(0, 1fr); } }
+
+/* 도우미(오른쪽 아래 둥근 단추): 작업 현황 · 묻기 · 맡기기 — 본문을 막지 않는 떠 있는 패널 */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.rail { padding-bottom: var(--fab-room); }
+.as-fab { position: fixed; right: 20px; bottom: 20px; z-index: 30; width: 52px; height: 52px; border: 0; border-radius: 50%; display: grid; place-items: center;
+  background: var(--primary); color: #fff; cursor: pointer; box-shadow: 0 6px 18px rgba(16, 24, 40, .22); transition: transform .15s, background .15s; }
+.as-fab:hover { background: var(--primary-hover); transform: translateY(-1px); }
+.as-fab .ico { width: 24px; height: 24px; }
+.as-fab-spin { position: absolute; inset: -4px; border-radius: 50%; border: 2.5px solid transparent; display: none; }
+.as-fab.busy .as-fab-spin { display: block; border-top-color: var(--accent); border-right-color: var(--accent); animation: as-spin 1s linear infinite; }
+@keyframes as-spin { to { transform: rotate(360deg); } }
+.as-fab-n { position: absolute; top: -3px; right: -3px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: var(--r-pill); background: var(--accent); color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 19px; box-shadow: 0 0 0 2px var(--canvas); }
+.as-fab-dot { position: absolute; top: 2px; right: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--canvas); }
+.as-panel { position: fixed; right: 20px; bottom: 84px; z-index: 31; width: min(400px, calc(100vw - 24px)); height: min(640px, calc(100vh - var(--topbar-h) - 108px));
+  display: flex; flex-direction: column; background: var(--canvas); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); overflow: hidden; animation: fade .15s ease-out; }
+.as-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 12px; border-bottom: 1px solid var(--divider); }
+.as-tabs { flex: 1; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-pill); background: var(--fill); min-width: 0; }
+.as-tab { flex: 1; height: 30px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink-60); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.as-tab.on { background: var(--canvas); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-1); }
+.as-tab-n { color: var(--accent-ink); font-weight: 700; }
+.as-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; display: grid; gap: 10px; align-content: start; scrollbar-width: thin; overscroll-behavior: contain; }
+.as-sec { font-size: 11.5px; font-weight: 600; color: var(--ink-48); margin-top: 2px; }
+.as-empty { text-align: center; padding: 28px 10px; }
+.as-empty b { font-size: 15px; font-weight: 650; }
+.as-empty p { margin: 6px 0 0; font-size: 13px; color: var(--ink-60); }
+.as-job { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-md); background: var(--pearl); border: 1px solid var(--divider); min-width: 0; }
+.as-job-top, .as-job-foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.as-job-foot { justify-content: space-between; }
+.as-job-t { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-job-msg { font-size: 12.5px; color: var(--ink-60); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.as-job-msg.fail { color: var(--fail); }
+.as-intro { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--primary-50); }
+.as-intro > .small { display: flex; gap: 8px; align-items: flex-start; }
+.as-intro .ico { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--link); }
+.as-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.as-chips .chip { background: var(--canvas); font-size: 12.5px; cursor: pointer; }
+.as-chips .chip .ico { width: 14px; height: 14px; }
+.as-qa { display: grid; gap: 6px; min-width: 0; }
+.as-q { justify-self: end; max-width: 86%; padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: var(--primary); color: #fff; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.as-a { justify-self: start; display: grid; gap: 6px; width: 100%; padding: 10px 12px; border-radius: 4px var(--r-lg) var(--r-lg) var(--r-lg); background: var(--pearl);
+  border: 1px solid var(--divider); font-size: 13.5px; line-height: 1.6; overflow-wrap: anywhere; min-width: 0; }
+.as-a.fail { background: var(--fail-bg); border-color: transparent; color: var(--fail); }
+.as-a-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.as-cites { display: flex; flex-wrap: wrap; gap: 4px; }
+.as-cites .src-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-warn { padding: 6px 8px; border-radius: var(--r-sm); background: var(--warn-bg); color: var(--warn); }
+.as-typing { display: flex; gap: 4px; height: 8px; align-items: center; }
+.as-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-48); animation: as-dot 1.2s infinite ease-in-out; }
+.as-typing i:nth-child(2) { animation-delay: .15s; } .as-typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes as-dot { 0%, 80%, 100% { opacity: .3; transform: none; } 40% { opacity: 1; transform: translateY(-2px); } }
+.as-card { display: grid; gap: 8px; padding: 12px; border-radius: var(--r-md); background: var(--canvas); border: 1px solid var(--hairline); box-shadow: var(--shadow-1); min-width: 0; }
+.as-card-h { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.as-card-h .ico { width: 16px; height: 16px; color: var(--link); }
+.as-card-foot { display: flex; flex-wrap: wrap; gap: 6px; }
+.as-field { display: grid; gap: 4px; font-size: 12px; color: var(--ink-60); }
+.as-field .select { height: 34px; font-size: 13px; }
+.as-more { justify-self: center; }
+.as-loading { text-align: center; }
+.as-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: end; padding: 10px 12px; border-top: 1px solid var(--divider); }
+.as-input textarea { resize: none; min-height: 38px; max-height: 120px; font-size: 14px; padding: 8px 10px; }
+.as-input .btn { height: 38px; }
+.as-hint { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+.as-pop { position: fixed; right: 20px; bottom: 84px; z-index: 31; width: min(360px, calc(100vw - 24px)); display: flex; align-items: center; gap: 10px;
+  padding: 12px 12px 12px 14px; border-radius: var(--r-lg); background: var(--canvas); box-shadow: var(--shadow-pop); animation: fade .2s ease-out; }
+.as-pop-t { flex: 1; min-width: 0; font-size: 13.5px; }
+.as-pop-t .tiny { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.as-pop .close-btn { width: 26px; height: 26px; font-size: 12px; }
+/* 화면 오른쪽 아래를 쓰는 화면에서는 비켜 선다: Brain 의 확대 도구 · 출처 서랍.
+   아래 뷰포트 미디어 쿼리는 일부러 쓴다 — 단추·패널·서랍은 본문이 아니라 화면(뷰포트)에 붙어 있어 화면 폭이 곧 쓸 수 있는 폭이다 */
+body[data-screen="brain"] .as-fab { bottom: 64px; }
+body[data-screen="brain"] .as-panel, body[data-screen="brain"] .as-pop { bottom: 128px; }
+body.has-drawer .as-fab, body.has-drawer .as-panel, body.has-drawer .as-pop { right: calc(min(var(--drawer-w), 100vw) + 20px); }
+@media (max-width: 900px) { body.has-drawer .as-root { display: none; } }
+@media (max-width: 560px) {
+  .as-fab { right: 14px; bottom: 14px; }
+  .as-panel, .as-pop { right: 8px; left: 8px; width: auto; bottom: 76px; }
+  .as-panel { height: calc(100vh - var(--topbar-h) - 92px); height: calc(100dvh - var(--topbar-h) - 92px); }
+  body[data-screen="brain"] .as-panel, body[data-screen="brain"] .as-pop { bottom: 124px; }
+}

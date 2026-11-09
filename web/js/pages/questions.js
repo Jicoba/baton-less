@@ -11,12 +11,13 @@ const STATUS = Object.fromEntries(TABS);
 const pressed = (on) => (on ? "true" : "false");
 const isNarrow = () => matchMedia("(max-width: 734px)").matches;  // 목록이 답 칸 위로 올라가는 폭(style.css .q-work)
 
-export async function render(main, { project, refreshNav }) {
+export async function render(main, { project, refreshNav, saved, keepView }) {
   const pid = project.id;
   let data = null;
-  let tab = "open";
+  let tab = saved?.tab || "open";  // 뒤로 오면 보던 묶음·질문
   let who = "all";  // all | successor(후임자가 물은 것) | draft(초안 확인용)
-  let selected = null;  // 오른쪽에 펼친 질문 번호
+  let selected = saved?.selected ?? null;  // 오른쪽에 펼친 질문 번호
+  keepView?.(() => ({ tab, selected }));
   let askDraft = "";  // 질문 넣기 칸에 쓰던 글
   const drafts = new Map();  // 질문 번호 → 쓰던 답(다른 질문을 봐도 남는다)
 

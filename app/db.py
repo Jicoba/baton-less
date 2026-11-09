@@ -219,6 +219,7 @@ ADDED_COLUMNS = [
     ("llm_calls", "cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"),
     ("llm_calls", "cost_usd", "DOUBLE PRECISION"),
     ("llm_calls", "from_cache", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("jobs", "meta", "JSONB NOT NULL DEFAULT '{}'::jsonb"),
 ]
 ADDED_INDEXES = ["CREATE INDEX IF NOT EXISTS ix_projects_owner ON projects (owner)"]
 # 열 넓히기(integer → bigint): 2GB 가 넘는 파일(외장 디스크의 동영상 등)도 '제외' 목록에 크기를 남긴다.

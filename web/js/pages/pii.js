@@ -2,13 +2,14 @@
 import { api } from "../api.js";
 import { $, $$, esc, fmtBadge, fmtDate, fmtNum, html, modal, mount, raw, splitPath, toast, pageChip } from "../ui.js";
 
-export async function render(main, { project, refreshNav }) {
+export async function render(main, { project, refreshNav, saved, keepView }) {
   const pid = project.id;
   let data;
   let typeFilter = "";
   let valueQuery = "";
   let showValues = false;
-  let panel = "values";  // 지금 보이는 묶음(동작 뒤 다시 그려도 그대로): values | include | policy | docs
+  let panel = saved?.panel || "values";  // 지금 보이는 묶음(동작 뒤 다시 그려도 그대로 · 뒤로 오면 보던 묶음): values | include | policy | docs
+  keepView?.(() => ({ panel }));
   const policyEdits = {};  // 저장 전에 고른 비식별 방식(다른 묶음에서 동작해도 사라지지 않게)
 
   async function load() {

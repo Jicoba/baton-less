@@ -78,7 +78,8 @@ def lab_run(pid: int, body: LabIn, db: Session = Depends(get_db)):
         return lab.run(s, s.get(Project, pid), body.feature, body.profiles, params, prog)
 
     try:
-        job = start_job(db, pid, "lab", run, f"기능 시험 대기 중({lab.FEATURES[body.feature]})")
+        job = start_job(db, pid, "lab", run, f"기능 시험 대기 중({lab.FEATURES[body.feature]})",
+                        meta={"feature": body.feature, "title": lab.FEATURES[body.feature]})
     except JobBusy as e:
         raise HTTPException(409, str(e))
     return {"job": job_out(job)}
@@ -116,7 +117,7 @@ def review_draft(pid: int, body: ReviewIn, db: Session = Depends(get_db)):
                            f" · 출처 없음 {c['uncited']}" + (f" · {r['model']}" if r["model"] else " · 규칙 대조"), "review": r}
 
     try:
-        job = start_job(db, pid, "review", run, "초안 검토 대기 중")
+        job = start_job(db, pid, "review", run, "초안 검토 대기 중", meta={"section": body.section})
     except JobBusy as e:
         raise HTTPException(409, str(e))
     return {"job": job_out(job)}

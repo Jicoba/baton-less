@@ -1,7 +1,9 @@
 // ⑥ 질의응답(후임자): 전임자 자료와 인수인계서를 근거로 답한다. 답의 [E1] 을 누르면 근거 원문이 보인다
+// 질문은 작업으로 돈다(background) — 다른 화면으로 옮겨도 답이 기록에 남고, 돌아오면 '답하는 중' 을 이어 보여 준다.
 import { api } from "../api.js";
-import { aiLock, aiOptions, aiSelect, capabilities, previewNotice, showSource } from "../ai.js";
-import { $, $$, docIcon, esc, fmtDate, html, mount, raw, toast, pageChip } from "../ui.js";
+import { aiLock, aiOptions, aiSelect, answerHtml, capabilities, previewNotice, showSource } from "../ai.js";
+import * as jobs from "../jobs.js";
+import { $, $$, docIcon, fmtDate, html, mount, progressBar, toast, pageChip } from "../ui.js";
 
 const DEMO_EXAMPLES = ["11월에 할 일은 무엇인가요?", "대강당 대관은 언제까지 확정해야 하나요?", "성과보고는 누구에게 언제까지 내나요?",
   "강사료 단가는 얼마인가요?", "위탁운영사 담당자 연락처는?", "'가온배움' 계정 오류는 누구에게 문의하나요?"];
@@ -12,6 +14,8 @@ export async function render(main, { project }) {
   const [opts, history, caps] = await Promise.all([aiOptions(true), api.get(`/projects/${pid}/qa`), capabilities()]);
   let items = history;
   let busy = false;
+  let stopped = false;
+  const pending = new Map();  // 작업 번호 → 답하는 중인 질문(이 화면에서 물었든 도우미에서 물었든)
 
   mount(main, html`
     <div class="page-head">
@@ -34,13 +38,6 @@ export async function render(main, { project }) {
         </form>
       </div>
     </div>`);
-
-  function answerHtml(text, cites) {
-    // [E1] 을 근거 칩으로 바꾼다(답에 없는 번호는 그대로 둔다)
-    const ids = new Set(cites.map((c) => c.eid));
-    return raw(esc(text).replace(/\[(E\d+)\]/g, (m, id) => ids.has(id) ? `<button type="button" class="eid" data-eid="${id}">${id}</button>` : m)
-      .replace(/\n/g, "<br>"));
-  }
 
   // 한 번의 묻고 답하기: 질문 말풍선 + 답 카드(근거는 문서 카드로)
   function card(a, i) {
@@ -69,11 +66,22 @@ export async function render(main, { project }) {
     </article>`;
   }
 
+  // 답하는 중인 질문: 질문 말풍선 + 진행(작업 메시지)
+  function waiting(j) {
+    return html`<article class="qa-card" data-job="${j.id}">
+      <div class="qa-bubble">${j.meta?.question || ""}</div>
+      <div class="card qa-answer"><div class="small muted" data-msg>${j.message}</div>${progressBar(j.progress)}
+        <div class="tiny faint qa-foot">다른 화면으로 옮겨도 계속 답합니다. 끝나면 이 기록과 오른쪽 아래 도우미에 남습니다.</div></div>
+    </article>`;
+  }
+
   // 오래된 것부터 위에서 아래로(새 답이 입력 칸 바로 위에 온다)
   function draw({ toEnd = false } = {}) {
+    if (stopped || !$("#qa-list")) return;
     const examples = project.is_demo ? DEMO_EXAMPLES : EXAMPLES;
-    mount($("#qa-list"), items.length
-      ? html`${items.map((a, i) => [a, i]).reverse().map(([a, i]) => card(a, i))}`
+    const wait = [...pending.values()].sort((a, b) => a.id - b.id);
+    mount($("#qa-list"), items.length || wait.length
+      ? html`${items.map((a, i) => [a, i]).reverse().map(([a, i]) => card(a, i))}${wait.map(waiting)}`
       : html`<div class="card qa-empty"><b>무엇이든 물어보세요</b><p class="small muted">전임자 자료와 인수인계서에서 근거를 찾아 답합니다. 자료에 없으면 없다고 답합니다.</p>
           <div class="chips qa-examples">${examples.map((e) => html`<button type="button" class="chip" data-ex="${e}">${e}</button>`)}</div></div>`);
     $$("[data-ex]").forEach((b) => (b.onclick = () => { $("#qa-q").value = b.dataset.ex; ask(); }));
@@ -97,29 +105,62 @@ export async function render(main, { project }) {
     if (toEnd) window.scrollTo(0, document.documentElement.scrollHeight);
   }
 
+  // 답하는 중인 질문을 지켜본다 — 끝나면 기록을 다시 읽는다(답은 서버가 기록에 남겼다)
+  function follow(j) {
+    if (stopped || pending.has(j.id)) return;
+    pending.set(j.id, j);
+    draw({ toEnd: true });
+  }
+  async function settle(j) {
+    if (stopped || !pending.delete(j.id)) return;
+    if (j.status === "failed") toast(`답하지 못했습니다: ${j.message}`, true);
+    try { items = await api.get(`/projects/${pid}/qa`); } catch { /* 다음에 다시 읽는다 */ }
+    draw({ toEnd: true });
+  }
+  const onJobs = () => {
+    for (const j of jobs.list()) {
+      if (j.project_id !== pid || j.kind !== "qa") continue;
+      if (!jobs.isActive(j)) { if (pending.has(j.id)) settle(j); continue; }
+      if (!pending.has(j.id)) { follow(j); continue; }
+      pending.set(j.id, j);  // 진행 글만 고친다(입력 칸·스크롤을 흔들지 않게)
+      const el = $(`[data-job="${j.id}"]`);
+      if (!el) continue;
+      $("[data-msg]", el).textContent = j.message;
+      const bar = $(".progress > span", el);
+      if (bar) bar.style.width = `${Math.round((j.progress || 0) * 100)}%`;
+    }
+  };
+  const onStarted = (e) => { if (e.detail.project_id === pid && e.detail.kind === "qa") follow(e.detail); };
+  const onEnded = (e) => { if (e.detail.project_id === pid && e.detail.kind === "qa") settle(e.detail); };
+  window.addEventListener(jobs.JOBS_EVENT, onJobs);
+  window.addEventListener(jobs.JOB_STARTED, onStarted);
+  window.addEventListener(jobs.JOB_ENDED, onEnded);
+
   async function ask() {
     const q = $("#qa-q").value.trim();
     if (q.length < 2 || busy) return;
     busy = true;
     const btn = $("#qa-ask");
-    const profile = $("#qa-ai").value || null;
-    const o = opts.options.find((x) => x.key === (profile || opts.active));
     btn.disabled = true;
-    btn.textContent = o ? `${o.model} 이(가) 답하는 중…` : "답하는 중…";
     try {
-      const a = await api.post(`/projects/${pid}/qa`, { question: q, profile });
-      items = [a, ...items];
+      // 작업으로 묻는다 — '답하는 중' 은 작업 알림(JOB_STARTED)으로 붙고, 그사이 다른 질문도 할 수 있다
+      await api.post(`/projects/${pid}/qa`, { question: q, profile: $("#qa-ai").value || null, background: true });
       $("#qa-q").value = "";
-      draw({ toEnd: true });
     } catch (err) { toast(err.message, true); } finally {
       busy = false;
       btn.disabled = false;
-      btn.textContent = "묻기";
     }
   }
 
   $("#qa-form").onsubmit = (e) => { e.preventDefault(); ask(); };
-  $("#qa-q").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } };
+  $("#qa-q").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); } };
   draw({ toEnd: items.length > 0 });
   $("#qa-q").focus({ preventScroll: true });
+  jobs.fresh().then(onJobs);  // 떠나 있는 사이에 물어 둔 질문이 아직 답하는 중이면 이어 보인다
+  return () => {
+    stopped = true;
+    window.removeEventListener(jobs.JOBS_EVENT, onJobs);
+    window.removeEventListener(jobs.JOB_STARTED, onStarted);
+    window.removeEventListener(jobs.JOB_ENDED, onEnded);
+  };
 }

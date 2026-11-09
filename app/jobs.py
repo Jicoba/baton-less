@@ -1,4 +1,7 @@
-"""백그라운드 작업(자료 처리·벡터 재계산). 앱 프로세스 안의 스레드로 돌리고 진행률을 DB 에 남긴다."""
+"""백그라운드 작업(자료 처리·벡터 재계산·AI 기능). 앱 프로세스 안의 스레드로 돌리고 진행률을 DB 에 남긴다.
+
+화면을 떠나도 작업은 계속 돌고, 화면은 다시 열 때 진행 중인 작업을 찾아 이어 보여 준다(작업 현황 · GET /api/jobs).
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -8,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -16,6 +19,10 @@ from .models import Job
 
 log = logging.getLogger(__name__)
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="job")
+# 함께 돌아도 되는 작업: 자료를 읽기만 하고 짧다(질의응답). 프로젝트 작업 잠금에 걸리지 않고 따로 줄 선다 —
+# 초안을 오래 만드는 동안에도 질문할 수 있게. 이 PC 모델은 생성 잠금(local.py)이 있어 차례로 돈다.
+PARALLEL = frozenset({"qa"})
+_quick = ThreadPoolExecutor(max_workers=2, thread_name_prefix="job-quick")
 _lock = threading.Lock()
 _unfinished = [0]  # 줄 서 있거나 도는 작업 수
 
@@ -26,6 +33,15 @@ class JobBusy(Exception):
     pass
 
 
+class JobFailed(Exception):
+    """사람에게 그대로 보일 실패 사유(예외 이름을 붙이지 않는다)."""
+
+
+def running_exclusive():
+    """'프로젝트를 잠그는 작업이 도는 중' 조건(함께 돌아도 되는 작업은 빼고). 관리·AI 설정 화면도 같은 조건을 쓴다."""
+    return (Job.status.in_(("queued", "running")), Job.kind.not_in(PARALLEL))
+
+
 def busy() -> bool:
     """줄 서 있거나 도는 작업이 있는가."""
     return _unfinished[0] > 0
@@ -34,27 +50,52 @@ def busy() -> bool:
 def job_out(job: Job | None) -> dict | None:
     if job is None:
         return None
-    return {"id": job.id, "kind": job.kind, "status": job.status, "progress": job.progress, "message": job.message,
-            "result": job.result or {}, "created_at": job.created_at, "finished_at": job.finished_at}
+    return {"id": job.id, "project_id": job.project_id, "kind": job.kind, "status": job.status, "progress": job.progress,
+            "message": job.message, "result": job.result or {}, "meta": job.meta or {}, "created_at": job.created_at,
+            "finished_at": job.finished_at}
 
 
 def active_job(db: Session, project_id: int | None) -> Job | None:
-    stmt = select(Job).where(Job.status.in_(("queued", "running")))
+    """프로젝트를 잠그는 작업(자료 처리·초안 등). 함께 돌아도 되는 작업(PARALLEL)은 세지 않는다."""
+    stmt = select(Job).where(*running_exclusive())
     stmt = stmt.where(Job.project_id.is_(None) if project_id is None else Job.project_id == project_id)
     return db.scalar(stmt.order_by(Job.id.desc()))
 
 
-def start_job(db: Session, project_id: int | None, kind: str, fn: JobFn, message: str = "대기 중") -> Job:
+def start_job(db: Session, project_id: int | None, kind: str, fn: JobFn, message: str = "대기 중",
+              meta: dict | None = None) -> Job:
+    """meta: 작업 현황에 보일 대상(질문 글 · 문서 번호 · 섹션 등). 결과가 아니라 무엇을 하는지다."""
+    parallel = kind in PARALLEL
     with _lock:
-        if running := active_job(db, project_id):
+        if not parallel and (running := active_job(db, project_id)):
             raise JobBusy(f"이미 진행 중인 작업이 있습니다({running.message}). 끝난 뒤 다시 시도하세요.")
-        job = Job(project_id=project_id, kind=kind, status="queued", message=message)
+        job = Job(project_id=project_id, kind=kind, status="queued", message=message, meta=meta or {})
         db.add(job)
         db.commit()
         db.refresh(job)
         _unfinished[0] += 1
-    _pool.submit(_run, job.id, fn)
+    (_quick if parallel else _pool).submit(_run, job.id, fn)
     return job
+
+
+def recent_jobs(db: Session, project_id: int | None = None, owner: str | None = None, hours: int = 24,
+                finished: int = 12) -> list[tuple[Job, str]]:
+    """(작업, 프로젝트 이름): 진행 중인 작업 전부 + 최근에 끝난 작업 몇 개(새것부터).
+
+    project_id 를 주면 그 프로젝트 것만. owner 를 주면(작업공간을 나눈 공개 서버) 그 작업공간의 프로젝트와 전체 작업만 —
+    남의 작업이 개수 상한을 채워 내 작업이 목록에서 밀려나지 않게 SQL 에서 거른다.
+    """
+    from .models import Project
+
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+    scope = [Job.project_id == project_id] if project_id is not None else []
+    if owner is not None:
+        scope.append(or_(Job.project_id.is_(None), Project.owner == owner))
+    base = select(Job, Project.name).outerjoin(Project, Job.project_id == Project.id).where(*scope)
+    running = db.execute(base.where(Job.status.in_(("queued", "running"))).order_by(Job.id.desc())).all()
+    ended = db.execute(base.where(Job.status.in_(("done", "failed")), Job.finished_at >= since)
+                       .order_by(Job.id.desc()).limit(finished)).all()
+    return [(j, name or "") for j, name in [*running, *ended]]
 
 
 def _run(job_id: int, fn: JobFn) -> None:
@@ -68,32 +109,44 @@ def _run(job_id: int, fn: JobFn) -> None:
             return
         last[0] = now
         j = status_db.get(Job, job_id)
+        if j is None:  # 그사이 프로젝트를 지웠다(작업 기록도 함께 지워짐)
+            return
         j.progress, j.message = round(min(max(p, 0.0), 1.0), 3), msg[:500]
         status_db.commit()
 
+    j = None
     try:
         j = status_db.get(Job, job_id)
+        if j is None:
+            return
         j.status = "running"
         status_db.commit()
         result = fn(db, progress) or {}
         j = status_db.get(Job, job_id)
-        status_db.refresh(j)
-        j.status, j.progress, j.result = "done", 1.0, result
-        j.message = result.get("message", "완료")
+        if j is not None:
+            status_db.refresh(j)
+            j.status, j.progress, j.result = "done", 1.0, result
+            j.message = result.get("message", "완료")
     except Exception as e:  # 실패 사유를 화면에 보여 준다.
         log.exception("작업 실패 #%s", job_id)
         db.rollback()
         status_db.rollback()  # 결과를 저장하다 실패했으면 이 세션도 실패 상태다 — 되돌리지 않으면 작업이 끝없이 '진행 중'으로 남는다
         j = status_db.get(Job, job_id)
-        status_db.refresh(j)
-        j.status, j.message = "failed", f"{type(e).__name__}: {e}"[:500]
+        if j is not None:
+            status_db.refresh(j)
+            j.status, j.message = "failed", (str(e) if isinstance(e, JobFailed) else f"{type(e).__name__}: {e}")[:500]
     finally:
-        j.finished_at = dt.datetime.now(dt.timezone.utc)
-        status_db.commit()
-        db.close()
-        status_db.close()
-        with _lock:
-            _unfinished[0] -= 1
+        try:
+            if j is not None:
+                j.finished_at = dt.datetime.now(dt.timezone.utc)
+                status_db.commit()
+        except Exception:  # 프로젝트를 지운 뒤라 기록할 곳이 없다 — 세션 정리와 작업 수 줄이기는 늘 한다
+            log.exception("작업 끝 기록 실패 #%s", job_id)
+        finally:
+            db.close()
+            status_db.close()
+            with _lock:
+                _unfinished[0] -= 1
 
 
 def recover_interrupted(db: Session) -> None:
@@ -117,7 +170,7 @@ def embed_missing() -> None:
         return
     db = SessionLocal()
     try:
-        if db.scalar(select(Job.id).where(Job.status.in_(("queued", "running"))).limit(1)):
+        if db.scalar(select(Job.id).where(*running_exclusive()).limit(1)):
             return
         missing = db.scalar(select(Chunk.id).where((Chunk.embedding.is_(None)) | (Chunk.embed_model != emb.model_id))
                             .limit(1))

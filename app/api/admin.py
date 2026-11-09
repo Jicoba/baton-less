@@ -19,7 +19,7 @@ from ..embed import EmbeddingError, OnnxEmbedder, active_key, get_embedder, set_
 from ..embed_catalog import catalog as embed_catalog
 from ..embed_eval import run_eval
 from ..ingest import embed_project, reset_embeddings
-from ..jobs import JobBusy, active_job, job_out, start_job
+from ..jobs import JobBusy, active_job, job_out, running_exclusive, start_job
 from ..models import CatalogItem, Chunk, Document, Job, PIIFinding, Project
 from ..roadmap import CHECKS, load_roadmap, run_checks
 from ..settings import get_settings
@@ -168,7 +168,7 @@ def _embedding_state(db: Session) -> dict:
                                                         Chunk.embedding.is_not(None))) if emb.model_id else 0
     out = embed_catalog(total)
     out["vectors_current"] = have or 0
-    out["job"] = job_out(db.scalar(select(Job).where(Job.status.in_(("queued", "running"))).order_by(Job.id.desc())))
+    out["job"] = job_out(db.scalar(select(Job).where(*running_exclusive()).order_by(Job.id.desc())))
     return out
 
 

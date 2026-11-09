@@ -1,7 +1,9 @@
 // 앱 시작점: 주소(/...)에 맞는 화면을 그리고, 위쪽 메뉴(전역 · 프로젝트)와 상태 표시를 관리한다.
 import { api } from "./api.js";
 import { capabilities } from "./ai.js";
-import { NAV_EVENT, go, setUrl } from "./nav.js";
+import { initAssistant } from "./assistant.js";
+import { startWatching } from "./jobs.js";
+import { NAV_EVENT, arriving, go, leaving, restoreScroll, setUrl } from "./nav.js";
 import { renderRail } from "./rail.js";
 import { $, closeDrawer, html, icon, mount, toast } from "./ui.js";
 import * as adminPage from "./pages/admin.js";
@@ -134,6 +136,7 @@ function renderNav(path) {
   $("#top-search").classList.toggle("hidden", !p);
 
   applySide(key);
+  document.body.dataset.screen = key;  // 화면마다 도우미 단추 자리를 비켜 준다(style.css)
   const wantsRail = Boolean(p) && !NO_RAIL.has(key) && !/\/(doc|compare)\//.test(path);
   const railOn = wantsRail && readPref("baton.rail") !== "off";
   $("#rail-btn").classList.toggle("hidden", !wantsRail);
@@ -221,6 +224,8 @@ let clobbered = 0;
 
 async function route() {
   const seq = ++navSeq;
+  leaving();  // 떠나는 화면의 스크롤·보기 상태를 그 방문 기록에 적어 둔다
+  const entry = arriving();  // 뒤로·앞으로 왔으면 적어 둔 상태(없으면 처음 상태로)
   const { path, query } = parseRoute();
   const found = ROUTES.map(([re, mod, key]) => [path.match(re), mod, key]).find(([m]) => m);
   if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
@@ -243,15 +248,15 @@ async function route() {
     return;
   }
   renderNav(path);
-  main.scrollTop = 0;
-  window.scrollTo(0, 0);
+  if (!entry.saved) window.scrollTo(0, 0);  // 되살릴 자리가 있으면 그리고 나서 옮긴다(앞 화면이 위로 튀지 않게)
   // 새 화면이 늦게 그려지면(서버 응답 대기) 앞 화면을 흐리게 하고 '불러오는 중' 을 띄운다 — 새 화면이 main 을 채우는 순간 걷힌다
   const slow = setTimeout(() => main.classList.add("pending"), 200);
   const settle = () => { clearTimeout(slow); watch.disconnect(); main.classList.remove("pending"); };
   const watch = new MutationObserver(settle);
   watch.observe(main, { childList: true });
   try {
-    const done = (await mod.render(main, { params, query, project: currentProject, refreshNav })) || null;
+    const done = (await mod.render(main, { params, query, project: currentProject, refreshNav,
+      saved: entry.saved?.view || null, keepView: entry.keep })) || null;
     settle();
     if (seq !== navSeq || clobbered === seq) {
       try { done?.(); } catch { /* 무시 */ }
@@ -262,6 +267,8 @@ async function route() {
     }
     shownSeq = seq;
     cleanup = done;
+    entry.drawn();
+    if (entry.saved) restoreScroll(entry.saved.y, () => seq === navSeq);
   } catch (e) {
     settle();
     if (seq !== navSeq) return;
@@ -333,6 +340,8 @@ async function start() {
   window.addEventListener(NAV_EVENT, moved);
   window.addEventListener("popstate", moved);
   if (!(await gate())) return;
+  startWatching();  // 작업 현황: 접근 확인 뒤에(그 전에는 401 이 접근 코드 화면을 다시 띄운다)
+  initAssistant({ project: () => currentProject });
   window.addEventListener(NAV_EVENT, route);
   window.addEventListener("popstate", route);
   document.addEventListener("click", followLink);

@@ -2,6 +2,8 @@
 // 결과 · 시간 · 토큰 · 실행 장치(규칙/CPU/GPU/LLM 서버/외부 API)를 나란히 비교한다. 저장된 인수인계서·질문 기록은 바꾸지 않는다.
 import { api, waitJob } from "../api.js";
 import { showSource } from "../ai.js";
+import * as jobs from "../jobs.js";
+import { setUrl } from "../nav.js";
 import { $, $$, fmtDate, fmtNum, html, mount, progressBar, toast, pageChip } from "../ui.js";
 
 const LEVELS = [["new", "처음 맡는 사람(신규·전입)"], ["similar", "비슷한 업무를 해 본 사람"], ["expert", "같은 업무 경험자"]];
@@ -14,7 +16,7 @@ const FEATURE_HINT = {
 const VERDICT = { ok: ["ok", "맞음"], partial: ["warn", "일부만 맞음"], unsupported: ["fail", "근거 없음"], uncited: ["muted", "출처 없음"] };
 const sec = (ms) => (ms == null ? "-" : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}초`);
 
-export async function render(main, { project }) {
+export async function render(main, { project, query }) {
   const pid = project.id;
   let info = await api.get(`/projects/${pid}/lab`);
   let feature = "draft";
@@ -254,15 +256,29 @@ export async function render(main, { project }) {
     busy = true;
     $("#lab-run").disabled = true;
     try {
-      const r = await api.post(`/projects/${pid}/lab/run`, body);
+      await followRun((await api.post(`/projects/${pid}/lab/run`, body)).job);
+    } catch (err) {
+      toast(err.message, true);
+      busy = false;
+      if (!stopped) draw();
+    }
+  }
+
+  // 시험은 작업으로 돈다 — 화면을 떠났다 돌아오거나(진행 중) 도우미의 [결과 보기](?job=번호)로 열어도 이어서 보인다
+  async function followRun(job) {
+    busy = true;
+    if ($("#lab-run")) $("#lab-run").disabled = true;
+    try {
       const show = (j) => { const el = $("#lab-job"); if (el) mount(el, html`<div class="job" style="margin-top:12px"><div class="msg">${j.message}</div>${progressBar(j.progress)}</div>`); };
-      show(r.job);
-      const final = await waitJob(r.job.id, (j) => (stopped ? false : show(j)), 900);
+      const ended = job.status === "done" || job.status === "failed";
+      if (!ended) show(job);
+      const final = ended ? job : await waitJob(job.id, (j) => (stopped ? false : show(j)), 900);
       if (stopped) return;
       if (final.status !== "done") { toast(final.message, true); return; }
+      if (final.meta?.feature && FEATURE_HINT[final.meta.feature]) feature = final.meta.feature;
       result = final.result;
       info = await api.get(`/projects/${pid}/lab`);
-      toast(final.message);
+      if (!ended) toast(final.message);
     } catch (err) { toast(err.message, true); } finally {
       busy = false;
       if (!stopped) { draw(); if (result) $("#lab-out")?.scrollIntoView({ block: "start", behavior: "smooth" }); }
@@ -270,5 +286,12 @@ export async function render(main, { project }) {
   }
 
   draw();
+  const runId = Number(query.get("job"));
+  if (runId) {
+    setUrl(`/p/${pid}/lab`);
+    api.get(`/projects/${pid}/lab/runs/${runId}`).then(followRun).catch((err) => toast(err.message, true));
+  } else {
+    jobs.fresh().then(() => { const [j] = jobs.activeOf(pid, "lab"); if (j && !stopped && !busy) followRun(j); });
+  }
   return () => { stopped = true; };
 }

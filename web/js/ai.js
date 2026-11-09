@@ -101,6 +101,13 @@ export function showSource(pid, c, statement = "") {
   });
 }
 
+/** 질의응답의 답: 글 속 [E1] 을 근거 단추로 바꾼다(답에 없는 번호는 그대로 둔다). 질의응답 화면·도우미가 함께 쓴다 */
+export function answerHtml(text, cites) {
+  const ids = new Set((cites || []).map((c) => c.eid));
+  return raw(esc(text).replace(/\[(E\d+)\]/g, (m, id) => ids.has(id) ? `<button type="button" class="eid" data-eid="${id}">${id}</button>` : m)
+    .replace(/\n/g, "<br>"));
+}
+
 /** 출처 칩들 */
 export function sourceChips(citations, max = 3) {
   if (!citations?.length) return "";

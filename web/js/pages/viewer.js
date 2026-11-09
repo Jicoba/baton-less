@@ -4,6 +4,7 @@ import { api, waitJob } from "../api.js";
 import { aiLock, capabilities, showSource } from "../ai.js";
 import { $, $$, esc, fmtBadge, fmtBytes, highlightTerms, html, icon, modal, mount, progressBar, raw, splitPath, toast, pageChip, fmtDate, fmtNum } from "../ui.js";
 import { buildGraph, docDate, docLinks } from "./brain_model.js";
+import * as jobs from "../jobs.js";
 import { go, setUrl } from "../nav.js";
 
 const DEID_LABEL = { pdf: "비식별 PDF", hwp: "비식별 한글(HWPX)", hwpx: "비식별 한글(HWPX)", docx: "비식별 한글(HWPX)", odt: "비식별 한글(HWPX)", pptx: "비식별 한글(HWPX)",
@@ -135,16 +136,23 @@ export async function render(main, { params, query, project, refreshNav }) {
     try { [caps, saved] = await Promise.all([capabilities(), api.get(`/documents/${did}/summary`)]); } catch (err) { return mount(box, html`<div class="notice fail">${err.message}</div>`); }
     const s = saved.summary;
     const can = caps.features.summary.available;
+    // 요약은 작업으로 돈다 — 화면을 떠났다 돌아와도 진행 중이면 이어서 보인다
+    const follow = async (job) => {
+      const show = (j) => mount(box, html`<div class="job"><div class="msg">${j.message}</div>${progressBar(j.progress)}
+        <div class="tiny faint">다른 화면으로 옮겨도 계속 요약합니다.</div></div>`);
+      show(job);
+      const final = await waitJob(job.id, (j) => (box.isConnected ? show(j) : false), 900);
+      if (!box.isConnected) return;
+      toast(final.message, final.status !== "done");
+      return loadSummary();
+    };
     if (make && can) {
       try {
-        const r = await api.post(`/documents/${did}/summary`, {});
-        const show = (j) => mount(box, html`<div class="job"><div class="msg">${j.message}</div>${progressBar(j.progress)}</div>`);
-        show(r.job);
-        const final = await waitJob(r.job.id, (j) => show(j), 900);
-        if (final.status !== "done") { toast(final.message, true); return loadSummary(); }
-        toast(final.message);
-        return loadSummary();
+        return await follow((await api.post(`/documents/${did}/summary`, {})).job);
       } catch (err) { toast(err.message, true); }
+    } else if (!make) {
+      const running = (await jobs.fresh()).find((j) => j.kind === "summary" && jobs.isActive(j) && j.meta?.document_id === did);
+      if (running) return follow(running);
     }
     const point = (pt, i, list) => html`<li>${pt.text}
       ${pt.flags.includes("unverified") ? html` <span class="flag fail" title="근거에 없는 값: ${pt.missing.join(", ")}">검증 필요</span>` : ""}

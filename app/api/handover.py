@@ -6,6 +6,7 @@ import re
 import time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -18,8 +19,8 @@ from ..handover.classify import KIND_LABELS, ensure_kinds
 from ..handover.dates import is_finished, overdue_date, upcoming
 from ..handover.export import (calendar_ics, contacts_xlsx, manual_hwpx, manual_markdown, package_zip, report_hwpx, report_markdown,
                                style_sample, to_hwpx_bytes, to_markdown, version_label)
-from ..jobs import JobBusy, job_out, start_job
-from ..models import Document, HandoverQuestion, HandoverRevision, Project, QALog
+from ..jobs import JobBusy, JobFailed, job_out, start_job
+from ..models import Document, HandoverQuestion, HandoverRevision, Job, Project, QALog
 from ..settings import get_settings
 from .common import download, get_document_or_404, get_project_or_404
 
@@ -163,7 +164,7 @@ def generate(pid: int, body: GenerateIn, db: Session = Depends(get_db)):
 
     label = "규칙 기반" if profile == "none" else (profile or llm.task_key("draft"))
     try:
-        job = start_job(db, pid, "handover", run, f"인수인계서 초안 대기 중({label})")
+        job = start_job(db, pid, "handover", run, f"인수인계서 초안 대기 중({label})", meta={"sections": len(keys)})
     except JobBusy as e:
         raise HTTPException(409, str(e))
     return {"job": job_out(job)}
@@ -526,7 +527,8 @@ def make_summary(did: int, body: AIJobIn, db: Session = Depends(get_db)):
         return {"message": f"요약 {len(out['points'])}문장 · {out['model']}", "summary": out}
 
     try:
-        job = start_job(db, doc.project_id, "summary", run, "문서 요약 대기 중")
+        job = start_job(db, doc.project_id, "summary", run, "문서 요약 대기 중",
+                        meta={"document_id": did, "filename": doc.filename})
     except JobBusy as e:
         raise HTTPException(409, str(e))
     return {"job": job_out(job)}
@@ -534,21 +536,47 @@ def make_summary(did: int, body: AIJobIn, db: Session = Depends(get_db)):
 
 # ───────────────────────── 질의응답 · 업무매뉴얼 ─────────────────────────
 
+QA_QUEUE = 5  # 한 프로젝트에서 동시에 답하는 중일 수 있는 질문 수(background)
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
     profile: str | None = None
+    background: bool = False  # true 면 작업으로 돌리고 바로 돌려준다(화면을 떠나도 답이 질문 기록에 남는다)
 
 
 @router.post("/projects/{pid}/qa")
 def ask(pid: int, body: AskIn, db: Session = Depends(get_db)):
+    """질문에 답한다. background 면 작업(kind qa — 초안·자료 처리 중에도 함께 돈다)으로, 답은 작업의 result.answer."""
     project = get_project_or_404(db, pid)
     profile = _profile(body.profile)
     if (profile or llm.task_key("qa")) != "none":
         capabilities.require("qa", profile)
-    try:
-        return qa.answer(db, project, body.question.strip(), profile)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
+    question = body.question.strip()
+    if not body.background:
+        try:
+            return qa.answer(db, project, question, profile)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    waiting = db.scalar(select(func.count(Job.id)).where(Job.project_id == pid, Job.kind == "qa",
+                                                         Job.status.in_(("queued", "running")))) or 0
+    if waiting >= QA_QUEUE:  # 질문은 프로젝트 잠금 없이 줄 서므로 한도를 둔다(공개 서버에서 끝없이 쌓이지 않게)
+        raise HTTPException(429, f"답하는 중인 질문이 {waiting}개 있습니다. 답이 나온 뒤 다시 물어 주세요.")
+
+    def run(s: Session, prog):
+        p = s.get(Project, pid)
+        if p is None:
+            raise JobFailed("프로젝트가 지워져 답하지 않았습니다.")
+        try:
+            a = qa.answer(s, p, question, profile, progress=prog)
+        except ValueError as e:
+            raise JobFailed(str(e)) from e
+        return {"message": "답했습니다" if a.get("found") is not False else "자료에서 답을 찾지 못했습니다",
+                "answer": jsonable_encoder(a)}  # 작업 결과는 JSON 으로 저장된다(날짜는 글자로)
+
+    job = start_job(db, pid, "qa", run, "질문을 받았습니다", meta={"question": question[:300]})
+    return {"job": job_out(job)}
 
 
 @router.get("/projects/{pid}/qa")
@@ -663,7 +691,7 @@ def make_manual(pid: int, body: ManualIn, db: Session = Depends(get_db)):
                 "manual": manuals.out(row)}
 
     try:
-        job = start_job(db, pid, "manual", run, "업무매뉴얼 대기 중")
+        job = start_job(db, pid, "manual", run, "업무매뉴얼 대기 중", meta={"level": body.level})
     except JobBusy as e:
         raise HTTPException(409, str(e))
     return {"job": job_out(job)}

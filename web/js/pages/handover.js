@@ -7,6 +7,8 @@ import { api, waitJob } from "../api.js";
 import { aiOptions, aiSelect, capabilities, picksAI, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
 import { docStyleDialog, docStyleLine } from "../docstyle.js";
 import { handoffDialog, packageDialog } from "../handoff.js";
+import * as jobs from "../jobs.js";
+import { setUrl } from "../nav.js";
 import { $, $$, docIcon, drawer, esc, fmtDate, html, icon, modal, mount, progressBar, raw, ring, stepper, toast, toneOf, pageChip } from "../ui.js";
 import { budgetTotal, dateTile, groupSections, issueGroups, issueParts, leadOf, monthGroups, parseBudget, parseDocRow, parseFolder, personOf, roleOf, spendRate, upcomingItems } from "./handover_model.js";
 
@@ -29,15 +31,15 @@ const NO_MONTH = "늘 하는 일 · 시기 미정";
 const OVERVIEW = "overview:all";
 const QUEUE = "queue:flagged";
 
-export async function render(main, { project, refreshNav }) {
+export async function render(main, { project, refreshNav, query, saved, keepView }) {
   const pid = project.id;
   const viewKey = `baton.handover.view.${pid}`;
   let h = null;
   let sections = [];
   let info = {};
   let dirty = false;
-  let filter = "all";     // 섹션 안에서: all | flagged | todo
-  let month = 0;          // 시기별 할 일에서 고른 달(0: 전체 · -1: 늘 하는 일)
+  let filter = saved?.filter || "all";  // 섹션 안에서: all | flagged | todo (뒤로 오면 보던 상태)
+  let month = saved?.month || 0;        // 시기별 할 일에서 고른 달(0: 전체 · -1: 늘 하는 일)
   let view = OVERVIEW;    // OVERVIEW | QUEUE | 섹션 키
   let stopped = false;
   let caps = null;
@@ -48,7 +50,7 @@ export async function render(main, { project, refreshNav }) {
   document.addEventListener("pointerup", onPointerUp, true);
   const expanded = new Set();
   const clone = (x) => JSON.parse(JSON.stringify(x));
-  try { view = sessionStorage.getItem(viewKey) || OVERVIEW; } catch { /* 처음 화면으로 */ }
+  try { view = saved?.view || sessionStorage.getItem(viewKey) || OVERVIEW; } catch { /* 처음 화면으로 */ }
 
   async function load() {
     [h, caps] = await Promise.all([api.get(`/projects/${pid}/handover`), capabilities().catch(() => null)]);
@@ -626,11 +628,11 @@ export async function render(main, { project, refreshNav }) {
 
   // ───────── AI 검토(출처 대조 제안) ─────────
   const VERDICT = { ok: ["ok", "맞음"], partial: ["warn", "일부만 맞음"], unsupported: ["fail", "근거 없음"], uncited: ["muted", "출처 없음"] };
-  async function reviewDialog(key) {
+  async function reviewDialog(key, existing = null) {
     let opts;
     try { opts = await aiOptions(true); } catch (err) { return toast(err.message, true); }
     const sec = sections.find((x) => x.key === key);
-    modal(`${caps?.features?.review?.available ? "AI 검토" : "숫자·날짜 대조"} — ${sec?.title || ""}`, (body, close) => {
+    modal(`${caps?.features?.review?.available ? "AI 검토" : "숫자·날짜 대조"} — ${sec?.title || "모든 섹션"}`, (body, close) => {
       let alive = true;
       const closeAll = () => { alive = false; close(); };
       mount(body, html`<div class="stack" style="gap:10px">
@@ -640,21 +642,29 @@ export async function render(main, { project, refreshNav }) {
         <div id="rv-job"></div><div id="rv-out" class="stack" style="gap:6px"></div>
         <div class="foot"><button class="btn" id="rv-close">닫기</button></div></div>`);
       $("#rv-close", body).onclick = closeAll;
-      $("#rv-run", body).onclick = async () => {
+      // 검토는 작업으로 돈다 — 창을 닫거나 화면을 옮겨도 계속하고, 도우미의 [결과 보기](?review=번호)로 이 창을 다시 연다
+      const watch = async (job) => {
         const btn = $("#rv-run", body);
         btn.disabled = true;
+        const show = (j) => mount($("#rv-job", body), html`<div class="job"><div class="msg">${j.message}</div>${progressBar(j.progress)}
+          <div class="tiny faint">창을 닫거나 다른 화면으로 옮겨도 계속 검토합니다. 결과는 오른쪽 아래 도우미에서 다시 엽니다.</div></div>`);
         try {
-          const r = await api.post(`/projects/${pid}/handover/review`, { section: key, profile: $("#rv-ai", body).value || null });
-          const show = (j) => mount($("#rv-job", body), html`<div class="job"><div class="msg">${j.message}</div>${progressBar(j.progress)}</div>`);
-          show(r.job);
-          const final = await waitJob(r.job.id, (j) => (alive && !stopped ? show(j) : false), 900);
+          const ended = job.status === "done" || job.status === "failed";
+          if (!ended) show(job);
+          const final = ended ? job : await waitJob(job.id, (j) => (alive && !stopped ? show(j) : false), 900);
           if (!alive) return;
           mount($("#rv-job", body), "");
           if (final.status !== "done") return toast(final.message, true);
           showReview(body, final.result.review);
-          toast(final.message);
+          if (!ended) toast(final.message);
         } catch (err) { toast(err.message, true); } finally { btn.disabled = false; }
       };
+      $("#rv-run", body).onclick = async () => {
+        try {
+          watch((await api.post(`/projects/${pid}/handover/review`, { section: key, profile: $("#rv-ai", body).value || null })).job);
+        } catch (err) { toast(err.message, true); }
+      };
+      if (existing) watch(existing);
     }, { wide: true });
   }
 
@@ -898,13 +908,18 @@ export async function render(main, { project, refreshNav }) {
     });
   }
 
+  // 만드는 중인 초안을 지켜본다 — 이 화면에서 시작했든, 도우미에서 맡겼든, 떠났다 돌아왔든 같다
+  let followId = 0;
   async function follow(job) {
+    if (stopped || followId === job.id) return;
+    followId = job.id;
     jobRunning = true;
     let ruled = false;
     const show = (j) => {
       const box = $("#job");
       if (box) mount(box, html`<div class="job" style="margin-bottom:12px"><div class="row"><b>인수인계서 초안</b><span class="spacer"></span>
-        <span class="small muted">${Math.round((j.progress || 0) * 100)}%</span></div>${progressBar(j.progress)}<div class="msg">${j.message}</div></div>`);
+        <span class="small muted">${Math.round((j.progress || 0) * 100)}%</span></div>${progressBar(j.progress)}<div class="msg">${j.message}</div>
+        <div class="tiny faint">다른 화면으로 옮기거나 창을 닫아도 계속 만듭니다. 진행은 오른쪽 아래 도우미에서도 보입니다.</div></div>`);
       if (!ruled && (j.message || "").startsWith("규칙 초안 저장")) {  // 규칙 초안을 먼저 보여 줘 AI 가 도는 사이 검토하게 한다
         ruled = true;
         if (!dirty) load().then(() => show(j));
@@ -913,6 +928,7 @@ export async function render(main, { project, refreshNav }) {
     show(job);
     const final = await waitJob(job.id, (j) => (stopped ? false : show(j)), 900);
     jobRunning = false;
+    followId = 0;
     if (stopped) return;
     toast(final.status === "done" ? final.message : `초안 만들기 실패: ${final.message}`, final.status !== "done");
     if (dirty) {  // 고치던 내용은 그대로 두고, 저장하면 서버가 AI 결과와 합친다(작업이 실패해도 지우지 않는다)
@@ -1041,14 +1057,25 @@ export async function render(main, { project, refreshNav }) {
   const onLeave = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
   window.addEventListener("beforeunload", onLeave);
   await load();
+  keepView?.(() => ({ view, filter, month }));
   try {
     const p = await api.get(`/projects/${pid}`);
     if (p.job && p.job.kind === "handover") follow(p.job);
   } catch { /* 상태를 못 읽어도 화면은 쓸 수 있다 */ }
+  // 도우미의 [결과 보기]·[화면에서 보기]: 그 검토 작업의 창을 다시 연다(진행 중이면 이어서, 끝났으면 결과를)
+  const reviewJob = Number(query.get("review"));
+  if (reviewJob) {
+    setUrl(`/p/${pid}/handover`);
+    api.get(`/jobs/${reviewJob}`).then((j) => { if (!stopped && j.kind === "review" && j.project_id === pid) reviewDialog(j.meta?.section || "", j); })
+      .catch((err) => toast(err.message, true));
+  }
+  const onStarted = (e) => { if (e.detail.project_id === pid && e.detail.kind === "handover") follow(e.detail); };  // 도우미에서 맡긴 초안
+  window.addEventListener(jobs.JOB_STARTED, onStarted);
   headTimer = setTimeout(watchHead, 15000);
   return () => {
     stopped = true;
     clearTimeout(headTimer);
+    window.removeEventListener(jobs.JOB_STARTED, onStarted);
     window.removeEventListener("beforeunload", onLeave);
     document.removeEventListener("pointerdown", onPointerDown, true);
     document.removeEventListener("pointerup", onPointerUp, true);

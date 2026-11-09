@@ -2,6 +2,7 @@
 import { api, waitJob } from "../api.js";
 import { aiLock, capabilities } from "../ai.js";
 import { packageDialog } from "../handoff.js";
+import { jobTitle } from "../jobs.js";
 import { openPreview } from "../preview.js";
 import { $, $$, fmtBadge, fmtBytes, fmtNum, html, icon, modal, mount, progressBar, splitPath, stackBar, statusBadge, toast, pageChip, docIcon, toneOf } from "../ui.js";
 import { go } from "../nav.js";
@@ -34,10 +35,11 @@ const reasonGroup = (r) => r.replace(/\(.*\)/, "").trim();
 // 장치를 빼거나 권한이 없으면 읽기에서 실패한다(외장 디스크·USB).
 const readable = async (file) => { try { await file.slice(0, 1).arrayBuffer(); return true; } catch { return false; } };
 
-export async function render(main, { project, refreshNav }) {
+export async function render(main, { project, refreshNav, saved, keepView }) {
   const pid = project.id;
   let picked = [];
-  let filter = "all";
+  let filter = saved?.filter || "all";  // 문서 표의 상태 탭(뒤로 오면 보던 탭)
+  keepView?.(() => ({ filter }));
   let docs = [];
   let stopped = false;
 
@@ -276,8 +278,9 @@ export async function render(main, { project, refreshNav }) {
   }
 
   async function follow(job) {
-    showJob(job);
-    const final = await waitJob(job.id, (j) => (stopped ? false : showJob(j)), 700);
+    const title = job.kind === "ingest" ? "처리" : jobTitle(job);  // 이 프로젝트에서 도는 다른 작업(초안·AI 분류 등)도 그 이름으로
+    showJob(job, title);
+    const final = await waitJob(job.id, (j) => (stopped ? false : showJob(j, title)), 700);
     if (stopped) return;
     if (final.status === "failed") toast(`처리 실패: ${final.message}`, true);
     else toast(final.message || "처리 완료");

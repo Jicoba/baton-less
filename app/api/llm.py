@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import llm
 from ..db import get_db
 from ..embed_catalog import memory
-from ..jobs import JobBusy, job_out, start_job
+from ..jobs import JobBusy, job_out, running_exclusive, start_job
 from ..llm.local import LocalLLM
 from ..models import Job, LLMCall
 from ..pii import TYPE_LABELS
@@ -51,7 +51,7 @@ def _state(db: Session) -> dict:
                     "error": c.error, "input_tokens": c.input_tokens, "output_tokens": c.output_tokens,
                     "cached_tokens": c.cached_tokens, "cost_usd": c.cost_usd, "from_cache": c.from_cache,
                     "elapsed_ms": c.elapsed_ms, "pii_replaced": c.pii_replaced} for c in recent],
-        "job": job_out(db.scalar(select(Job).where(Job.status.in_(("queued", "running"))).order_by(Job.id.desc()))),
+        "job": job_out(db.scalar(select(Job).where(*running_exclusive()).order_by(Job.id.desc()))),
     }
 
 

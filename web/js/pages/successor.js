@@ -7,10 +7,11 @@ import { $, $$, drawer, fmtDate, html, icon, mount, toast, pageChip } from "../u
 
 const FLAG = { conflict: ["warn", "충돌"], unverified: ["fail", "검증 필요"], uncertain: ["warn", "불확실"], memo_only: ["ready", "개인메모"] };
 
-export async function render(main, { project, refreshNav }) {
+export async function render(main, { project, refreshNav, saved, keepView }) {
   const pid = project.id;
   let home = null;
-  let tab = "todo";  // 지금 보이는 묶음(다시 그려도 그대로): todo | issues | people | acks
+  let tab = saved?.tab || "todo";  // 지금 보이는 묶음(다시 그려도 그대로 · 뒤로 오면 보던 묶음): todo | issues | people | acks
+  keepView?.(() => ({ tab }));
   const all = [];
 
   async function load() {

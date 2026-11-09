@@ -4,6 +4,9 @@ export class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
 }
 
+// 어느 화면에서든 서버가 작업을 시작했다고 답하면({job: {...}}) 알린다 — 작업 현황(jobs.js)이 바로 지켜보기 시작한다
+export const JOB_STARTED = "baton:job-started";
+
 async function handle(res) {
   if (res.status === 401) {
     window.dispatchEvent(new CustomEvent("baton:auth-required"));
@@ -18,13 +21,19 @@ async function handle(res) {
   return body;
 }
 
+function announce(body) {
+  const job = body && typeof body === "object" ? body.job || body.started : null;
+  if (job?.id && (job.status === "queued" || job.status === "running")) window.dispatchEvent(new CustomEvent(JOB_STARTED, { detail: job }));
+  return body;
+}
+
 export const api = {
   get: (path) => fetch(`/api${path}`, { credentials: "same-origin" }).then(handle),
   send: (method, path, data) => fetch(`/api${path}`, {
     method, credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: data === undefined ? undefined : JSON.stringify(data),
-  }).then(handle),
+  }).then(handle).then(announce),
   post: (path, data) => api.send("POST", path, data ?? {}),
   put: (path, data) => api.send("PUT", path, data),
   patch: (path, data) => api.send("PATCH", path, data),

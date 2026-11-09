@@ -2,6 +2,7 @@
 import { api, waitJob } from "../api.js";
 import { aiLock, aiOptions, aiSelect, capabilities, previewNotice, showSource } from "../ai.js";
 import { docStyleDialog } from "../docstyle.js";
+import * as jobs from "../jobs.js";
 import { setUrl } from "../nav.js";
 import { $, $$, fmtDate, html, icon, mount, pageChip, progressBar, ring, toast } from "../ui.js";
 
@@ -13,7 +14,7 @@ function loadDone(pid, v) {
   try { return new Set(JSON.parse(localStorage.getItem(doneKey(pid, v)) || "[]")); } catch { return new Set(); }
 }
 
-export async function render(main, { project, query }) {
+export async function render(main, { project, query, saved, keepView }) {
   const pid = project.id;
   const [opts, caps, data] = await Promise.all([aiOptions(true), capabilities(), api.get(`/projects/${pid}/manual`)]);
   let stopped = false;
@@ -24,8 +25,8 @@ export async function render(main, { project, query }) {
     manual = await api.get(`/projects/${pid}/manual/versions/${wanted}`).catch(() => manual);
   }
   let done = manual ? loadDone(pid, manual.version_no) : new Set();
-  let panel = "week";  // 지금 보이는 묶음: week | month | faq (인쇄하면 모두 나온다)
-  let month = 0;       // 달 고르기: 0 은 전체
+  let panel = saved?.panel || "week";  // 지금 보이는 묶음: week | month | faq (인쇄하면 모두 나온다) — 뒤로 오면 보던 묶음
+  let month = saved?.month || 0;       // 달 고르기: 0 은 전체
   const refMap = {};
   const thisMonth = new Date().getMonth() + 1;
 
@@ -219,17 +220,27 @@ export async function render(main, { project, query }) {
   const openAll = () => $$(".m-qa", main).forEach((d) => (d.open = true));
   window.addEventListener("beforeprint", openAll);
 
-  $("#m-form").onsubmit = async (e) => {
-    e.preventDefault();
+  // 만드는 중인 매뉴얼을 지켜본다 — 이 화면에서 시작했든, 도우미에서 맡겼든, 떠났다 돌아왔든 같다
+  let following = 0;
+  async function follow(job) {
+    if (stopped || following === job.id) return;
+    following = job.id;
     const btn = $("#m-make-btn");
-    btn.disabled = true;
+    if (btn) btn.disabled = true;
+    const show = (j) => {
+      if (stopped) return false;  // 화면을 떠나면 그만 받는다(작업은 서버에서 계속)
+      const box = $("#m-job");
+      if (!box) return;
+      mount(box, html`<div class="job" style="margin-top:12px"><div class="row"><b>업무매뉴얼 만드는 중</b><span class="spacer"></span>
+        <span class="small muted">${Math.round((j.progress || 0) * 100)}%</span></div>${progressBar(j.progress)}<div class="msg">${j.message}</div>
+        <div class="tiny faint">다른 화면으로 옮겨도 계속 만듭니다. 진행은 오른쪽 아래 도우미에서도 보입니다.</div></div>`);
+    };
+    $("#m-make").open = true;
+    show(job);
     try {
-      const r = await api.post(`/projects/${pid}/manual`, { level: $("#m-level").value, note: $("#m-note").value, profile: $("#m-ai").value || null });
-      const show = (j) => mount($("#m-job"), html`<div class="job" style="margin-top:12px"><div class="msg">${j.message}</div>${progressBar(j.progress)}</div>`);
-      show(r.job);
-      const final = await waitJob(r.job.id, (j) => (stopped ? false : show(j)), 900);
+      const final = await waitJob(job.id, show, 900);
       if (stopped) return;
-      mount($("#m-job"), "");
+      if ($("#m-job")) mount($("#m-job"), "");
       if (final.status !== "done") return toast(final.message, true);
       manual = final.result.manual;
       versions = (await api.get(`/projects/${pid}/manual`)).versions;
@@ -240,11 +251,29 @@ export async function render(main, { project, query }) {
       setUrl(`/p/${pid}/manual`);
       draw();
       toast(final.message);
-    } catch (err) { toast(err.message, true); } finally { btn.disabled = false; }
+    } catch (err) { toast(err.message, true); } finally {
+      following = 0;
+      if ($("#m-make-btn")) $("#m-make-btn").disabled = false;
+    }
+  }
+  const onStarted = (e) => { if (e.detail.project_id === pid && e.detail.kind === "manual") follow(e.detail); };
+  window.addEventListener(jobs.JOB_STARTED, onStarted);
+
+  $("#m-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $("#m-make-btn");
+    btn.disabled = true;
+    try {
+      const r = await api.post(`/projects/${pid}/manual`, { level: $("#m-level").value, note: $("#m-note").value, profile: $("#m-ai").value || null });
+      follow(r.job);
+    } catch (err) { toast(err.message, true); btn.disabled = false; }
   };
   draw();
+  keepView?.(() => ({ panel, month }));
+  jobs.fresh().then(() => { const [j] = jobs.activeOf(pid, "manual"); if (j) follow(j); });  // 떠난 사이에도 만들고 있었다
   return () => {
     stopped = true;
     window.removeEventListener("beforeprint", openAll);
+    window.removeEventListener(jobs.JOB_STARTED, onStarted);
   };
 }

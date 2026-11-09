@@ -10,7 +10,7 @@ const VIEW_KEY = "baton.calendar.view";
 const VIEWS = [["month", "월"], ["year", "연간"], ["list", "목록"]];
 const dateText = (d) => `${d.getMonth() + 1}월 ${d.getDate()}일(${DOW[d.getDay()]})`;
 
-export async function render(main, { project }) {
+export async function render(main, { project, saved, keepView }) {
   const pid = project.id;
   const cal = await api.get(`/projects/${pid}/calendar`);
   const today = parseToday(cal.today);
@@ -23,6 +23,8 @@ export async function render(main, { project }) {
   let month = today.getMonth() + 1;
   let filter = "all";
   let picked = 0;   // 고른 날(0: 고르지 않음 — 패널은 이 달 전체)
+  if (saved) ({ view = view, year = year, month = month, filter = filter, picked = picked } = saved);  // 뒤로 오면 보던 달·보기
+  keepView?.(() => ({ view, year, month, filter, picked }));
 
   const pool = [];
   const put = (e) => { pool.push(e); return pool.length - 1; };
