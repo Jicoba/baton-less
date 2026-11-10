@@ -185,7 +185,7 @@ def build(data: dict) -> Lexicon:
     return Lexicon(categories=cats, labels=labels, statuses=statuses,
                    synonyms={str(k): [str(x) for x in v] for k, v in (data.get("synonyms") or {}).items()},
                    ignore_words=frozenset(str(w) for w in data.get("ignore_words") or []),
-                   version=hashlib.sha1(stamp.encode("utf-8")).hexdigest()[:8])
+                   version=hashlib.sha256(stamp.encode("utf-8")).hexdigest()[:8])
 
 
 def get() -> Lexicon:
