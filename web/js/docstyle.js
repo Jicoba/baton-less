@@ -1,6 +1,7 @@
-// 한글 서식: 인수인계서·업무매뉴얼 한글(HWPX) 파일의 글꼴·크기·앞 기호(□ - *)·들여쓰기를 고른다.
-// 고를 수 있는 것: 기본 서식 · 개조식 보고서 · 기관 양식 올리기(HWPX, 한컴오피스가 있는 PC 면 HWP) · 다른 프로젝트에 올린 양식.
-// 양식은 서버가 글자 모양·문단 모양·기호만 읽는다(글은 남기지 않음). [정하기]를 눌러야 프로젝트에 저장된다.
+// 한글 서식: 인수인계서·업무매뉴얼 한글(HWPX) 파일의 글꼴·크기·앞 기호(□ - *)·들여쓰기·꾸밈·출처 표시를 고른다.
+// 고를 수 있는 것: 기본 서식 · 개조식 보고서 · 기관 보고서 · 기관 양식 올리기(HWPX, 한컴오피스가 있는 PC 면 HWP) · 다른 프로젝트에 올린 양식.
+// 양식은 서버가 글자 모양·문단 모양·기호·꾸밈(제목 선 · 장 번호 상자 · 요약 상자 · 표 머리행 바탕)만 읽는다(글은 남기지 않음).
+// [정하기]를 눌러야 프로젝트에 저장된다.
 import { api } from "./api.js";
 import { $, $$, html, icon, modal, mount, toast } from "./ui.js";
 
@@ -28,24 +29,49 @@ function chapterNo(n, kind) {
   return `${["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ"][n - 1]}.`;
 }
 
-/** 종이 견본: 제목 · 장 제목 · □ 항목 · - 세부 · * 출처 · 표 */
+/** 출처 한 개의 견본: ① 파일 · 위치(서식의 출처 표시에 따라) */
+function srcSample(st, no, file, loc) {
+  const mode = st.cite || "detail";
+  return html`<span class="ds-no">${no}</span>${mode !== "end" ? ` ${file}` : ""}${mode === "detail" ? html`<span class="ds-loc"> · ${loc}</span>` : ""}`;
+}
+
+/** 종이 견본: 제목 · 요약 상자 · 장 제목 · □ 항목 · - 세부 · ※ 출처 · 표 */
 function paper(st) {
   const r = st.roles;
   const mark = (role) => (r[role].mark ? `${" ".repeat(r[role].lead || 0)}${r[role].mark} ` : "");
   const item = st.labels ? "(업무명) 공무원 디지털 역량 교육 운영 — 상·하반기 2회" : "업무명: 공무원 디지털 역량 교육 운영 — 상·하반기 2회";
   const line = (role, text, extra = "") => html`<p class="ds-line" style="${fontCss(r[role], indentCss(r[role]) + extra)}">${mark(role)}${text}</p>`;
+  const kind = st.chapter_style || (st.band ? "band" : "plain");
+  const title = st.title_style || (st.title_fill ? "box" : "plain");
+  const chapter = kind === "band"
+    ? html`<div class="ds-band" style="${fontCss(r.chapter)}"><b>${chapterNo(1, "roman").replace(".", "")}</b><span>담당 사무</span></div>`
+    : kind === "box"
+      ? html`<div class="ds-chbox ${st.chapter_line ? "" : "noline"}" style="${fontCss(r.chapter)}"><b>${chapterNo(1, st.chapter_num).replace(".", "")}</b><span>담당 사무</span></div>`
+      : html`<p class="ds-line ds-ch" style="${fontCss(r.chapter)}">${chapterNo(1, st.chapter_num)} 담당 사무</p>`;
   return html`<div class="ds-paper" aria-label="서식 견본">
-    <div class="ds-title ${st.title_fill ? "fill" : ""}" style="${fontCss(r.title)}">사무 인계·인수서</div>
-    ${st.band
-      ? html`<div class="ds-band" style="${fontCss(r.chapter)}"><b>${chapterNo(1, "roman").replace(".", "")}</b><span>담당 사무</span></div>`
-      : html`<p class="ds-line ds-ch" style="${fontCss(r.chapter)}">${chapterNo(1, st.chapter_num)} 담당 사무</p>`}
+    <div class="ds-title ${title === "box" ? "fill" : title}" style="${fontCss(r.title)}">사무 인계·인수서</div>
+    <div class="ds-sum ${String(st.summary_line || "DASH").toLowerCase()}" style="${fontCss(r.table)}">이 인수인계서는 전임자 업무 자료 12건에서 만든 초안을 전임자가 검토·수정한 것입니다.</div>
+    ${chapter}
     ${line("item", item)}
     ${line("sub", "위탁운영사와 함께 운영하고, 결과 보고는 과정이 끝난 뒤 2주 안에 합니다")}
-    ${line("note", "출처: 교육_추진계획.hwpx · 2쪽")}
+    <p class="ds-line" style="${fontCss(r.note, indentCss(r.note))}">${mark("note")}${srcSample(st, "①", "교육_추진계획.hwpx", "2쪽")}
+      <span class="ds-src2">${srcSample(st, "②", "운영위원회_회의록.pdf", "문단 4~6")}</span></p>
     ${line("item", st.labels ? "(현재 상태) 계정 연동 오류 — 정보통신과 회신 대기" : "현재 상태: 계정 연동 오류 — 정보통신과 회신 대기")}
-    <table class="ds-table"><thead><tr>${["시기", "할 일"].map((t) => html`<th class="${r.table_head.fill ? "fill" : ""}" style="${fontCss(r.table_head)}">${t}</th>`)}</tr></thead>
-      <tbody><tr><td style="${fontCss(r.table)}">1월 31일까지</td><td style="${fontCss(r.table)}">연간 교육 추진계획 수립·결재</td></tr></tbody></table>
+    <table class="ds-table ${st.table_open ? "open" : ""}"><thead><tr>${["시기", "할 일", "출처"].map((t) => html`<th class="${r.table_head.fill ? "fill" : ""}" style="${fontCss(r.table_head)}">${t}</th>`)}</tr></thead>
+      <tbody><tr><td style="${fontCss(r.table)}">1월 31일까지</td><td style="${fontCss(r.table)}">연간 교육 추진계획 수립·결재</td>
+        <td style="${fontCss(r.table)}"><span class="ds-no">①</span>${st.cite === "detail" || !st.cite ? html`<span class="ds-loc"> 2쪽</span>` : ""}</td></tr></tbody></table>
   </div>`;
+}
+
+/** 견본 종이에 서식의 색을 넣는다(문서의 색이라 테마 토큰이 아니라 서식 값) */
+function paperColors(el, st) {
+  if (!el) return;
+  const set = (k, v) => (v ? el.style.setProperty(k, v) : el.style.removeProperty(k));
+  set("--ds-accent", st.accent);
+  set("--ds-chfill", st.chapter_fill);
+  set("--ds-chline", st.chapter_line);
+  set("--ds-sum", st.summary_fill);
+  set("--ds-head", st.roles?.table_head?.fill);
 }
 
 /** 세부 조정 표: 역할마다 글꼴 · 크기 · 굵게 · 기호 */
@@ -75,7 +101,7 @@ export async function docStyleDialog(pid, { doc = "handover", onSaved } = {}) {
 
   const choices = () => {
     const list = [...data.presets.map((p) => ({ st: p, tag: "" }))];
-    if (!["default", "report"].includes(data.current.key)) list.push({ st: data.current, tag: "지금 쓰는 서식" });
+    if (!data.presets.some((p) => p.key === data.current.key)) list.push({ st: data.current, tag: "지금 쓰는 서식" });
     if (uploaded) list.push({ st: uploaded, tag: "방금 올린 양식" });
     for (const o of data.others) if (!list.some((c) => sig(c.st) === sig(o))) list.push({ st: o, tag: `'${o.project}' 프로젝트` });
     return list;
@@ -104,6 +130,9 @@ export async function docStyleDialog(pid, { doc = "handover", onSaved } = {}) {
         <div class="ds-main">
           <div class="ds-head"><b class="small">견본</b><span class="tiny muted">${pick.name}${pick.source ? ` · ${pick.source}` : ""}</span></div>
           ${paper(pick)}
+          <div class="ds-cite" role="radiogroup" aria-label="출처 표시"><span class="small"><b>출처 표시</b></span>
+            ${Object.entries(data.cite_modes || {}).map(([k, label]) => html`<label class="check small"><input type="radio" name="ds-cite" value="${k}" ${(pick.cite || "detail") === k ? "checked" : ""}>${label}</label>`)}</div>
+          <p class="tiny muted">출처 파일마다 번호(① ②)를 붙이고, 끝의 [출처 자료] 목록에 파일·폴더를 한 번씩 적습니다. 여러 출처는 한 줄에 다 안 들어가면 파일마다 한 줄씩 나눕니다.</p>
           ${pick.notes?.length ? html`<ul class="ds-notes tiny muted">${pick.notes.map((n) => html`<li>${n}</li>`)}</ul>` : ""}
           <details class="ds-more" ${tuned ? "open" : ""}><summary class="small">세부 조정 — 글꼴·크기·기호</summary>
             ${tuneTable(pick, data.roles, data.fonts)}
@@ -116,11 +145,13 @@ export async function docStyleDialog(pid, { doc = "handover", onSaved } = {}) {
           <button class="btn" id="ds-cancel">닫기</button>
           <button class="btn primary" id="ds-save">이 서식으로 정하기</button>
         </div></div>`);
+      paperColors($(".ds-paper", body), pick);
       bind(list);
     };
 
     const bind = (list) => {
-      $$('input[name="ds-pick"]', body).forEach((r) => (r.onchange = () => { pick = structuredClone(list[Number(r.value)].st); tuned = false; draw(); }));
+      $$('input[name="ds-pick"]', body).forEach((r) => (r.onchange = () => { pick = { ...structuredClone(list[Number(r.value)].st), cite: pick.cite || "detail" }; tuned = false; draw(); }));
+      $$('input[name="ds-cite"]', body).forEach((r) => (r.onchange = () => { pick.cite = r.value; draw(); }));
       $("#ds-file", body).onchange = async (e) => {
         const file = e.target.files[0];
         if (!file) return;
@@ -141,7 +172,7 @@ export async function docStyleDialog(pid, { doc = "handover", onSaved } = {}) {
         const role = el.closest("[data-role]").dataset.role;
         const f = el.dataset.f;
         pick.roles[role][f] = f === "bold" ? el.checked : f === "size" ? Number(el.value) : el.value;
-        if (!tuned) { pick = { ...pick, name: `${pick.name} (고침)`, key: pick.key === "default" || pick.key === "report" ? "custom" : pick.key }; tuned = true; }
+        if (!tuned) { pick = { ...pick, name: `${pick.name} (고침)`, key: data.presets.some((p) => p.key === pick.key) ? "custom" : pick.key }; tuned = true; }
         draw();
         $(`[data-role="${role}"] [data-f="${f}"]`, body)?.focus();
       }));
@@ -150,7 +181,7 @@ export async function docStyleDialog(pid, { doc = "handover", onSaved } = {}) {
       $("#ds-sample", body).onclick = () => sampleFile(pid, pick, doc);
       $("#ds-save", body).onclick = async () => {
         try {
-          const isDefault = pick.key === "default" && !tuned;
+          const isDefault = pick.key === "default" && !tuned && (pick.cite || "detail") === "detail";
           const saved = await api.put(`/projects/${pid}/doc-style`, { style: isDefault ? {} : pick });
           close();
           toast(`한글 서식을 '${saved.current.name}'(으)로 정했습니다. 다음에 받는 한글 파일부터 적용됩니다.`);

@@ -1,6 +1,6 @@
 // ⑦ 후임자 업무매뉴얼: 후임자 상황에 맞춘 첫 주 할 일 · 달마다 할 일 · 꼭 챙길 점. 만들 때마다 버전으로 남고 한글 파일로 받는다
 import { api, waitJob } from "../api.js";
-import { aiLock, aiOptions, aiSelect, bindAiSelect, capabilities, previewNotice, showSource } from "../ai.js";
+import { aiLock, aiOptions, aiSelect, bindAiSelect, capabilities, previewNotice, shortLoc, showSource } from "../ai.js";
 import { docStyleDialog } from "../docstyle.js";
 import * as jobs from "../jobs.js";
 import { setUrl } from "../nav.js";
@@ -58,7 +58,7 @@ export async function render(main, { project, query, saved, keepView }) {
 
   function chips(key, refs) {
     reg(key, (refs || []).filter((r) => r.document_id));
-    return html`<div class="srcs" data-refs="${key}">${refMap[key].slice(0, 2).map((r, i) => html`<button type="button" class="src-chip" data-ref="${i}">${(r.rel_path || "").split("/").pop()}<span class="faint"> · ${r.label}</span></button>`)}</div>`;
+    return html`<div class="srcs" data-refs="${key}">${refMap[key].slice(0, 2).map((r, i) => html`<button type="button" class="src-chip" data-ref="${i}" title="${r.label || ""}">${(r.rel_path || "").split("/").pop()}<span class="faint"> · ${shortLoc(r.label)}</span></button>`)}</div>`;
   }
 
   // 제목이 없는 예전 버전: 첫 쉼표·마침표 앞까지를 제목처럼 쓰지 않고 본문만 보인다

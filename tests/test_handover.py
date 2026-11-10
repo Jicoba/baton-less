@@ -359,7 +359,7 @@ def test_successor_downloads(client, project):
 
 
 def test_handover_hwpx_official_layout():
-    """인수인계서 한글 서식: 제목 상자 · 요약 · 목차 · 장 띠(Ⅰ.) · □ 항목 · ※ 출처 · 확인 표시 · 서명란(DB 없이 데모 AI 초안으로)."""
+    """인수인계서 한글 서식: 제목 선 · 요약 · 목차 · 장 번호 상자(Ⅰ) · □ 항목 · ※ 출처 번호 · 확인 표시 · 서명란 · 출처 자료(DB 없이 데모 AI 초안으로)."""
     import gzip
     import json
 
@@ -375,9 +375,10 @@ def test_handover_hwpx_official_layout():
     data = hwpx_doc.build("사무 인계·인수서", info, content, "v1", flag_labels=FLAG_LABELS, info_rows=INFO_ROWS,
                           blocking=readiness(content)["blocking"], sign=sign_rows(info))
     text = "\n".join(s.text for s in extract(data, "인수인계서.hwpx").result.segments)
-    for want in ("사무 인계·인수서", "원문과 대조할 곳", "목 차", "Ⅰ. ", "□ ", "※ 출처: ", "[충돌]", "위와 같이 사무를 인계·인수합니다.", "인수자"):
+    for want in ("사무 인계·인수서", "원문과 대조할 곳", "목 차", "Ⅰ. ", "□ ", "※ ①", "[충돌]", "위와 같이 사무를 인계·인수합니다.", "인수자",
+                 "출처 자료", "문단 4~6"):
         assert want in text, want
-    assert text.count("□ ") >= 50
+    assert text.count("□ ") >= 50 and "문단 4 ~ 문단 6" not in text  # 위치는 줄여 쓴다
 
 
 def test_saving_after_publish_keeps_acknowledgement_possible(client):

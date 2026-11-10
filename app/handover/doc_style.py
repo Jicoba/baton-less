@@ -1,14 +1,19 @@
-"""한글 문서 서식: 인수인계서·업무매뉴얼 HWPX 의 글꼴·크기·앞 기호·들여쓰기·여백.
+"""한글 문서 서식: 인수인계서·업무매뉴얼 HWPX 의 글꼴·크기·앞 기호·들여쓰기·여백·꾸밈.
 
-서식은 셋 가운데 하나다 — 기본 서식(함초롬, 장 띠) · 개조식 보고서(휴먼명조, □ - *, 표 맑은 고딕) ·
-사용자가 올린 양식(HWPX, 한컴오피스가 있는 PC 면 HWP 도)에서 읽은 서식.
+서식은 넷 가운데 하나다 — 기본 서식(함초롬, 남색 제목 선 · 장 번호 상자) · 개조식 보고서(휴먼명조, □ - *) ·
+기관 보고서(HY헤드라인M · 휴먼명조, 회색 장 번호 상자 · 점선 요약 상자) · 사용자가 올린 양식(HWPX, 한컴오피스가 있는
+PC 면 HWP 도)에서 읽은 서식.
 
-양식에서는 글자 모양 · 문단 모양 · 문단 앞 기호(□ ○ - * ※ 1. 가. (말머리))만 읽는다. 기호를 가리려고 문단 글을
-잠깐 보지만 저장하지 않으므로, 실제 업무 내용이 든 인수인계서를 양식으로 올려도 남는 것은 서식뿐이다.
-고른 서식은 프로젝트(projects.doc_style)에 통째로 담겨 옮기기 파일로 함께 옮겨진다.
+양식에서는 글자 모양 · 문단 모양 · 문단 앞 기호(□ ○ - * ※ 1. 가. (말머리)) · 꾸밈(제목 위아래 선, 장 번호 상자,
+요약 상자 바탕, 표 머리행 바탕)만 읽는다. 기호를 가리려고 문단 글을 잠깐 보지만 저장하지 않으므로, 실제 업무 내용이
+든 인수인계서를 양식으로 올려도 남는 것은 서식뿐이다. 고른 서식은 프로젝트(projects.doc_style)에 통째로 담겨
+옮기기 파일로 함께 옮겨진다.
 
 역할(role): title 문서 제목 · chapter 장 제목 · item 항목(□) · sub 세부(○·-) · note 출처·덧붙임(*·※) ·
 table 표 칸 · table_head 표 머리행. 문단 값의 단위는 mm(들여쓰기) · pt(문단 위아래) · %(줄 간격).
+꾸밈: title_style(rules 위아래 선 · box 바탕 상자 · plain) · chapter_style(box 번호 상자+밑줄 · band 띠 · plain) ·
+accent(제목 선·번호 상자 색) · summary_fill/summary_line(요약 상자) · table_open(표 양옆 선 없음) ·
+cite(출처 표시: detail 파일과 위치 · file 파일만 · end 끝에 모아서).
 """
 from __future__ import annotations
 
@@ -28,7 +33,13 @@ ROLE_LABELS = {"title": "문서 제목", "chapter": "장 제목", "item": "항�
 # 화면의 글꼴 고르기 목록(직접 적을 수도 있다). 한컴오피스·Windows 에 들어 있는 글꼴
 FONTS = ["휴먼명조", "맑은 고딕", "한양중고딕", "HY헤드라인M", "HY신명조", "함초롬바탕", "함초롬돋움", "바탕", "돋움", "굴림", "나눔명조", "나눔고딕"]
 CHAPTER_NUMS = ("roman", "arabic", "hangul")
+TITLE_STYLES = ("rules", "box", "plain")
+CHAPTER_STYLES = ("box", "band", "plain")
+LINE_TYPES = ("DASH", "SOLID", "DOT", "NONE")
+# 출처 표시: 항목마다 '① 파일 · 위치' / '① 파일' / 번호만 두고 문서 끝 목록에서 파일·위치를 본다
+CITE_MODES = {"detail": "파일과 위치", "file": "파일만", "end": "번호만(끝에 목록)"}
 NAVY, BAND, HEAD, GRAY = "#1F3864", "#DCE6F2", "#E7ECF4", "#666666"
+ACCENT, SKY, STEEL = "#2D629C", "#DFE6F7", "#808080"  # 공공기관 보고서에서 흔한 남색 제목 선 · 연한 파랑 바탕 · 회색 번호 상자
 MM = 283.465  # HWPUNIT(1/7200 인치) → mm
 MAX_FILE = 30 * 1024 * 1024
 MAX_PART = 40 * 1024 * 1024  # 압축을 푼 XML 한 개의 상한(압축 폭탄 막기)
@@ -47,38 +58,61 @@ def _role(font: str, size: float, bold: bool = False, *, mark: str = "", color: 
 
 
 PAGE = {"left": 20, "right": 20, "top": 15, "bottom": 15, "header": 10, "footer": 10}
+DECOR = {"title_style": "rules", "chapter_style": "box", "accent": ACCENT, "chapter_fill": ACCENT, "chapter_line": STEEL,
+         "summary_fill": SKY, "summary_line": "DASH", "table_open": True, "cite": "detail"}
 
+# 기본 서식: 한글 기본 글꼴(함초롬)이라 한컴오피스·한컴 뷰어가 있으면 따로 설치할 것이 없다.
+# 문단 사이를 넉넉히(항목 위 7pt · 줄 간격 170%) 두고, 제목은 남색 위아래 선 · 장 제목은 번호 상자 + 밑줄로 나눈다.
 DEFAULT: dict = {
-    "key": "default", "name": "기본 서식", "source": "", "desc": "함초롬바탕 12pt · □ ○ ※ · 장 띠 · 표 함초롬돋움 10pt",
-    "band": True, "labels": False, "chapter_num": "roman", "title_fill": BAND, "page": dict(PAGE),
+    "key": "default", "name": "기본 서식", "source": "", "desc": "함초롬바탕 12pt · □ ○ ※ · 남색 제목 선 · 장 번호 상자 · 표 함초롬돋움 10pt",
+    "band": False, "labels": False, "chapter_num": "roman", "title_fill": "", "page": dict(PAGE), **DECOR,
     "roles": {
-        "title": _role("함초롬돋움", 20, True),
-        "chapter": _role("함초롬돋움", 14, True, color=NAVY, before=10),
-        "item": _role("함초롬바탕", 12, mark="□", left=2, indent=-4.5, before=4),
-        "sub": _role("함초롬바탕", 12, mark="○", left=6.5, indent=-4.5, before=2),
-        "note": _role("함초롬돋움", 9, mark="※", color=GRAY, left=6.5, line=130),
-        "table": _role("함초롬돋움", 10, line=130),
-        "table_head": _role("함초롬돋움", 10, True, line=130, fill=HEAD),
+        "title": _role("함초롬돋움", 21, True),
+        "chapter": _role("함초롬돋움", 15, True, before=18, after=6),
+        "item": _role("함초롬바탕", 12, mark="□", left=2, indent=-4.5, before=8, line=170),
+        "sub": _role("함초롬바탕", 12, mark="○", left=6.5, indent=-4.5, before=3, line=165),
+        "note": _role("함초롬돋움", 9.5, mark="※", color=GRAY, left=6.5, before=2, line=145),
+        "table": _role("함초롬돋움", 10, line=145),
+        "table_head": _role("함초롬돋움", 10, True, line=145, fill=SKY),
     },
     "found": [], "notes": [],
 }
 
-# 개조식 보고서: 본문 휴먼명조 15pt · □ - * · 덧붙임 맑은 고딕 13pt · 표 맑은 고딕 11pt(공공기관 보고서에서 흔한 짜임)
+# 개조식 보고서: 본문 휴먼명조 15pt · □ - * · 덧붙임 맑은 고딕 12pt · 표 맑은 고딕 11pt(공공기관 보고서에서 흔한 짜임)
 REPORT: dict = {
-    "key": "report", "name": "개조식 보고서", "source": "", "desc": "휴먼명조 15pt · □ - * · 덧붙임 맑은 고딕 13pt · 표 맑은 고딕 11pt",
+    "key": "report", "name": "개조식 보고서", "source": "", "desc": "휴먼명조 15pt · □ - * · 덧붙임 맑은 고딕 12pt · 표 맑은 고딕 11pt",
     "band": False, "labels": True, "chapter_num": "roman", "title_fill": "", "page": dict(PAGE),
+    **DECOR, "chapter_style": "plain", "accent": "#404040", "summary_fill": "#F2F2F2", "summary_line": "SOLID",
     "roles": {
-        "title": _role("HY헤드라인M", 20, False),
-        "chapter": _role("HY헤드라인M", 16, False, before=14, after=4),
-        "item": _role("휴먼명조", 15, mark="□", left=0, indent=-6.5, before=8),
-        "sub": _role("휴먼명조", 15, mark="-", left=5, indent=-4.5, before=3),
-        "note": _role("맑은 고딕", 13, mark="*", left=9, indent=-3.5, before=1, line=140),
-        "table": _role("맑은 고딕", 11, line=130),
-        "table_head": _role("맑은 고딕", 11, True, line=130, fill=HEAD),
+        "title": _role("HY헤드라인M", 21, False),
+        "chapter": _role("HY헤드라인M", 17, False, before=20, after=6),
+        "item": _role("휴먼명조", 15, mark="□", left=0, indent=-6.5, before=11, line=160),
+        "sub": _role("휴먼명조", 15, mark="-", left=5, indent=-4.5, before=4, line=155),
+        "note": _role("맑은 고딕", 12, mark="*", color="#555555", left=9, indent=-3.5, before=2, line=140),
+        "table": _role("맑은 고딕", 11, line=140),
+        "table_head": _role("맑은 고딕", 11, True, line=140, fill=HEAD),
     },
     "found": [], "notes": [],
 }
-PRESETS = {"default": DEFAULT, "report": REPORT}
+
+# 기관 보고서: 계획(안)·결과 보고서에서 흔한 꾸밈 — 제목 위아래 남색 선 · 점선 요약 상자 · 회색 장 번호 상자 + 밑줄 ·
+# □ ◦ ※ · 표는 양옆 선 없이 머리행 연한 파랑. 글꼴은 한컴오피스에 들어 있는 HY헤드라인M · 휴먼명조 · 한양중고딕 · 맑은 고딕.
+GOV: dict = {
+    "key": "gov", "name": "기관 보고서", "source": "", "desc": "HY헤드라인M 제목 · 휴먼명조 15pt · □ ◦ ※ · 회색 장 번호 상자 · 점선 요약 상자",
+    "band": False, "labels": True, "chapter_num": "roman", "title_fill": "", "page": dict(PAGE),
+    **DECOR, "chapter_fill": STEEL,
+    "roles": {
+        "title": _role("HY헤드라인M", 22, False),
+        "chapter": _role("HY헤드라인M", 17, False, before=20, after=8),
+        "item": _role("휴먼명조", 15, mark="□", left=0, indent=-6.5, before=11, line=160),
+        "sub": _role("휴먼명조", 15, mark="◦", left=5, indent=-4.5, before=5, line=150),
+        "note": _role("한양중고딕", 12, mark="※", color="#555555", left=9, indent=-4, before=3, line=140),
+        "table": _role("맑은 고딕", 11, line=140),
+        "table_head": _role("맑은 고딕", 11, True, line=140, fill=SKY),
+    },
+    "found": [], "notes": [],
+}
+PRESETS = {"default": DEFAULT, "report": REPORT, "gov": GOV}
 
 
 # ───────────────────────── 값 다듬기 ─────────────────────────
@@ -122,19 +156,49 @@ def _clean_role(r: Any, base: dict) -> dict:
     }
 
 
+def _color(v: Any, default: str) -> str:
+    v = str(v or "")
+    return v.upper() if _COLOR.match(v) else default
+
+
+def _cite(style: Any) -> str:
+    c = style.get("cite") if isinstance(style, dict) else None
+    return c if c in CITE_MODES else DECOR["cite"]
+
+
 def normalize(style: Any) -> dict:
-    """화면·DB·옮기기 파일에서 온 서식을 믿을 수 있는 값으로. 비어 있으면 기본 서식."""
+    """화면·DB·옮기기 파일에서 온 서식을 믿을 수 있는 값으로. 비어 있으면 기본 서식.
+    손대지 않은 미리 정한 서식(key default·report·gov)은 저장된 값 대신 지금의 서식을 쓴다 — 서식을 다듬으면
+    예전에 고른 프로젝트도 함께 나아진다. 출처 표시(cite)만 프로젝트의 선택을 지킨다."""
     if not isinstance(style, dict) or not isinstance(style.get("roles"), dict):
-        return copy.deepcopy(DEFAULT)
-    base = PRESETS.get(style.get("key")) or DEFAULT
+        out = copy.deepcopy(DEFAULT)
+        out["cite"] = _cite(style)
+        return out
+    if style.get("key") in PRESETS:
+        out = copy.deepcopy(PRESETS[style["key"]])
+        out["cite"] = _cite(style)
+        return out
+    base = DEFAULT
     page = style.get("page") if isinstance(style.get("page"), dict) else {}
-    tf = str(style.get("title_fill") or "")
+    tf = _color(style.get("title_fill"), "")
+    band = bool(style.get("band", False))
+    # 꾸밈 값이 없는 서식은 예전 서식(장 띠 · 제목 상자)으로 저장된 것 — 예전 모양을 지킨다
+    title_style = style.get("title_style") if style.get("title_style") in TITLE_STYLES else ("box" if tf else "plain")
+    chapter_style = style.get("chapter_style") if style.get("chapter_style") in CHAPTER_STYLES else ("band" if band else "plain")
+    legacy = "table_open" not in style
     return {
         "key": _text(style.get("key"), 20) or "file", "name": _text(style.get("name"), 60) or "올린 양식",
         "source": _text(style.get("source"), 200), "desc": _text(style.get("desc"), 160),
-        "band": bool(style.get("band", base["band"])), "labels": bool(style.get("labels", base["labels"])),
+        "band": chapter_style == "band", "labels": bool(style.get("labels", base["labels"])),
         "chapter_num": style.get("chapter_num") if style.get("chapter_num") in CHAPTER_NUMS else base["chapter_num"],
-        "title_fill": tf.upper() if _COLOR.match(tf) else "",
+        "title_fill": tf,
+        "title_style": title_style, "chapter_style": chapter_style,
+        "accent": _color(style.get("accent"), NAVY if legacy else ACCENT),
+        "chapter_fill": _color(style.get("chapter_fill"), NAVY if legacy else ACCENT),
+        "chapter_line": "" if style.get("chapter_line") == "" else _color(style.get("chapter_line"), STEEL),
+        "summary_fill": _color(style.get("summary_fill"), "#F2F2F2" if legacy else SKY),
+        "summary_line": style.get("summary_line") if style.get("summary_line") in LINE_TYPES else ("SOLID" if legacy else "DASH"),
+        "table_open": bool(style.get("table_open", False)), "cite": _cite(style),
         "page": {k: _num(page.get(k), 0, 60, v) for k, v in PAGE.items()},
         "roles": {k: _clean_role(style["roles"].get(k), base["roles"][k]) for k in ROLES},
         "found": [k for k in style.get("found") or [] if k in ROLES],
@@ -234,17 +298,24 @@ class _Reader:
                 "align": (al.get("horizontal") if al is not None else "") or "", "left": vals.get("left", 0) / MM,
                 "indent": vals.get("intent", 0) / MM, "before": vals.get("prev", 0) / 100, "after": vals.get("next", 0) / 100, "line": line}
         self.fills: dict[str, str] = {}
+        self.sides: dict[str, dict[str, tuple[str, str]]] = {}  # 테두리: 쪽 → (선 종류, 색)
         for bf in head.iter():
             if _local(bf.tag) == "borderFill":
                 wb = _first(bf, "winBrush")
                 color = (wb.get("faceColor") or "") if wb is not None else ""
                 self.fills[bf.get("id")] = color.upper() if _COLOR.match(color) and color.upper() != "#FFFFFF" else ""
+                self.sides[bf.get("id")] = {
+                    _local(x.tag)[:-6]: ((x.get("type") or "NONE").upper(), (x.get("color") or "#000000").upper())
+                    for x in bf if _local(x.tag) in ("leftBorder", "rightBorder", "topBorder", "bottomBorder")}
         self.marks: dict[str, Counter] = {}
         self.cells: Counter = Counter()
         self.heads: Counter = Counter()
         self.head_fills: Counter = Counter()
         self.top: list[tuple[float, str, str]] = []  # 앞쪽 문단: (크기, 글자 모양, 칸 음영)
         self.page: dict | None = None
+        # 꾸밈: 제목 위아래 선 색 · 장 번호 상자(바탕 · 밑줄) · 요약 상자(바탕 · 선) · 양옆 선 없는 표의 수
+        self.deco: dict[str, Any] = {}
+        self.open_tables = Counter()
 
     def _runs(self, p) -> list[tuple[str, str]]:
         out = []
@@ -266,6 +337,11 @@ class _Reader:
         size = self.chars.get(main, {}).get("size", 10)
         if len(self.top) < 8:
             self.top.append((max(self.chars.get(c, {}).get("size", 10) for c, t in runs if t.strip()), main, fill))
+        if where == "deco":  # 꾸밈 상자 안의 글(제목 · 장 번호)은 본문 기호로 세지 않는다
+            return
+        if where == "chapter":  # 장 번호 상자 옆 칸의 장 제목
+            self.marks.setdefault("box", Counter())[(p.get("paraPrIDRef") or "0", main, "", 0, size)] += 1
+            return
         if where == "head":
             self.heads[main] += len(body)
             return
@@ -279,16 +355,61 @@ class _Reader:
                 self.marks.setdefault(name, Counter())[(p.get("paraPrIDRef") or "0", main, mark, min(lead, 8), size)] += 1
                 break
 
+    @staticmethod
+    def _cell_text(tc) -> str:
+        return "".join("".join(t.itertext()) for t in tc.iter() if _local(t.tag) == "t").strip()
+
+    @staticmethod
+    def _cell_height(tc) -> int:
+        sz = next((x for x in tc if _local(x.tag) == "cellSz"), None)
+        return int(sz.get("height") or 0) if sz is not None else 0
+
+    def _decoration(self, grid: list[list[Any]]) -> str:
+        """꾸밈 표인지: title(위아래 색 띠 사이의 제목) · chapter(번호 칸 + 제목 칸) · ''(보통 표)."""
+        fill = lambda tc: self.fills.get(tc.get("borderFillIDRef") or "", "")  # noqa: E731
+        cols = max((len(r) for r in grid), default=0)
+        if cols == 1 and len(grid) >= 3:
+            first, last = grid[0][0], grid[-1][0]
+            if (fill(first) and fill(last) and self._cell_height(first) < 900 and self._cell_height(last) < 900
+                    and not self._cell_text(first) and not self._cell_text(last)):
+                self.deco.setdefault("title_rule", fill(first))
+                return "title"
+        if len(grid) == 1 and 2 <= cols <= 4:
+            no = self._cell_text(grid[0][0])
+            if fill(grid[0][0]) and re.fullmatch(r"[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]{1,3}|\d{1,2}|[가-하]", no or "-"):
+                if "chapter_fill" not in self.deco:
+                    self.deco["chapter_fill"] = fill(grid[0][0])
+                    self.deco["chapter_num"] = "roman" if re.match(r"[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]", no) else "arabic" if no.isdigit() else "hangul"
+                    title = next((tc for tc in grid[0][1:] if self._cell_text(tc)), grid[0][-1])
+                    side = self.sides.get(title.get("borderFillIDRef") or "", {}).get("bottom", ("NONE", ""))
+                    self.deco["chapter_line"] = side[1] if side[0] != "NONE" else ""
+                return "chapter"
+        return ""
+
     def table(self, tbl) -> None:
         rows = [tr for tr in tbl if _local(tr.tag) == "tr"]
         cols = int(tbl.get("colCnt") or 0)
-        boxed = len(rows) <= 1 and cols <= 1  # 1×1 상자: 안의 문단은 본문처럼 센다
-        for ri, tr in enumerate(rows):
-            for tc in tr:
-                if _local(tc.tag) != "tc":
-                    continue
+        grid = [[tc for tc in tr if _local(tc.tag) == "tc"] for tr in rows]
+        deco = self._decoration(grid)
+        boxed = not deco and len(rows) <= 1 and cols <= 1  # 1×1 상자: 안의 문단은 본문처럼 센다
+        if boxed and grid and grid[0]:
+            bf = grid[0][0].get("borderFillIDRef") or ""
+            if self.fills.get(bf) and "summary_fill" not in self.deco:
+                self.deco["summary_fill"] = self.fills[bf]
+                self.deco["summary_line"] = self.sides.get(bf, {}).get("top", ("SOLID", ""))[0]
+        label = not deco and not boxed and len(grid) == 1  # 한 줄짜리 이름표('붙임 1 | 제목')는 머리행이 아니다
+        if not deco and not boxed and not label and grid and grid[0]:
+            left = self.sides.get(grid[0][0].get("borderFillIDRef") or "", {}).get("left", ("NONE", ""))[0]
+            self.open_tables[left == "NONE"] += 1
+        for ri, cells in enumerate(grid):
+            for ci, tc in enumerate(cells):
                 fill = self.fills.get(tc.get("borderFillIDRef") or "", "")
-                where = "body" if boxed else ("head" if ri == 0 or tc.get("header") == "1" else "cell")
+                if deco == "title" or label:
+                    where = "deco"
+                elif deco == "chapter":
+                    where = "deco" if ci == 0 else "chapter"
+                else:
+                    where = "body" if boxed else ("head" if ri == 0 or tc.get("header") == "1" else "cell")
                 if where == "head":
                     self.head_fills[fill] += 1
                 for sub in tc:
@@ -330,7 +451,11 @@ class _Reader:
         cnt = self.marks.get(name)
         if not cnt:
             return None
-        (para_id, char_id, mark, lead, _size), _n = cnt.most_common(1)[0]
+        ranked = cnt.most_common()
+        top_n = ranked[0][1]
+        # 굵은 글자는 강조한 문단일 때가 많다 — 굵지 않은 모양이 절반 넘게 쓰였으면 그것을 고른다
+        plain = [k for k, n in ranked if not self.chars.get(k[1], {}).get("bold") and n * 2 >= top_n]
+        para_id, char_id, mark, lead, _size = plain[0] if plain else ranked[0][0]
         return self.role(char_id, para_id, mark, lead), sum(cnt.values())
 
 
@@ -377,15 +502,15 @@ def learn(data: bytes, filename: str = "") -> dict:
             if got:
                 roles[role] = got[0]
                 found.append(role)
-                shown = got[0]["mark"] or {"roman": "Ⅰ.", "num": "1.", "hangul": "가."}.get(n, n)
+                shown = got[0]["mark"] or {"box": "번호 상자", "roman": "Ⅰ.", "num": "1.", "hangul": "가."}.get(n, n)
                 notes.append(f"{ROLE_LABELS[role]}: '{shown}' 문단 {got[1]}곳에서 읽음")
                 return n
         return None
 
-    chapter_kind = take("chapter", ("roman", "num", "hangul"))
+    chapter_kind = take("chapter", ("box", "roman", "num", "hangul"))  # 번호 상자 옆 제목이 있으면 그것을 장 제목으로
     item_kind = take("item", ("square", "circle"))
     take("sub", ("dash", "circle", "dot") if item_kind == "square" else ("dash", "dot"))
-    take("note", ("star", "ref"))
+    take("note", tuple(sorted(("ref", "star"), key=lambda n: -sum((rd.marks.get(n) or Counter()).values()))))  # 많이 쓴 쪽
     if chapter_kind and "chapter" in roles:
         roles["chapter"]["mark"] = ""
     if rd.cells:
@@ -442,11 +567,25 @@ def learn(data: bytes, filename: str = "") -> dict:
     if missing:
         notes.append(f"양식에 없어 가까운 서식으로 정함: {', '.join(missing)}")
 
+    dc = rd.deco
+    if "title_rule" in dc:
+        notes.append("꾸밈: 제목 위아래 색 선")
+    if chapter_kind == "box":
+        notes.append("꾸밈: 장 번호 상자" + (" + 밑줄" if dc.get("chapter_line") else ""))
+    if "summary_fill" in dc:
+        notes.append("꾸밈: 요약 상자 바탕색")
+    opened = rd.open_tables[True] > rd.open_tables[False]
+    num_kind = dc.get("chapter_num", "roman") if chapter_kind == "box" else {"num": "arabic", "hangul": "hangul"}.get(chapter_kind or "", "roman")
     stem = re.sub(r"\.(hwpx|hwp)$", "", filename or "", flags=re.I).strip() or "올린 양식"
     style = normalize({
         "key": "file", "name": stem[:60], "source": filename, "band": False, "labels": "paren" in rd.marks,
-        "chapter_num": {"num": "arabic", "hangul": "hangul"}.get(chapter_kind or "", "roman"),
-        "title_fill": title_fill, "page": rd.page or dict(PAGE), "roles": roles, "found": found, "notes": notes})
+        "chapter_num": num_kind, "title_fill": title_fill if "title_rule" not in dc else "",
+        "title_style": "rules" if "title_rule" in dc else ("box" if title_fill else "plain"),
+        "chapter_style": "box" if chapter_kind == "box" else "plain",
+        "accent": dc.get("title_rule") or ACCENT, "chapter_fill": dc.get("chapter_fill") or ACCENT,
+        "chapter_line": dc.get("chapter_line", STEEL), "summary_fill": dc.get("summary_fill") or "#F2F2F2",
+        "summary_line": dc.get("summary_line") if dc.get("summary_line") in LINE_TYPES else "SOLID",
+        "table_open": opened, "page": rd.page or dict(PAGE), "roles": roles, "found": found, "notes": notes})
     style["desc"] = describe(style)
     return style
 

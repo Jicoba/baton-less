@@ -72,7 +72,7 @@ const PAGE_TYPES = {
   documents: ["doc", "준비", 1], search: ["search", "준비", 1], pii: ["shield", "준비", 1], compare: ["doc", "준비 · 문서 비교", 1], viewer: ["doc", "문서", 1],
   handover: ["book", "전임자", 2], questions: ["inbox", "전임자", 2],
   home: ["home", "후임자", 3], calendar: ["calendar", "후임자", 3], qa: ["chat", "후임자", 3], manual: ["guide", "후임자", 3],
-  lab: ["lab", "도구", 6], versions: ["versions", "도구", 6], admin: ["cpu", "운영", 6],
+  lab: ["lab", "도구", 6], versions: ["versions", "도구", 6], skills: ["pen", "도구", 6], admin: ["cpu", "운영", 6],
 };
 export function pageChip(key) {
   const [ic, label, tone] = PAGE_TYPES[key] || ["doc", "", 1];
@@ -171,6 +171,7 @@ export function drawer(title, build) {
 
 /** 작은 선 아이콘(외부 글꼴·이미지 없이). name: doc·search·shield·book·inbox·home·calendar·chat·guide·lab·cpu·cloud·server·off·lock·upload·spark·check */
 const ICONS = {
+  pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/><path d="M14 20h6"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/>',
   shield: '<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/>',

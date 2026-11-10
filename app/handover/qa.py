@@ -18,7 +18,7 @@ import re
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from .. import llm
+from .. import llm, skills
 from ..embed import get_embedder
 from ..models import Document, HandoverQuestion, Project, QALog
 from ..pii import Deidentifier
@@ -315,6 +315,30 @@ def _plain_answers(profile: str | None) -> bool:
     return prof is not None and prof.draft_format == "lines"
 
 
+_ANSWER_FIELD = re.compile(r'"answer"\s*:\s*"((?:[^"\\]|\\.)*)', re.S)
+
+
+def plain_text(text: str) -> str:
+    """줄 글로 받은 답. 작은 모델이 가끔 ```json {"answer": "…"} 으로 감싸 보내면(잘려 끝나도) 답 글만 꺼낸다."""
+    t = re.sub(r"^```[a-zA-Z]*\s*|\s*```\s*$", "", (text or "").strip())
+    if not t.startswith("{") or '"answer"' not in t[:40]:
+        return t
+    try:
+        data = json.loads(t)
+        if isinstance(data, dict) and isinstance(data.get("answer"), str):
+            return data["answer"].strip()
+    except ValueError:
+        pass
+    m = _ANSWER_FIELD.search(t)
+    if not m:
+        return t
+    raw = m.group(1).replace("\n", "\\n")  # 모델이 글 안에 날 줄 바꿈을 넣기도 한다
+    try:
+        return json.loads(f'"{raw}"').strip()
+    except ValueError:
+        return m.group(1).strip()
+
+
 def _qa_prompt(question: str, evidence: list[dict], plain: bool = False, guide: str = "", listy: bool = False) -> str:
     if plain:  # 작은 모델은 근거 머리글(파일·위치)을 답에 베껴 쓰므로 내용만 준다
         block = "\n".join(f"[{ev['eid']}] {ev['text']}" for ev in evidence)
@@ -413,8 +437,9 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
     profile = llm.task_key("qa") if profile is None else profile
     ref = "" if profile == "none" else f"{profile}:{llm.model_name(profile)}"  # 고른 AI(쓰지 못해도 무엇을 골랐는지 남긴다)
     lex = lexicon.get()
+    used = skills.pick("qa", question)  # 작성 규칙(질문에 '보고서' 같은 낱말이 있거나 질의응답에 늘 쓰는 규칙)
     trace = {"v": PROMPT_VERSION, "lex": lex.version, "intent": it.key, "intent_label": it.label, "broad": it.broad,
-             "queries": len(queries), "retry": retried,
+             "queries": len(queries), "retry": retried, **({"skills": [s.slug for s in used]} if used else {}),
              "handover": len(handover), "interview": len(interview), "sources": len(sources),
              "vector": found_by["vector"], "keyword": found_by["keyword"], "rerank": found_by["rerank"],
              "coverage": round(cov, 2), "llm": False}
@@ -436,9 +461,14 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
                       " 이미 지난 일은 해마다 하는 일일 때만 '다음 해'라고 밝혀 뒤에 적습니다.")
         # 답은 짧다 — 이 PC 모델은 출력 몫을 줄여 근거를 더 읽는다(할 일 목록처럼 여러 줄인 답은 조금 더)
         out_tokens = (800 if guide else 600) if local else 1500
+        if any(s.keywords for s in used):  # '보고서 초안을 써 줘' 같은 요청 — 답이 길다
+            out_tokens = 1200 if local else 3000
         chars, count = evidence_budget(profile, out_tokens)
         if local:  # CPU 는 입력을 읽는 데 오래 걸린다 — 질문에 가까운 근거만
             chars, count = min(chars, QA_LOCAL_CHARS), min(count, 8)
+        system = skills.system(SYSTEM_QA_PLAIN if _plain_answers(profile) else SYSTEM_QA, "qa", profile, question)[0]
+        if used:  # 규칙 글도 문맥을 쓴다
+            chars = max(chars - skills.extra_chars("qa", profile, question), 600)
         sent = fit_evidence(question, evidence, chars, count, share=2 if it.broad else 3)
         plain = _plain_answers(profile)
         listy = bool(guide)  # 할 일 목록처럼 여러 줄로 답하는 질문
@@ -448,11 +478,12 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
         trace["llm"], trace["sent"] = True, len(sent)
         for attempt in range(3):
             try:
-                res = llm.generate(_qa_prompt(question, sent, plain, guide, listy), system=SYSTEM_QA_PLAIN if plain else SYSTEM_QA,
+                res = llm.generate(_qa_prompt(question, sent, plain, guide, listy), system=system,
                                    schema=None if plain else QA_SCHEMA, profile=profile, task="질의응답",
                                    project_id=project.id, max_tokens=out_tokens)
                 if plain:
-                    res.data = {"answer": res.text.strip(), "evidence": [], "found": not res.text.strip().startswith(NOT_FOUND[:9])}
+                    text = plain_text(res.text)
+                    res.data = {"answer": text, "evidence": [], "found": not text.startswith(NOT_FOUND[:9])}
             except llm.LLMUnavailable as e:
                 notice, status = str(e), "AI_UNAVAILABLE"
                 break
@@ -499,6 +530,9 @@ def _log(db: Session, project_id: int, question: str, result: dict, basis: str, 
          trace: dict | None = None) -> dict:
     trace = trace or {}
     trace.setdefault("found", result.get("found", True))
+    if trace.get("skills") and result.get("found", True) and result.get("answer"):
+        # 작성 규칙의 고쳐 쓰기(개조식 끝맺음 · 날짜 표기 …) — 근거 대조(unverified)를 마친 뒤, 보이는 답에만
+        result = result | {"answer": skills.fix_by(result["answer"], trace["skills"])}
     _logger.info("질의응답 %s", json.dumps(trace | {"mode": result.get("mode", "rules")}, ensure_ascii=False))  # 질문 글은 남기지 않는다
     result = result | {"model_label": llm.model_label(result.get("model", "")), "trace": trace}
     if not log:
@@ -627,10 +661,11 @@ def manual(db: Session, project: Project, level: str = "new", note: str = "", pr
     who = LEVELS.get(level, LEVELS["new"]) + (f" · {note.strip()[:300]}" if note.strip() else "")
     notice = ""
     if profile != "none":
+        system, _used = skills.system(SYSTEM_MANUAL_LOCAL if local else SYSTEM_MANUAL, "manual", profile, note)
         prompt = (f"[업무]\n{(h.info or {}).get('task') or project.name}\n\n[후임자 상황]\n{who}\n\n[근거: 인수인계서 항목]\n"
                   + "\n".join(f"[{e['eid']}] {e['text']}" for e in evidence))
         try:
-            res = llm.generate(prompt, system=SYSTEM_MANUAL_LOCAL if local else SYSTEM_MANUAL,
+            res = llm.generate(prompt, system=system,
                                schema=MANUAL_LOCAL_SCHEMA if local else MANUAL_SCHEMA, profile=profile, task="업무매뉴얼",
                                project_id=project.id, max_tokens=max_tokens)
             d = res.data if isinstance(res.data, dict) else {}

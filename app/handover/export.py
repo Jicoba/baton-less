@@ -8,6 +8,7 @@ import datetime as dt
 import io
 import zipfile
 
+from .. import skills
 from ..export import Block, to_hwpx
 from . import hwpx_doc
 from .dates import RECURRENCE_LABEL, is_finished, upcoming
@@ -27,7 +28,7 @@ def sign_rows(info: dict) -> list[list[str]]:
 
 def _source_names(it: dict) -> str:
     cites = it.get("citations") or []
-    names = [f"{(c.get('rel_path') or '').rsplit('/', 1)[-1]} · {c.get('label', '')}".strip(" ·") for c in cites[:3]]
+    names = [f"{(c.get('rel_path') or '').rsplit('/', 1)[-1]} · {hwpx_doc.short_loc(c.get('label', ''))}".strip(" ·") for c in cites[:3]]
     return "; ".join(names) + (f" 외 {len(cites) - 3}건" if len(cites) > 3 else "")
 
 
@@ -52,15 +53,17 @@ def version_label(h, published: bool) -> str:
 
 
 def to_hwpx_bytes(h, content: dict, published: bool, style: dict | None = None) -> bytes:
-    """인수인계서 한글 파일 — 공문서 서식(표지 상자 · 요약 · 장 제목 · □ 항목 · ※ 출처 · 서명란, hwpx_doc.py).
+    """인수인계서 한글 파일 — 공문서 서식(제목 · 요약 · 장 제목 · □ 항목 · ※ 출처 번호 · 서명란 · 출처 자료, hwpx_doc.py).
     style: 프로젝트의 한글 서식(doc_style.py, 비면 기본 서식)."""
     info = h.info or {}
+    content = skills.fix_handover(content)  # 작성 규칙(내려받기)의 고쳐 쓰기 — 저장한 내용은 그대로
     return hwpx_doc.build(h.title, info, content, version_label(h, published), flag_labels=FLAG_LABELS,
                           info_rows=INFO_ROWS, blocking=readiness(content)["blocking"], sign=sign_rows(info), style=style)
 
 
 def to_markdown(h, content: dict, published: bool) -> str:
     info = h.info or {}
+    content = skills.fix_handover(content)
     lines = [f"# {h.title}", "", f"> {version_label(h, published)} · {dt.date.today().isoformat()} 내보냄", ""]
     lines += ["| 항목 | 내용 |", "| --- | --- |"] + [f"| {label} | {info.get(k, '') or '-'} |" for k, label in INFO_ROWS] + [""]
     for n, sec in enumerate(content.get("sections", []), 1):
@@ -221,16 +224,17 @@ def manual_label(m: dict) -> str:
 
 
 def _ref_names(refs: list[dict] | None) -> str:
-    names = [f"{(r.get('rel_path') or '').rsplit('/', 1)[-1]} · {r.get('label', '')}".strip(" ·") for r in (refs or [])[:3]]
+    names = [f"{(r.get('rel_path') or '').rsplit('/', 1)[-1]} · {hwpx_doc.short_loc(r.get('label', ''))}".strip(" ·") for r in (refs or [])[:3]]
     return "; ".join(n for n in names if n)
 
 
 def manual_hwpx(name: str, info: dict, m: dict, style: dict | None = None) -> bytes:
     """후임자 업무매뉴얼 한글 파일 — 인수인계서와 같은 공문서 서식(같은 프로젝트 서식)."""
-    return hwpx_doc.build_manual(name, info, m, manual_label(m), style)
+    return hwpx_doc.build_manual(name, info, skills.fix_manual(m), manual_label(m), style)
 
 
 def manual_markdown(name: str, info: dict, m: dict) -> str:
+    m = skills.fix_manual(m)
     lines = [f"# 후임자 업무매뉴얼 — {(info or {}).get('task') or name}", "", f"> {manual_label(m)} · {dt.date.today().isoformat()} 내보냄", "",
              "| 항목 | 내용 |", "| --- | --- |", f"| 대상 | {m.get('who') or '-'} |", f"| 근거 | {m.get('basis') or '-'} |",
              f"| 작성 | {m.get('model_label') or '규칙'} |", ""]

@@ -787,7 +787,7 @@ def _style_out(db: Session, p: Project) -> dict:
             others.append(st | {"project": q.name})
     return {"current": doc_style.normalize(p.doc_style or None), "chosen": bool(p.doc_style), "presets": doc_style.presets(),
             "others": others[:12], "fonts": doc_style.FONTS, "roles": doc_style.ROLE_LABELS,
-            "hwp_ok": hancom.available()}
+            "cite_modes": doc_style.CITE_MODES, "hwp_ok": hancom.available()}
 
 
 @router.get("/projects/{pid}/doc-style")

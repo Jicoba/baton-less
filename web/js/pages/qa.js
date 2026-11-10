@@ -11,7 +11,7 @@ const EXAMPLES = ["이번 달에 할 일은 무엇인가요?", "지금 진행 �
 const PAGE = 30;  // 한 번에 읽는 기록 수(더 오래된 기록은 '이전 기록 더 보기')
 
 
-export async function render(main, { project }) {
+export async function render(main, { project, query }) {
   const pid = project.id;
   const [opts, history, caps] = await Promise.all([aiOptions(true), api.get(`/projects/${pid}/qa`), capabilities()]);
   let items = history;
@@ -231,6 +231,8 @@ export async function render(main, { project }) {
   bindAiSelect($("#qa-ai"), opts, "qa");
   $("#qa-q").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); } };
   draw({ toEnd: items.length > 0 });
+  const asked = query?.get?.("q");  // 다른 화면(작성 규칙)이 넘긴 질문 — 묻기 전에 고칠 수 있게 칸에만 넣는다
+  if (asked) $("#qa-q").value = asked.slice(0, 1000);
   $("#qa-q").focus({ preventScroll: true });
   jobs.fresh().then(onJobs);  // 떠나 있는 사이에 물어 둔 질문이 아직 답하는 중이면 이어 보인다
   return () => {

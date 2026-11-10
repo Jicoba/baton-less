@@ -11,7 +11,7 @@ app:
   port: ${APP_PORT:-8000}
   data_dir: ${DATA_DIR:-./data}            # 내장 DB·임베딩 모델 보관 위치(지우면 초기화)
   models_dir: ${MODELS_DIR:-}              # 임베딩·LLM 모델 파일 위치(비우면 data_dir/models). 폐쇄망은 여기에 미리 넣기
-  access_code: ${APP_ACCESS_CODE:-}        # 일반 사용자 코드: 정하면 운영자가 알려 준 사람만 들어옴(비우면 코드 없이 — 내 PC 에서 혼자 쓸 때)
+  access_code: ${APP_ACCESS_CODE:-}        # 일반 사용자 코드: 정하면 운영자가 알려 준 사람만 들어옴(비우면 코드 없이 — 한 PC 에서 혼자 쓸 때)
   admin_code: ${APP_ADMIN_CODE:-}          # 관리자 화면(운영자 전용, 주소 /admin) 코드. 비우면 내장 코드
   notice: ${APP_NOTICE:-}                  # 화면 위 안내 글(예: 웹 체험판 한도·자료 보관 기간)
   load_demo: ${LOAD_DEMO:-true}            # 첫 실행 때 데모 프로젝트(합성 모의데이터)를 불러옴
@@ -46,7 +46,7 @@ database:
 embedding:
   active: ${EMBED_ACTIVE:-e5-small}
   batch_size: 16
-  bench_note: "측정 PC(AMD Ryzen 6코어 12스레드, RAM 32GB, Windows 11) CPU 실측"
+  bench_note: "참고 측정(6코어 12스레드 CPU, 메모리 32GB, Windows 11) — 관리자 [임베딩 모델]에서 이 PC 로 다시 잴 수 있음"
   profiles:
     e5-small:
       label: multilingual-e5-small
@@ -442,7 +442,7 @@ llm:
         min_ram_gb: 16
         ram_mb: 2070
         download_mb: 2290
-        speed: CPU 초당 약 12토큰 · GPU(RTX 4070 Ti SUPER) 초당 약 84토큰 생성(측정 PC)
+        speed: CPU 초당 약 12토큰 · GPU(메모리 16GB 급) 초당 약 84토큰 생성(참고 측정)
         license: EXAONE AI Model License 1.1 - NC(비상업)
         url: https://huggingface.co/LGAI-EXAONE/EXAONE-3.5-2.4B-Instruct
         pros: [한국어 공문서 이해가 소형 모델 중 좋음, 설치 없이 이 PC CPU 에서 실행]

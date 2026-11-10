@@ -1,6 +1,6 @@
-# Baton LLM 서버 — 내 PC 의 모델을 API 로
+# Baton LLM 서버 — GPU PC·서버의 오픈모델을 API 로
 
-GPU 가 있는 내 PC(또는 기관 GPU 서버)에 **오픈모델**을 올려 두고, 다른 PC·웹 체험판의 Baton-less 가
+GPU 가 있는 PC 나 기관 GPU 서버에 **오픈모델**을 올려 두고, 같은 PC·다른 PC·웹 체험판의 Baton-less 가
 **OpenAI 호환 API** 로 쓰게 하는 작은 서버입니다. 엔진은 [Ollama](https://ollama.com)(양자화 GGUF·GPU 자동 분배)를 쓰고,
 이 서버는 그 앞에서 다음을 맡습니다.
 
@@ -14,25 +14,26 @@ GPU 가 있는 내 PC(또는 기관 GPU 서버)에 **오픈모델**을 올려 �
 | 상태 화면 | `http://127.0.0.1:8100` — GPU·RAM, 모델 카드(받기·불러오기·내리기·기본 모델), 연결 정보, 요청 기록(본문 저장 안 함), 시험. Baton-less 와 같은 화면 틀(왼쪽 메뉴 · 카드, 어두운 화면 기본 · 위쪽 단추로 밝게) |
 | 엔진 비종속 | `LLM_ENGINE=openai` 로 llama.cpp `llama-server` · vLLM · LM Studio 같은 OpenAI 호환 엔진도 앞단에 둘 수 있음 |
 
-## 이 PC(16GB VRAM · 32GB RAM) 기준 모델
+## GPU 메모리별 모델
 
 `catalog.yaml` 에 행정안전부 AI 공통기반 지원 계열(Gemma · Llama · GPT-OSS · EXAONE · HyperCLOVA X · Solar)과 Qwen 을 넣어 두었습니다.
-판정은 상태 화면이 PC 마다 다시 계산합니다.
+필요한 메모리는 **모델 파일 + 문맥 KV 캐시(카탈로그의 문맥 길이) + 0.7GB** 이고, GPU 메모리의 95% 안에 들면 전부 GPU 에서 돕니다.
+넘치면 일부를 CPU 로 나눠 돌려 느려집니다. 상태 화면이 PC 의 GPU·RAM 으로 모델마다 다시 판정하므로 아래는 고를 때의 어림입니다.
 
-| 모델 | 크기 | 16GB 판정 | 비고 |
-|---|---|---|---|
-| **EXAONE 3.5 7.8B** `exaone3.5:7.8b` | 4.8GB | GPU 전부 | 한국어 공문서 기본(권장) |
-| **Gemma 4 12B QAT** `gemma4:12b-it-qat` | 7.2GB | GPU 전부 | 품질 권장 |
-| GPT-OSS 20B `gpt-oss:20b` | 13.8GB | GPU 전부(빠듯) | 추론형 |
-| Llama 3.1 8B · Solar 10.7B · Solar Pro 22B · HyperCLOVA X SEED 1.5B · Qwen 3.5 9B | 1~13GB | GPU 전부 | |
-| EXAONE 3.5 32B · Gemma 4 31B · Qwen 3.5 35B(MoE) | 19~22GB | 일부 CPU | 느림 |
+| GPU 메모리 | 전부 GPU 로 도는 모델(필요 메모리) | 권장 |
+|---|---|---|
+| 없음(CPU 만) | 서버 대신 앱의 **이 PC · 바로 실행**(EXAONE 3.5 2.4B · Gemma 3 1B) 또는 AI 없이(규칙) | 규칙 |
+| 8GB | **EXAONE 3.5 7.8B** `exaone3.5:7.8b`(7.4GB) · Llama 3.1 8B(6.6GB) · Solar 10.7B(7.4GB, 문맥 4K) · Qwen 3.5 4B · EXAONE 3.5 2.4B · HyperCLOVA X SEED 1.5B | EXAONE 3.5 7.8B |
+| 12GB | 위 모델 + **Gemma 4 12B QAT** `gemma4:12b-it-qat`(10.8GB) · Qwen 3.5 9B(9.5GB) · Gemma 4 E4B(7.8GB) | Gemma 4 12B QAT |
+| 16GB | 위 모델 + GPT-OSS 20B `gpt-oss:20b`(15.1GB, 빠듯 · 추론형) · Solar Pro 22B(14.6GB, 문맥 4K) | Gemma 4 12B QAT |
+| 24GB 이상 | 위 모델 + Gemma 4 26B A4B(17.9GB). EXAONE 3.5 32B · Gemma 4 31B · Qwen 3.5 35B 는 23.5GB 안팎이라 24GB 에서는 일부 CPU | |
 
 새 모델은 `catalog.yaml` 에 항목만 더하면 됩니다(코드 수정 없음). 카탈로그에 없는 모델을 `ollama pull` 로 받아도 설치된 크기로 판정해 보여 줍니다.
 
 ## 실행
 
 1. **Ollama 설치**: <https://ollama.com/download> (Windows: `winget install Ollama.Ollama`).
-   C: 여유가 적으면 먼저 모델 저장 위치를 다른 드라이브로: `setx OLLAMA_MODELS D:\ollama\models` 후 Ollama 를 다시 켭니다.
+   시스템 드라이브 여유가 적으면 먼저 모델 저장 위치를 다른 드라이브로 옮깁니다: `setx OLLAMA_MODELS <드라이브>:\ollama\models` 후 Ollama 를 다시 켭니다.
 2. 이 폴더의 **`run.bat` 더블클릭**(macOS·Linux: `sh run.sh`) → 파이썬·패키지를 준비하고 서버를 켭니다(맨 위 폴더의 `run.bat` 을 한 번 실행했다면 인터넷 없이 켜집니다) → <http://127.0.0.1:8100>
 3. 상태 화면에서 모델 **[받기]**. 또는 `ollama pull exaone3.5:7.8b`
    - 받은 모델은 `OLLAMA_MODELS` 폴더에 남아 다음부터는 받지 않습니다(인터넷 없이도 씀). 지우려면 상태 화면 [지우기].

@@ -8,7 +8,7 @@
 - CPU 메모리와 속도를 지키려고 입력+출력 토큰을 max_context 로 제한한다. 넘치면 잘라 쓰지 않고 알린다.
 - GPU(NVIDIA)가 있는 PC 는 GPU 판 런타임을 덧씌워 실행하면(`uv run --with "onnxruntime-gpu[cuda,cudnn]" baton`)
   CUDA 로 돌린다. KV 캐시를 GPU 메모리에 둔 채 한 토큰씩 생성하고(IOBinding), 문맥은 max_context_gpu 까지 쓴다.
-  측정 PC(RTX 4070 Ti SUPER) 실측: EXAONE 2.4B 생성 초당 약 84토큰 · 입력 읽기 초당 약 2,600토큰(CPU 의 7배·30배).
+  참고 측정(GPU 메모리 16GB 급): EXAONE 2.4B 생성 초당 약 84토큰 · 입력 읽기 초당 약 2,600토큰(CPU 의 7배·30배).
 """
 from __future__ import annotations
 

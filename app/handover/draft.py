@@ -18,7 +18,7 @@ from pathlib import PurePosixPath
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import llm
+from .. import llm, skills
 from ..embed import get_embedder
 from ..models import Chunk, Document, Project
 from ..search import search
@@ -868,6 +868,12 @@ def focus_evidence(evidence: list[Evidence], rules: list[dict], max_chars: int, 
     return [replace(ev, eid=f"E{i + 1}") for i, ev in enumerate(out)]
 
 
+def profile_is_small(profile: str | None) -> bool:
+    """문맥이 짧은 모델(이 PC 바로 실행 · LLM 서버) — 근거 몫을 문맥에 맞춰 줄이는 모델."""
+    prof = get_settings().llm.profiles.get(profile or "")
+    return prof is not None and (prof.provider == "local" or prof.kind == "server")
+
+
 def uses_ai(sec: HandoverSectionCfg, profile: str | None) -> bool:
     """이 섹션을 AI 로 쓸지. 이 PC 모델이 CPU 로 돌 때는 cpu: rules 섹션(일정처럼 규칙이 정확하고 AI 출력이 긴 것)을 뺀다."""
     if profile in (None, "none") or sec.mode != "ai":
@@ -883,7 +889,8 @@ def _write_from_sheet(ctx: Context, sec: HandoverSectionCfg, profile: str, sheet
     if limit:  # 사실이 많은 섹션은 항목도 많다 — 측정: LLM 서버에서 1500토큰이면 JSON 이 잘렸다
         limit = max(limit, 3000)
     try:
-        res = llm.generate(factsheet.write_prompt(sheet, sec, hints), system=sheet.system(), schema=draft_schema(sec), profile=profile,
+        res = llm.generate(factsheet.write_prompt(sheet, sec, hints), system=skills.system(sheet.system(), "draft", profile)[0],
+                           schema=draft_schema(sec), profile=profile,
                            task=f"초안·{sec.title}", project_id=ctx.project.id, max_tokens=limit)
     except llm.LLMUnavailable as e:
         return SectionResult(sec.key, sec.title, rules, notice=str(e))
@@ -915,6 +922,9 @@ def build_section(ctx: Context, sec: HandoverSectionCfg, profile: str | None, sh
             return _write_from_sheet(ctx, sec, profile, sheet, rules)
         return SectionResult(sec.key, sec.title, rules, notice="경량 모델이 자료에서 이 항목의 사실을 찾지 못해 규칙 결과를 보여 줍니다.")
     chars, count = evidence_budget(profile, output_tokens(sec, profile) or 1500)
+    system, _used = skills.system(SYSTEM_DRAFT_LINES if draft_format(sec, profile) == "lines" else SYSTEM_DRAFT, "draft", profile)
+    if _used and profile_is_small(profile):  # 작성 규칙도 문맥을 쓴다 — 짧은 문맥이면 근거 몫에서 뺀다
+        chars = max(chars - skills.extra_chars("draft", profile), 800)
     if sec.builder == "cue" and sec.cues:
         # 단서 낱말(예: '지시')이 든 근거만 AI 에 준다. 하나도 없으면 AI 가 지어내지 않게 부르지 않는다('누락'으로 남김).
         cue = re.compile("|".join(re.escape(c).replace(r"\ ", r"\s*") for c in sec.cues))
@@ -929,7 +939,7 @@ def build_section(ctx: Context, sec: HandoverSectionCfg, profile: str | None, sh
     lines = draft_format(sec, profile) == "lines"
     for attempt in range(3):
         try:
-            res = llm.generate(build_prompt(ctx, sec, evidence, hints, lines), system=SYSTEM_DRAFT_LINES if lines else SYSTEM_DRAFT,
+            res = llm.generate(build_prompt(ctx, sec, evidence, hints, lines), system=system,
                                schema=None if lines else draft_schema(sec), profile=profile, task=f"초안·{sec.title}",
                                project_id=ctx.project.id, max_tokens=output_tokens(sec, profile))
         except llm.LLMUnavailable as e:

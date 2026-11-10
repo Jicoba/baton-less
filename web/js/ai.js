@@ -179,6 +179,7 @@ export function searchSummary(t) {
   if (t.interview) parts.push(`전임자 답변 ${t.interview}`);
   parts.push(`원문 ${t.sources}(의미 검색 ${t.vector} · 키워드 검색 ${t.keyword}${t.rerank ? " · 순위 다시 매김" : ""})`);
   if (t.llm && t.sent) parts.push(`AI 에게 근거 ${t.sent}개`);
+  if (t.skills?.length) parts.push(`작성 규칙 ${t.skills.length}개`);
   return `근거 찾기 — ${parts.join(" · ")}${t.search_notice ? ` · ${t.search_notice}` : ""}`;
 }
 
@@ -189,12 +190,35 @@ export function answerHtml(text, cites) {
     .replace(/\n/g, "<br>"));
 }
 
+/** 출처 위치를 줄여 쓴다(같은 말을 되풀이하지 않을 뿐 위치는 그대로) — 한글 파일의 출처 표시(hwpx_doc.short_loc)와 같은 규칙.
+ *  '문단 4 ~ 문단 6' → '문단 4~6' · '1행 ~ 9행' → '1~9행' · '표 1 2행 ~ 표 1 5행' → '표 1 2~5행' · '예산!A1 ~ 예산!A7:D7' → '예산!A1:D7' */
+export function shortLoc(label) {
+  const s = String(label || "").replace(/\s+/g, " ").trim();
+  if (!s.includes(" ~ ")) return s;
+  const [a, b] = [s.slice(0, s.indexOf(" ~ ")).trim(), s.slice(s.indexOf(" ~ ") + 3).trim()];
+  const ma = /^(.+?)!([A-Z]{1,3}\d+)(?::[A-Z]{1,3}\d+)?$/.exec(a), mb = /^(.+?)!(?:[A-Z]{1,3}\d+:)?([A-Z]{1,3}\d+)$/.exec(b);
+  if (ma && mb && ma[1] === mb[1]) return `${ma[1]}!${ma[2]}:${mb[2]}`;
+  const pa = a.split(" "), pb = b.split(" ");
+  let i = 0;
+  while (i < Math.min(pa.length, pb.length) - 1 && pa[i] === pb[i]) i += 1;
+  const head = pa.slice(0, i).join(" "), ra = pa.slice(i).join(" "), rb = pb.slice(i).join(" ");
+  const na = /^(\d+)(\D*)$/.exec(ra), nb = /^(\d+)(\D*)$/.exec(rb);
+  if (na && nb && na[2] === nb[2]) return `${head} ${na[1]}~${nb[1]}${na[2]}`.trim();
+  return head ? `${head} ${ra}~${rb}` : `${a}~${b}`;
+}
+
+/** 출처 칩 하나의 글: 파일 이름 · 줄인 위치(전체 위치는 title 로) */
+export function chipLabel(c) {
+  const name = (c.rel_path || c.label || "").split("/").pop();
+  return { name, loc: c.label && c.rel_path ? shortLoc(c.label) : "" };
+}
+
 /** 출처 칩들 */
 export function sourceChips(citations, max = 3) {
   if (!citations?.length) return "";
   const shown = citations.slice(0, max);
-  return html`${shown.map((c, i) => html`<button type="button" class="src-chip ${c.stale ? "stale" : ""}" data-src="${i}" title="${c.stale ? "원문이 바뀜 — " : ""}${c.quote || ""}">
-      <span class="src-kind k-${c.kind || "source"}"></span>${(c.rel_path || c.label || "").split("/").pop()}${c.label && c.rel_path ? html`<span class="faint"> · ${c.label}</span>` : ""}</button>`)}
+  return html`${shown.map((c, i) => { const { name, loc } = chipLabel(c); return html`<button type="button" class="src-chip ${c.stale ? "stale" : ""}" data-src="${i}" title="${c.stale ? "원문이 바뀜 — " : ""}${c.label ? `${c.label} — ` : ""}${c.quote || ""}">
+      <span class="src-kind k-${c.kind || "source"}"></span>${name}${loc ? html`<span class="faint"> · ${loc}</span>` : ""}</button>`; })}
     ${citations.length > max ? html`<button type="button" class="src-chip more" data-src-more="1">+${citations.length - max}</button>` : ""}`;
 }
 

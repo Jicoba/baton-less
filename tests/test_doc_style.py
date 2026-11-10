@@ -78,7 +78,101 @@ def test_normalize_clamps_untrusted_values():
     assert it["font"] == "휴먼명조script" and it["size"] == 40 and it["mark"] == "□□□" and it["color"] == "#000000"
     assert it["line"] == 80 and it["left"] == doc_style.DEFAULT["roles"]["item"]["left"]
     assert set(st["roles"]) == set(doc_style.ROLES)
-    assert doc_style.normalize(None)["key"] == "default" and doc_style.normalize({})["band"] is True
+    d = doc_style.normalize({})
+    assert doc_style.normalize(None)["key"] == "default" and d["chapter_style"] == "box" and d["title_style"] == "rules" and d["band"] is False
+    assert d["cite"] == "detail" and doc_style.normalize({"cite": "end"})["cite"] == "end" and doc_style.normalize({"cite": "x"})["cite"] == "detail"
+
+
+def test_saved_styles_keep_their_look():
+    """예전에 저장한 서식: 손대지 않은 미리 정한 서식은 지금 서식을 따르고(출처 표시는 지킴), 직접 고친·올린 서식은 예전 꾸밈(장 띠)을 지킨다."""
+    old_report = {**doc_style.REPORT, "roles": {k: {**v, "before": 1} for k, v in doc_style.REPORT["roles"].items()}, "cite": "file"}
+    for k in ("title_style", "chapter_style", "table_open"):
+        old_report.pop(k, None)
+    st = doc_style.normalize(old_report)
+    assert st["roles"]["item"]["before"] == doc_style.REPORT["roles"]["item"]["before"] and st["cite"] == "file"
+    legacy = {"key": "custom", "name": "기본 서식 (고침)", "band": True, "title_fill": "#DCE6F2", "roles": doc_style.DEFAULT["roles"]}
+    st = doc_style.normalize(legacy)
+    assert st["chapter_style"] == "band" and st["title_style"] == "box" and not st["table_open"]
+    assert [p["key"] for p in doc_style.presets()] == ["default", "report", "gov"]
+
+
+def _decorated() -> bytes:
+    """꾸밈이 있는 기관 보고서 양식(모의): 위아래 색 띠 사이 제목 · 점선 요약 상자 · 회색 번호 상자 + 밑줄 장 제목 · □ ◦ ※."""
+    from hwpx import HwpxDocument
+
+    d = HwpxDocument.new()
+    s = d.styles
+    title, ch, body, note = (s.ensure_run(size=22, font="HY헤드라인M"), s.ensure_run(size=18, font="HY헤드라인M"),
+                             s.ensure_run(size=15, font="휴먼명조"), s.ensure_run(size=12, font="한양중고딕"))
+    white = s.ensure_run(size=18, font="HY헤드라인M", bold=True, color="#FFFFFF")
+
+    def cell(t, r, c, text, run):
+        p = t.cell(r, c).paragraphs[0]
+        p.clear_text()
+        if text:
+            p.add_run(text, char_pr_id_ref=run)
+
+    t = d.add_table(3, 1)
+    for r, h in ((0, 280), (2, 380)):
+        t.set_cell_shading(r, 0, "#2D629C")
+        t.cell(r, 0).set_size(height=h)
+    cell(t, 1, 0, "2027년 업무 계획(안)", title)
+    box = d.add_table(1, 1, border_fill_id_ref=s.ensure_border_fill(border_type="DASH", fill_color="#DFE6F7",
+                                                                  active_borders=["left", "right", "top", "bottom"]))
+    cell(box, 0, 0, "업무 환경을 개선하기 위해 계획을 세움", body)
+    for no, name in (("Ⅰ", "추진 개요"), ("Ⅱ", "추진 계획")):
+        c = d.add_table(1, 3)
+        c.set_cell_shading(0, 0, "#808080")
+        c.set_cell_border_fill(0, 2, s.ensure_border_fill(border_color="#808080", border_width="0.4 mm", active_borders=["bottom"]))
+        cell(c, 0, 0, no, white)
+        cell(c, 0, 2, " " + name, ch)
+        for text, run in (("□ 추진 목적", body), ("◦ 교육행정업무를 위한 사용권 보급", body), ("◦ 저작권 보호", body),
+                          ("※ 예산과목: 교육행정일반", note)):
+            d.add_paragraph(text, char_pr_id_ref=run)
+    return d.to_bytes()
+
+
+def test_learn_reads_decorations():
+    st = doc_style.learn(_decorated(), "기관_보고서.hwpx")
+    assert st["title_style"] == "rules" and st["accent"] == "#2D629C"
+    assert st["chapter_style"] == "box" and st["chapter_fill"] == "#808080" and st["chapter_line"] == "#808080" and st["chapter_num"] == "roman"
+    assert st["summary_fill"] == "#DFE6F7" and st["summary_line"] == "DASH"
+    r = st["roles"]
+    assert (r["chapter"]["font"], r["chapter"]["size"]) == ("HY헤드라인M", 18)  # 번호 상자 옆 칸의 장 제목
+    assert (r["sub"]["mark"], r["note"]["mark"], r["note"]["font"]) == ("◦", "※", "한양중고딕")
+    assert r["table_head"]["font"] != "HY헤드라인M"  # 꾸밈 표(장 제목 상자)는 표 머리행으로 세지 않는다
+    assert any("장 번호 상자" in n for n in st["notes"]) and "추진 목적" not in repr(st)
+    # 그 서식으로 쓴 인수인계서: 번호 상자 · 위아래 선 · 점선 요약 상자
+    head, _body = _xml(style_sample(st, "handover"))
+    assert 'faceColor="#808080"' in head and 'faceColor="#2D629C"' in head and 'type="DASH"' in head
+
+
+def test_short_loc_keeps_position_without_repeating_words():
+    f = hwpx_doc.short_loc
+    assert f("문단 4 ~ 문단 6") == "문단 4~6" and f("1행 ~ 9행") == "1~9행" and f("2쪽 ~ 3쪽") == "2~3쪽"
+    assert f("표 1 2행 ~ 표 1 5행") == "표 1 2~5행" and f("예산!A1 ~ 예산!A7:D7") == "예산!A1:D7"
+    assert f("문단 10 ~ 표 1 6행") == "문단 10~표 1 6행" and f("메일 보낸 사람 ~ 메일 본문 4") == "메일 보낸 사람~본문 4"
+    assert f("강사 섭외 현황!A5:G5") == "강사 섭외 현황!A5:G5" and f("") == ""
+    assert hwpx_doc.glyph(1) == "①" and hwpx_doc.glyph(21) == "㉑" and hwpx_doc.glyph(50) == "㊿" and hwpx_doc.glyph(51) == "[51]"
+    assert hwpx_doc.short_name("가/2026_디지털AI역량강화_교육_추진계획_최종_수정본_진짜최종.hwpx", 24).endswith(".hwpx")
+
+
+def test_sources_are_numbered_per_file_with_end_list():
+    """같은 파일은 문서 어디서나 같은 번호. 여러 출처는 파일마다 나눠 적고, 끝에 출처 자료 목록(파일 · 폴더)."""
+    info = hwpx_doc.SAMPLE_INFO
+
+    def text(st):
+        data = hwpx_doc.build("사무 인계·인수서", info, hwpx_doc.SAMPLE_CONTENT, "v1", flag_labels=FLAG_LABELS, info_rows=INFO_ROWS,
+                              blocking=[], sign=sign_rows(info), style=st)
+        return "".join(re.findall(r"<hp:t>([^<]*)</hp:t>", _xml(data)[1]))
+
+    detail = text(None)
+    assert "※ ① 교육_추진계획.hwpx · 2쪽 □ 추진 개요" in detail and "② 운영위원회_회의록.pdf · 문단 4~6" in detail
+    assert "붙임  출처 자료" in detail and "01_계획" in detail and "01_계획/교육_추진계획.hwpx" not in detail
+    files = text({"cite": "file"})
+    assert "① 교육_추진계획.hwpx" in files and "· 2쪽" not in files
+    end = text({"cite": "end"})
+    assert "교육_추진계획.hwpx · " not in end and "인용 위치" in end and "2쪽 □ 추진 개요" in end  # 위치는 끝 목록에
 
 
 def test_label_of_only_short_heads():
@@ -97,12 +191,12 @@ def test_build_uses_style_fonts_marks_and_labels():
     text = "".join(re.findall(r"<hp:t>([^<]*)</hp:t>", body))
     assert "Ⅰ. 담당 사무" in text  # 장 띠가 아니라 양식의 장 제목 문단
     assert "(업무명) 공무원 디지털 역량 교육 운영" in text and "(현재 상태) 학습관리시스템" in text  # 개조식 말머리
-    assert "* 출처: 01_계획/교육_추진계획.hwpx" not in text and "* 출처: 교육_추진계획.hwpx" in text
-    # 기본 서식은 그대로: 장 띠 · ※ 출처 · 함초롬
+    assert "01_계획/교육_추진계획.hwpx" not in text and "* ① 교육_추진계획.hwpx" in text
+    # 기본 서식: 번호 상자 장 제목 · ※ 출처 · 함초롬
     head2, body2 = _xml(hwpx_doc.build("사무 인계·인수서", info, hwpx_doc.SAMPLE_CONTENT, "v1", flag_labels=FLAG_LABELS,
                                        info_rows=INFO_ROWS, blocking=[], sign=sign_rows(info)))
     text2 = "".join(re.findall(r"<hp:t>([^<]*)</hp:t>", body2))
-    assert "※ 출처: 교육_추진계획.hwpx" in text2 and "업무명: 공무원" in text2 and 'face="함초롬바탕"' in head2
+    assert "※ ① 교육_추진계획.hwpx" in text2 and "업무명: 공무원" in text2 and 'face="함초롬바탕"' in head2
 
 
 def test_new_paragraphs_do_not_inherit_page_break():
@@ -117,13 +211,18 @@ def test_new_paragraphs_do_not_inherit_page_break():
 def test_manual_sample_is_outline():
     head, body = _xml(style_sample(doc_style.REPORT, "manual"))
     text = "".join(re.findall(r"<hp:t>([^<]*)</hp:t>", body))
-    assert "□ 업무 시스템 계정 받기" in text and "- 학습관리시스템 관리자 권한" in text and "* 출처: 교육_추진계획.hwpx" in text
+    assert "□ 업무 시스템 계정 받기" in text and "- 학습관리시스템 관리자 권한" in text and "* ① 교육_추진계획.hwpx" in text
+    assert "붙임  출처 자료" in text
 
 
 def test_doc_style_api_and_package(client):
     pid = client.post("/api/projects", json={"name": "서식 시험"}).json()["id"]
     got = client.get(f"/api/projects/{pid}/doc-style").json()
-    assert got["current"]["key"] == "default" and not got["chosen"] and [p["key"] for p in got["presets"]] == ["default", "report"]
+    assert got["current"]["key"] == "default" and not got["chosen"] and [p["key"] for p in got["presets"]] == ["default", "report", "gov"]
+    assert set(got["cite_modes"]) == {"detail", "file", "end"}
+    kept = client.put(f"/api/projects/{pid}/doc-style", json={"style": {**got["presets"][2], "cite": "end"}}).json()
+    assert kept["current"]["key"] == "gov" and kept["current"]["cite"] == "end"
+    assert client.put(f"/api/projects/{pid}/doc-style", json={"style": {}}).json()["chosen"] is False
 
     learned = client.post(f"/api/projects/{pid}/doc-style/learn", files={"file": ("기관_양식.hwpx", _template(), "application/octet-stream")})
     assert learned.status_code == 200, learned.text
