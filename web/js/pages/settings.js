@@ -60,13 +60,18 @@ export async function render(main) {
     const caps = st.capabilities;
     const feats = Object.entries(caps.features);
     const ok = feats.filter(([, f]) => f.available).length;
+    const using = cur && cur.kind !== "none";
+    const others = otherTasks();
+    // 지금 쓰는 AI 와 다른 AI 로 도는 기능이 있으면 그 사실을 먼저 말한다('AI 없이'인데 '모든 기능 사용 가능'처럼 어긋나 보이지 않게)
+    const otherNote = others.length ? html` <b>${others.map((t) => t.label).join(" · ")}</b>은(는) 맨 아래 기능별 AI 에서 따로 정한 대로 씁니다.` : "";
     mount(main, html`
       <section class="tile dark" style="margin-bottom:28px">
         <div class="ai-hero">
           <div><div class="small muted" style="margin-bottom:8px">지금 쓰는 AI</div>
             <h1>${cur && cur.kind !== "none" ? cur.name : "AI 없이(규칙 기능만)"}</h1>
             ${cur && cur.kind !== "none" ? html`<div class="small muted" style="margin:-4px 0 8px">${MODES.find(([k]) => k === kindOf(cur.key))?.[2]} · ${cur.place}</div>` : ""}
-            <p class="lead muted">${caps.all ? "모든 AI 기능을 쓸 수 있습니다." : caps.any ? `AI 기능 ${feats.length}개 중 ${ok}개를 쓸 수 있습니다. 나머지는 기능별 AI 를 확인하세요.`
+            <p class="lead muted">${!using && caps.any ? html`AI 없이로 정했지만 AI 기능 ${feats.length}개 중 ${ok}개는 AI 를 씁니다.${otherNote}`
+              : caps.all ? html`모든 AI 기능을 쓸 수 있습니다.${otherNote}` : caps.any ? html`AI 기능 ${feats.length}개 중 ${ok}개를 쓸 수 있습니다. 나머지는 기능별 AI 를 확인하세요.${otherNote}`
               : st.provided?.available && !st.provided.expired && !st.provided.unlocked ? "AI 기능은 제한됩니다. 제공 키 코드(받은 폴더 맨 위 제공키_코드.txt)를 아래 외부 LLM API 에 넣으면 됩니다. 규칙 기능은 그대로 씁니다."
               : "AI 기능은 제한됩니다. 아래에서 외부 LLM API 키를 넣거나 LLM 서버를 연결하세요. 규칙 기능은 그대로 씁니다."}</p></div>
           <div class="row" style="justify-content:flex-end">${st.active !== st.config_default ? html`<span class="badge outline" style="color:var(--on-dark-muted)">화면에서 고름 · 설정 파일: ${st.config_default}</span>` : html`<span class="badge outline" style="color:var(--on-dark-muted)">설정 파일 기본값(LLM_ACTIVE)</span>`}</div>
@@ -79,7 +84,7 @@ export async function render(main) {
         이 서버에서는 AI 와 API 키를 바꿀 수 없습니다(서버 PC 의 브라우저에서 바꿉니다). 화면마다 'AI 고르기'에서 준비된 모델을 골라 쓰세요.</div>`}
       <div id="diag">${diagCard()}</div>
       <h2 class="section-title">연결 방식</h2>
-      <p class="small muted" style="margin:-8px 0 14px">방식을 누르면 아래에 고를 수 있는 모델이 나옵니다. 모델의 [이 AI 쓰기]를 눌러야 실제로 바뀝니다.</p>
+      <p class="small muted" style="margin:-8px 0 14px">방식을 누르면 아래에 고를 수 있는 모델이 나옵니다. 모델의 [이 AI 쓰기]를 눌러야 실제로 바뀌고, 그때 맨 아래 기능별 AI 도 모두 그 AI 를 따르게 맞춥니다(기능마다 다른 AI 를 쓰려면 바꾼 뒤 기능별 AI 에서 고릅니다).</p>
       <div class="mode-grid">${MODES.map(([k, ic, title, desc]) => html`
         <button type="button" class="mode-card ${mode === k ? "on" : ""}" data-mode="${k}" aria-pressed="${mode === k}">
           ${icon(ic, "ico-lg")}<b>${title}</b><span class="small muted">${desc}</span>
@@ -172,6 +177,12 @@ export async function render(main) {
   }
 
   // 기능별 AI: 느리거나 품질이 모자란 기능만 다른 AI 로(비우면 지금 쓰는 AI)
+  // 지금 쓰는 AI(또는 그 경량 짝)가 아닌 AI 로 도는 기능
+  function otherTasks() {
+    const cur = st.profiles.find((p) => p.active && p.kind !== "none");
+    return st.tasks.filter((t) => t.profile !== st.active && t.profile !== cur?.light);
+  }
+
   function tasksCard() {
     const usable = st.profiles.filter((p) => p.kind !== "none" && p.available);
     const hint = { draft: "자료를 많이 읽고 길게 씀 — CPU 에서 가장 느림(GPU LLM 서버·외부 API 권장)", review: "항목마다 출처와 대조 — 항목이 많으면 느림",
@@ -180,10 +191,12 @@ export async function render(main) {
       facts: "상용 API 로 초안을 쓸 때 경량 모델이 자료를 넓게 읽어 사실만 뽑음(비용 절감·더 넓게 읽기)" };
     const src = { screen: "화면에서 고름", config: "설정 파일(llm.tasks)", active: "지금 쓰는 AI 따름", light: "지금 쓰는 AI 의 경량 모델" };
     const cur = st.profiles.find((p) => p.active && p.kind !== "none");
-    const other = st.tasks.filter((t) => t.profile !== st.active && t.profile !== cur?.light);
+    const other = otherTasks();
     return html`<div class="card" style="margin-top:20px">
-      <div class="card-head"><h2>기능별 AI</h2><span class="spacer"></span><a class="small" href="/" id="lab-link">기능 시험실에서 재어 보기 →</a></div>
-      <p class="small muted" style="margin:0 0 6px">비워 두면 위에서 고른 AI(${cur ? html`<b>${cur.name} · ${cur.place}</b>` : "AI 없이"})를 씁니다. 쓸 수 없는 AI 는 고를 수 없고, 고른 AI 를 쓸 수 없게 되면 그 기능은 '제한'으로 표시됩니다.
+      <div class="card-head"><h2>기능별 AI</h2><span class="spacer"></span>
+        ${other.length ? html`<button class="btn sm" id="tasks-follow" ${st.can_edit ? "" : "disabled"}>모두 지금 쓰는 AI 따르기</button>` : ""}
+        <a class="small" href="/" id="lab-link">기능 시험실에서 재어 보기 →</a></div>
+      <p class="small muted" style="margin:0 0 6px">비워 두면 위에서 고른 AI(${cur ? html`<b>${cur.name} · ${cur.place}</b>` : "AI 없이"})를 씁니다. 연결 방식에서 다른 AI 를 고르면 여기도 모두 그 AI 로 맞춰집니다. 쓸 수 없는 AI 는 고를 수 없고, 고른 AI 를 쓸 수 없게 되면 그 기능은 '제한'으로 표시됩니다.
         ${other.length ? html`<b>지금 ${other.length}개 기능(${other.map((t) => t.label).join(" · ")})은 다른 AI 를 씁니다</b> — 도우미와 각 화면의 '쓸 AI' 에도 그 AI 가 보입니다.` : ""}</p>
       <div class="row tiny muted" style="margin:0 0 10px">도는 곳: ${Object.entries(PLACES).map(([k, v]) => html`<span class="ai-place ${k}">${v.tag}</span>`)}
         <span>외부 API 는 개인정보를 가명으로 바꿔 보내고 사용료가 들며, 이 PC 는 자료가 밖으로 나가지 않습니다.</span></div>
@@ -400,11 +413,13 @@ export async function render(main) {
     </div>`;
   }
 
+  // 연결 방식(지금 쓰는 AI)을 바꾸면 기능별 AI 도 모두 그 AI 를 따른다(서버가 함께 맞춤) — 기능마다 달리 쓰려면 바꾼 뒤 아래에서 고른다
   async function choose(key) {
     try {
-      st = await api.put("/settings/ai/active", { key });
+      const r = await api.put("/settings/ai/active", { key });
       await reload();
-      toast(`이제 '${st.profiles.find((p) => p.active)?.label || "AI 없이(규칙 기반)"}'을(를) 씁니다.`);
+      const name = st.profiles.find((p) => p.active && p.kind !== "none")?.label || "AI 없이(규칙 기반)";
+      toast(`이제 '${name}'을(를) 씁니다.${r.tasks_changed?.length ? ` 기능별 AI(${r.tasks_changed.join(" · ")})도 함께 맞췄습니다.` : ""}`);
     } catch (err) { toast(err.message, true); }
   }
 
@@ -460,6 +475,13 @@ export async function render(main) {
       } catch (err) { test = { error: err.message, label: p.label }; }
       if (!stopped) { draw(); $("#test-card")?.scrollIntoView({ block: "nearest" }); }
     }));
+    if ($("#tasks-follow")) $("#tasks-follow").onclick = async () => {
+      try {
+        const r = await api.put("/settings/ai/tasks/follow");
+        await reload();
+        toast(r.tasks_changed?.length ? `기능별 AI(${r.tasks_changed.join(" · ")})를 지금 쓰는 AI 에 맞췄습니다.` : "이미 모두 지금 쓰는 AI 를 따릅니다.");
+      } catch (err) { toast(err.message, true); }
+    };
     $$("[data-task]").forEach((sel) => (sel.onchange = async () => {
       try {
         await api.put("/settings/ai/task", { task: sel.dataset.task, key: sel.value || null });

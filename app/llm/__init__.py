@@ -106,6 +106,24 @@ def set_task(task: str, key: str | None) -> None:
         _task_override.pop(task, None)
 
 
+def follow_active() -> list[str]:
+    """기능별 AI 를 모두 지금 쓰는 AI 에 맞춘다(바뀐 기능 목록을 돌려준다). 화면에서 고른 값은 지우고,
+    설정 파일(llm.tasks)로 정한 기능은 화면 값으로 덮는다 — 'AI 없이'를 골랐는데 따로 정한 기능만 AI 로 도는 일이 없게."""
+    s = get_settings()
+    profiles, active = s.llm.profiles, active_key()
+    changed = []
+    for task in TASKS:
+        before = task_key(task)
+        if (s.llm.tasks or {}).get(task) in profiles:
+            light = profiles[active].light if task in LIGHT_TASKS else ""
+            set_task(task, light if light in profiles else active)
+        elif task in _task_override:
+            set_task(task, None)
+        if task_key(task) != before:
+            changed.append(task)
+    return changed
+
+
 def set_active(key: str | None) -> LLM:
     """화면에서 모델을 바꾼다(None 이면 설정 파일 기본값으로). 다른 이 PC 모델은 메모리에서 내린다."""
     if key is not None and key not in get_settings().llm.profiles:

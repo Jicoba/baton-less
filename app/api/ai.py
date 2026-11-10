@@ -191,6 +191,7 @@ def save_key(body: KeyIn, request: Request):
 
 class ActiveIn(BaseModel):
     key: str | None = None
+    keep_tasks: bool = False   # 기본: 기능별 AI 도 모두 새로 고른 AI 를 따른다(연결 방식과 기능별 AI 가 어긋나 보이지 않게)
 
 
 class TaskIn(BaseModel):
@@ -208,13 +209,21 @@ def choose_task(body: TaskIn, request: Request):
     return _state(request)
 
 
+@router.put("/settings/ai/tasks/follow")
+def follow_tasks(request: Request):
+    """기능별 AI 를 모두 '지금 쓰는 AI 따름'으로 되돌린다."""
+    changed = llm.follow_active()
+    return _state(request) | {"tasks_changed": [llm.TASKS[t] for t in changed]}
+
+
 @router.put("/settings/ai/active")
 def choose(body: ActiveIn, request: Request):
     try:
         llm.set_active(body.key)
     except llm.LLMError as e:
         raise HTTPException(400, str(e))
-    return _state(request)
+    changed = [] if body.keep_tasks else llm.follow_active()
+    return _state(request) | {"tasks_changed": [llm.TASKS[t] for t in changed]}
 
 
 # ───────────────────────── 이 PC 진단 · OCR ─────────────────────────

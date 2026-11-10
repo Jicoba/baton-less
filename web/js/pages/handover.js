@@ -980,21 +980,38 @@ export async function render(main, { project, refreshNav, query, saved, keepView
   // ───────── 내려받기 ─────────
   function downloadsDialog() {
     const base = `/api/projects/${pid}`;
-    const files = [
-      [`${base}/handover/export?format=hwpx`, "인수인계서 — 한글(HWPX)", "사무 인계·인수서 서식, 항목마다 출처, 끝에 인계자·인수자·입회자 서명란"],
-      [`${base}/handover/export?format=md`, "인수인계서 — 마크다운", "다른 문서·AI 도구에 붙여 넣기 좋은 글"],
-      [`${base}/calendar.ics`, "업무 달력 — iCalendar(ICS)", "Outlook·구글·네이버 달력으로 가져오기(해마다 하는 일은 반복, 마감은 사흘 전 알림)"],
-      [`${base}/handover/contacts.xlsx`, "연락망 — 엑셀", "소속·직·성명·전화·이메일·담당 업무·출처"],
-      [`${base}/handover/report?format=hwpx`, "인수인계 완료 보고 — 기안문 초안(한글)", "인계·인수 내용, 주요 인계 사항, 현안, 미해결 사항, 붙임"],
-      [`${base}/handover/package`, "결과물 묶음 — ZIP", "위 파일을 한 번에. 압축을 풀어 읽는 파일이라 프로그램으로 가져올 수는 없습니다"],
-    ];
+    // 게시 뒤 다시 만들거나 고쳤으면(지금 버전 > 게시한 버전) 어느 버전으로 받을지 고른다 — 기본은 지금 버전
+    const newer = h.published_version && h.version_no > h.published_version;
+    const files = (current) => {
+      const v = (url) => url + (url.includes("?") ? "&" : "?") + (current ? "current=true" : "published=true");
+      return [
+        [v(`${base}/handover/export?format=hwpx`), "인수인계서 — 한글(HWPX)", "사무 인계·인수서 서식, 항목마다 출처, 끝에 인계자·인수자·입회자 서명란"],
+        [v(`${base}/handover/export?format=md`), "인수인계서 — 마크다운", "다른 문서·AI 도구에 붙여 넣기 좋은 글"],
+        [v(`${base}/calendar.ics`), "업무 달력 — iCalendar(ICS)", "Outlook·구글·네이버 달력으로 가져오기(해마다 하는 일은 반복, 마감은 사흘 전 알림)"],
+        [v(`${base}/handover/contacts.xlsx`), "연락망 — 엑셀", "소속·직·성명·전화·이메일·담당 업무·출처"],
+        [v(`${base}/handover/report?format=hwpx`), "인수인계 완료 보고 — 기안문 초안(한글)", "인계·인수 내용, 주요 인계 사항, 현안, 미해결 사항, 붙임"],
+        [v(`${base}/handover/package`), "결과물 묶음 — ZIP", "위 파일을 한 번에. 압축을 풀어 읽는 파일이라 프로그램으로 가져올 수는 없습니다"],
+      ];
+    };
     modal("내려받기", (body, close) => {
       mount(body, html`<div class="stack" style="gap:8px">
-        <div class="small muted">${h.published_version ? `게시한 버전 v${h.published_version} 기준입니다(인수인계서 한글·마크다운은 지금 버전 v${h.version_no}).` : `지금 버전 v${h.version_no} 기준입니다(아직 게시 전).`}</div>
+        ${newer ? html`<div class="row small" style="gap:12px;flex-wrap:wrap" role="radiogroup" aria-label="내려받을 버전">
+            <label class="check small"><input type="radio" name="dl-ver" value="current" checked>지금 버전 v${h.version_no}</label>
+            <label class="check small"><input type="radio" name="dl-ver" value="published">후임자에게 게시한 버전 v${h.published_version}</label></div>` : ""}
+        <div class="small muted" id="dl-basis"></div>
         <div id="dl-style"></div>
         <button type="button" class="hit-pick" id="dl-move" style="text-align:left"><div class="small"><b>후임자 PC 로 옮기는 파일 — 옮기기 파일(.baton.zip)</b></div><div class="tiny muted">후임자가 프로그램에서 이어 씁니다. 원본·개인정보가 함께 담깁니다</div></button>
-        ${files.map(([href, label, desc]) => html`<a class="hit-pick" href="${href}"><div class="small"><b>${label}</b></div><div class="tiny muted">${desc}</div></a>`)}
+        <div class="stack" style="gap:8px" id="dl-files"></div>
         <div class="foot"><button class="btn" id="dl-close">닫기</button></div></div>`);
+      const draw = () => {
+        const current = !h.published_version || ($('input[name="dl-ver"]:checked', body)?.value || "current") === "current";
+        $("#dl-basis", body).textContent = !h.published_version ? `지금 버전 v${h.version_no} 기준입니다(아직 게시 전).`
+          : current ? `지금 버전 v${h.version_no} 기준입니다${newer ? `(후임자 화면은 다시 게시할 때까지 v${h.published_version})` : ""}.`
+          : `게시한 버전 v${h.published_version} 기준입니다(후임자가 보는 내용).`;
+        mount($("#dl-files", body), html`${files(current).map(([href, label, desc]) => html`<a class="hit-pick" href="${href}"><div class="small"><b>${label}</b></div><div class="tiny muted">${desc}</div></a>`)}`);
+      };
+      body.querySelectorAll('input[name="dl-ver"]').forEach((r) => { r.onchange = draw; });
+      draw();
       $("#dl-close", body).onclick = close;
       docStyleLine($("#dl-style", body), pid);
       $("#dl-move", body).onclick = () => { close(); packageDialog(pid, project.stats?.pii); };

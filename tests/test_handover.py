@@ -409,6 +409,14 @@ def test_saving_after_publish_keeps_acknowledgement_possible(client):
     assert h["status"] == "in_review" and h["published_version"] == published
     home = client.get(f"/api/projects/{pid}/successor").json()
     assert home["published"] and not any("(고침)" in it["text"] for s in home["sections"] for it in s["items"])
+    # 내려받기: 기본(후임자)은 게시한 버전, current=true 면 고친 지금 버전
+    def pack_md(**params):
+        zf = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{pid}/handover/package", params=params).content))
+        return zf.read(next(n for n in zf.namelist() if n.endswith(".md") and "보고" not in n)).decode("utf-8")
+    assert "(고침)" not in pack_md() and f"v{published} (게시)" in pack_md()
+    assert "(고침)" in pack_md(current="true") and "(게시)" not in pack_md(current="true")
+    report_now = client.get(f"/api/projects/{pid}/handover/report", params={"format": "md", "current": "true"}).text
+    assert f"v{h['version_no']}" in report_now
     # 그래도 후임자는 인수 확인을 끝낼 수 있고, 완료 보고에 남는다
     for s in home["acks"]["sections"]:
         client.post(f"/api/projects/{pid}/handover/acks", json={"section_key": s["key"], "by": "이하늘"})

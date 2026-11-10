@@ -75,6 +75,26 @@ def test_api_key_makes_features_available(client, monkeypatch, clean):
     assert "OPENAI_API_KEY" in caps["features"]["summary"]["reason"]
 
 
+def test_choosing_active_resets_task_choices(client, monkeypatch, clean):
+    """연결 방식(지금 쓰는 AI)을 바꾸면 기능별 AI 도 모두 그 AI 를 따른다 — 'AI 없이'인데 기능만 AI 로 도는 일이 없게."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    llm.set_active("claude")
+    llm.set_task("qa", "claude")
+    llm.set_task("draft", "claude")
+    monkeypatch.setitem(get_settings().llm.tasks, "review", "claude")  # 설정 파일로 정한 기능도 덮는다
+    r = client.put("/api/settings/ai/active", json={"key": "none"}).json()
+    assert set(r["tasks_changed"]) >= {llm.TASKS["qa"], llm.TASKS["draft"], llm.TASKS["review"]}
+    assert all(t["profile"] == "none" for t in r["tasks"])
+    assert r["capabilities"]["any"] is False
+    # 그대로 두라고 하면 기능별 AI 는 손대지 않는다
+    llm.set_task("qa", "claude")
+    r = client.put("/api/settings/ai/active", json={"key": "none", "keep_tasks": True}).json()
+    assert r["tasks_changed"] == [] and next(t for t in r["tasks"] if t["key"] == "qa")["profile"] == "claude"
+    # [모두 지금 쓰는 AI 따르기]
+    r = client.put("/api/settings/ai/tasks/follow").json()
+    assert r["tasks_changed"] == [llm.TASKS["qa"]] and r["capabilities"]["any"] is False
+
+
 def test_ai_endpoints_return_409_without_ai(client, project, clean):
     llm.set_active("openai")  # 키가 없는 상용 API → 쓸 수 없음
     r = client.post(f"/api/projects/{project}/handover/generate", json={})

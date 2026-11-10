@@ -312,11 +312,12 @@ def export(pid: int, format: str = "hwpx", published: bool = False, db: Session 
     return download(to_hwpx_bytes(h, content, published, _style(db, pid)), f"{name}.hwpx", "application/hwp+zip")
 
 
-def _for_successor(db: Session, pid: int):
-    """후임자용 내려받기의 기준: 게시한 버전이 있으면 그 버전, 없으면 지금 내용."""
+def _for_successor(db: Session, pid: int, current: bool = False):
+    """내려받기의 기준: 게시한 버전이 있으면 그 버전, 없으면 지금 내용.
+    current=true 면 게시 뒤 다시 만들거나 고친 지금 버전(전임자가 새 버전을 받을 때)."""
     h = _handover_or_404(db, pid)
-    content, _ = store.published_content(db, h)
-    published = bool(h.published_version)
+    content, _ = (h.content, "") if current else store.published_content(db, h)
+    published = bool(h.published_version) and not current
     stamp = dt.date.today().strftime("%Y%m%d")
     name = f"{h.title}_{(h.info or {}).get('task') or 'Baton-less'}_{stamp}".replace("/", "_")
     open_q = db.scalar(select(func.count(HandoverQuestion.id)).where(HandoverQuestion.project_id == pid,
@@ -325,24 +326,24 @@ def _for_successor(db: Session, pid: int):
 
 
 @router.get("/projects/{pid}/calendar.ics")
-def calendar_file(pid: int, db: Session = Depends(get_db)):
+def calendar_file(pid: int, current: bool = False, db: Session = Depends(get_db)):
     """업무 달력을 Outlook·구글·네이버 달력에 넣는 iCalendar 파일로."""
-    h, content, _, name, _ = _for_successor(db, pid)
+    h, content, _, name, _ = _for_successor(db, pid, current)
     text = calendar_ics(content, h.info or {}, f"{(h.info or {}).get('task') or name} 업무 달력")
     return download(text.encode("utf-8"), f"{name}_업무달력.ics", "text/calendar; charset=utf-8")
 
 
 @router.get("/projects/{pid}/handover/contacts.xlsx")
-def contacts_file(pid: int, db: Session = Depends(get_db)):
-    _, content, _, name, _ = _for_successor(db, pid)
+def contacts_file(pid: int, current: bool = False, db: Session = Depends(get_db)):
+    _, content, _, name, _ = _for_successor(db, pid, current)
     return download(contacts_xlsx(content), f"{name}_연락망.xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @router.get("/projects/{pid}/handover/report")
-def report_file(pid: int, format: str = "hwpx", db: Session = Depends(get_db)):
+def report_file(pid: int, format: str = "hwpx", current: bool = False, db: Session = Depends(get_db)):
     """인수인계 완료 보고(기안문) 초안: format=hwpx(한글) | md."""
-    h, content, published, name, open_q = _for_successor(db, pid)
+    h, content, published, name, open_q = _for_successor(db, pid, current)
     version = version_label(h, published)
     ack = store.acknowledgement(db, h)
     if format == "md":
@@ -352,11 +353,13 @@ def report_file(pid: int, format: str = "hwpx", db: Session = Depends(get_db)):
 
 
 @router.get("/projects/{pid}/handover/package")
-def package_file(pid: int, db: Session = Depends(get_db)):
-    """결과물 묶음 ZIP: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글) · 업무매뉴얼(만들었으면)."""
-    h, content, published, name, open_q = _for_successor(db, pid)
+def package_file(pid: int, current: bool = False, db: Session = Depends(get_db)):
+    """결과물 묶음 ZIP: 인수인계서(한글·마크다운) · 업무 달력(ICS) · 연락망(엑셀) · 완료 보고(한글) · 업무매뉴얼(만들었으면).
+    current=true 면 지금 버전 기준(인수 확인은 게시한 버전의 것이라 넣지 않는다)."""
+    h, content, published, name, open_q = _for_successor(db, pid, current)
     latest = manuals.get(db, pid, 0)
-    return download(package_zip(h, content, published, name, open_q, store.acknowledgement(db, h), manuals.out(latest) if latest else None,
+    ack = {} if current else store.acknowledgement(db, h)
+    return download(package_zip(h, content, published, name, open_q, ack, manuals.out(latest) if latest else None,
                                 _style(db, pid)), f"{name}_인수인계_결과물.zip", "application/zip")
 
 
