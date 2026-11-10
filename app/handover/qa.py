@@ -28,7 +28,8 @@ from ..search import search, tokens
 from ..settings import get_settings
 from . import store
 from .draft import FLAG_LABELS, evidence_budget, superseded_drafts
-from .intent import DONE_CUE, GUIDES, LOW_MATCH, LOW_MATCH_PLAIN, SECTION_WEIGHT, TODO_CUE, Intent, analyze, expand, words
+from . import lexicon
+from .intent import LOW_MATCH, LOW_MATCH_PLAIN, Intent, analyze, expand, words
 from .questions import evidence_for
 from .classify import KIND_LABELS, ensure_kinds
 from .verify import best_quote, overlap, similar, split_sentences, unsupported_facts, unsupported_terms
@@ -38,7 +39,7 @@ _logger = logging.getLogger(__name__)  # answer()·_log() 의 log 인자(기록 
 NOT_FOUND = "자료에서 찾을 수 없습니다."
 MIN_COVERAGE = 0.34      # 질문의 핵심 낱말 중 근거에 나오는 비율 — 이보다 낮으면 비슷한 말로 한 번 더 찾고, AI 없이는 '찾을 수 없음'
 QA_LOCAL_CHARS = 2000    # 이 PC 모델에 보낼 근거 글자 수(CPU 입력 읽기 시간)
-PROMPT_VERSION = "qa-2"  # 근거 고르기·지시 방식(trace 에 남겨 나중에 답을 비교한다)
+PROMPT_VERSION = "qa-3"  # 근거 고르기·지시 방식(trace 에 남겨 나중에 답을 비교한다 — 사전은 trace.lex 의 버전)
 _UNCERTAIN = re.compile(r"것\s*같|\?\)|미정|불확실")
 _EVID_MARK = re.compile(r"[\[(]\s*E\d+(?:\s*[,·]\s*E?\d+)*\s*[\])]|\bE\d+\b")
 _EV_KIND = {"handover": "인수인계서", "interview": "전임자 답변"}
@@ -84,21 +85,29 @@ def _months(data: dict) -> set[int]:
     return out
 
 
-def _intent_bonus(intent: Intent, sec_key: str, text: str, data: dict, asked: set[int], today: int) -> float:
-    """업무 전체를 묻는 질문: 의도에 맞는 섹션(현안·일정·업무…)과 '예정·회신 대기' 같은 표현을 먼저, 끝났다고 적힌 일은 뒤로."""
-    score = SECTION_WEIGHT.get(intent.key, {}).get(sec_key, 0.0)
-    score += sum(SECTION_WEIGHT.get(k, {}).get(sec_key, 0.0) * 0.5 for k in intent.secondary)
-    if intent.key in ("future_tasks", "progress"):
-        if TODO_CUE.search(text):
-            score += 0.15
-        if DONE_CUE.search(text):
-            score -= 0.3
+def _intent_bonus(intent: Intent, sec_key: str, text: str, data: dict, asked: set[int], today: dt.date) -> float:
+    """업무 전체를 묻는 질문: 의도에 맞는 섹션(현안·일정·업무…)과 사전의 자료 표현('예정·회신 대기'…)을 먼저,
+    끝났다고 적힌 일은 뒤로(카테고리의 skip_done). 정기 업무를 물으면 되풀이하는 일정을 먼저."""
+    lex = lexicon.get()
+    cat = lex.category(intent.key)
+    if cat is None:
+        return 0.0
+    score = cat.sections.get(sec_key, 0.0)
+    score += sum(c.sections.get(sec_key, 0.0) * 0.5 for k in intent.secondary if (c := lex.category(k)))
+    if cat.doc is not None and cat.doc.search(text):
+        score += 0.15
+    if cat.skip_done and lex.is_done(text):
+        score -= 0.3
+    if intent.key == "periodic" and sec_key == "schedule":
+        score += 0.3 if (data.get("recurrence") or "once") != "once" else -0.15
     months = _months(data)
     if sec_key == "schedule" and months and not asked and intent.key in ("future_tasks", "schedule"):
-        if (data.get("recurrence") or "once") == "once" and max(months) < today:
-            score -= 0.2  # 올해 이미 지난 한 번뿐인 일
+        once = (data.get("recurrence") or "once") == "once"
+        day = data.get("day") if isinstance(data.get("day"), int) else 0
+        if once and (max(months) < today.month or (max(months) == today.month and 0 < day < today.day)):
+            score -= 0.2  # 올해(이번 달 포함) 이미 지난 한 번뿐인 일
         else:  # 이번 달부터 가까운 달 먼저(해마다 하는 일의 지난달은 다음 해의 일)
-            ahead = min((m - today) % 12 for m in months)
+            ahead = min((m - today.month) % 12 for m in months)
             score += (0.3, 0.25, 0.15)[ahead] if ahead <= 2 else 0.05 if ahead <= 5 else -0.1
     return score
 
@@ -108,7 +117,7 @@ def _handover_evidence(content: dict | None, question: str, limit: int = 6, inte
         return []
     asked = intent.months if intent else {int(m) for m in re.findall(r"(\d{1,2})\s*월", question) if 1 <= int(m) <= 12}
     broad = bool(intent and intent.broad)
-    today = dt.date.today().month
+    today = dt.date.today()
     cands = []
     for sec in content.get("sections", []):
         for it in sec.get("items", []):
@@ -128,8 +137,17 @@ def _handover_evidence(content: dict | None, question: str, limit: int = 6, inte
             if score > 0:
                 cands.append((score, sec, it))
     cands.sort(key=lambda x: -x[0])
+    # 업무 전체를 묻는 질문: 한 섹션(예: 일정)이 자리를 다 차지하지 않게 섹션마다 몫을 둔다(현안·일정·업무가 고루 들어오게)
+    cap = max(2, -(-limit * 2 // 5)) if broad else limit
+    picked, per_sec = [], {}
+    for cand in cands:
+        if per_sec.get(cand[1]["key"], 0) < cap:
+            per_sec[cand[1]["key"]] = per_sec.get(cand[1]["key"], 0) + 1
+            picked.append(cand)
+            if len(picked) >= limit:
+                break
     out = []
-    for score, sec, it in cands[:limit]:
+    for score, sec, it in picked:
         c = (it.get("citations") or [{}])[0]
         when = (it.get("data") or {}).get("display", "") if sec["key"] == "schedule" else ""
         # 표시(불확실·개인메모 근거·충돌)를 함께 줘 AI 가 공식 자료의 값을 먼저 쓰게 한다
@@ -153,41 +171,84 @@ def _bare(line: str) -> str:
     return re.sub(r"\s*\(표시: [^)]*\)$", "", re.sub(r"^\[[^\]]+\]\s*|^\d{1,2}[.)]\s*", "", line))
 
 
+BROAD_LINES = 8    # 업무 전체를 묻는 질문에 AI 없이 보여 줄 줄 수(구체적인 질문은 4)
+PER_GROUP = {"handover": 4, "source": 3}  # 그중 한 섹션(인수인계서) · 한 문서(원문)에서 가져올 줄 수 — 여러 자료에 흩어진 일을 고루 보이게
+
+
 def _extractive(question: str, evidence: list[dict], notice: str = "", intent: Intent | None = None) -> dict:
-    """AI 없이: 질문과 가장 많이 겹치는 근거 문장을 보여 준다(업무 전체를 묻는 질문은 의도로 고른 인수인계서 항목부터)."""
+    """AI 없이: 질문과 가장 많이 겹치는 근거 문장을 보여 준다(업무 전체를 묻는 질문은 의도로 고른 인수인계서 항목부터).
+
+    업무 전체를 묻는 질문은 사전의 자료 표현이 든 문장을 먼저, 완료로 적힌 일은 뒤로 하고(카테고리의 skip_done),
+    고른 문장을 상태 표현(진행·회신 대기 · 확인 필요 · 정기 · 예정…)으로 묶어 보인다 — 상태는 문장에 적힌 표현으로만 정한다."""
+    lex = lexicon.get()
     qt = set(tokens(question))
     asked = {str(m) for m in intent.months} if intent else set(re.findall(r"(\d{1,2})\s*월", question))
     broad = bool(intent and intent.broad)
-    todo = broad and intent.key in ("future_tasks", "progress")
+    cat = lex.category(intent.key) if broad else None
+    skip_done = bool(cat and cat.skip_done)
     scored = []
     for ev in evidence:
         for line in ([ev["text"]] if ev["kind"] in ("handover", "interview") else split_sentences(ev["text"])):
             if len(line) < 6 or (" | " in line and ":" not in line):  # 표 머리행은 답이 아니다
                 continue
+            if len(re.sub(r"^[\W\d_]+", "", _bare(line))) < 8:  # '□ 유의사항' 같은 소제목
+                continue
             s = len(qt & set(tokens(line))) / (len(qt) or 1)
-            if ev["kind"] in ("handover", "interview"):
-                s += 0.1 + min(ev.get("score", 0), 1.0) * 0.5
-            elif todo and TODO_CUE.search(line) and not DONE_CUE.search(line):
+            done = skip_done and lex.is_done(line)
+            if ev["kind"] in ("handover", "interview"):  # 업무 전체 질문은 의도로 매긴 순서(가까운 기한 먼저)를 살린다
+                s += 0.1 + min(ev.get("score", 0), 2.0 if broad else 1.0) * 0.5
+            elif cat is not None and cat.doc is not None and cat.doc.search(line) and not done:
                 s += 0.2
+            if done:
+                s -= 0.25
             if "불확실" in line or _UNCERTAIN.search(line):  # 확인된 자료를 먼저
                 s -= 0.3
             if asked and any(re.search(rf"(?<!\d){m}\s*월|(?<![\d.]){m}\.\s?\d{{1,2}}\.", line) for m in asked):
                 s += 0.3
             scored.append((s, line, ev))
     scored.sort(key=lambda x: -x[0])
-    picked = []
+    # 할 일을 묻는 업무 전체 질문: 사전의 자료 표현이나 상태 표현이 든 문장만 고른다(직위·문서 번호 같은 줄은 뺀다).
+    # 그런 문장이 셋도 안 되면 그대로 둔다. 업무 요약은 담당 사무처럼 표현이 없는 문장이 답이다
+    if cat is not None and cat.id != "summary":
+        def signal(line: str) -> bool:
+            bare = _bare(line)
+            st = lex.status_of(bare)
+            return bool((cat.doc is not None and cat.doc.search(bare)) or (st and st.id != "done"))
+        first = [x for x in scored if signal(x[1])]
+        if len(first) >= 3:
+            scored = first
+    picked, per = [], {}
     for s, line, ev in scored:
         if s <= 0 or any(similar(_bare(line), _bare(x)) >= 0.8 for x, _ in picked):  # 같은 문장(출처만 다름)은 한 번
             continue
+        if broad:
+            group = ev["label"] if ev["kind"] == "handover" else ev.get("document_id") or ev["label"]
+            if per.get(group, 0) >= PER_GROUP["handover" if ev["kind"] == "handover" else "source"]:
+                continue
+            per[group] = per.get(group, 0) + 1
         picked.append((line, ev))
-        if len(picked) >= (6 if broad else 4):
+        if len(picked) >= (BROAD_LINES if broad else 4):
             break
     if not picked:
         return {"answer": NOT_FOUND + ASK_PREDECESSOR, "citations": [], "mode": "rules", "found": False, "model": "", "notice": notice}
     head = (f"AI 를 쓰지 않는 설정이라 '{intent.label}'에 해당하는 인수인계서 항목과 근거 문장을 모아 보여 드립니다"
             "(끝났는지는 근거에서 확인하세요)." if broad else "AI 를 쓰지 않는 설정이라 관련 근거 문장을 그대로 보여 드립니다.")
-    answer = head + "\n" + "\n".join(f"• {line} [{ev['eid']}]" for line, ev in picked)
+    body = [f"• {line} [{ev['eid']}]" for line, ev in picked]
+    if broad:
+        groups: dict[str, list] = {}
+        for line, ev in picked:
+            st = lex.status_of(_bare(line))
+            groups.setdefault(st.id if st else "", []).append((line, ev))
+        if len(groups) >= 2:  # 상태가 섞여 있을 때만 묶는다(완료로 적힌 일은 맨 뒤)
+            names = {st.id: st.label for st in lex.statuses}
+            order = [st.id for st in lex.statuses if st.id != "done"] + ["", "done"]
+            picked, body = [], []
+            for gid in (g for g in order if g in groups):
+                body.append(f"【{names.get(gid, '그 밖')}】")
+                body += [f"• {line} [{ev['eid']}]" for line, ev in groups[gid]]
+                picked += groups[gid]
     cites = [_citation(ev, line) | {"quote": line[:240]} for line, ev in picked]
+    answer = head + "\n" + "\n".join(body)
     return {"answer": answer, "citations": cites, "mode": "rules", "found": True, "model": "", "notice": notice}
 
 
@@ -351,7 +412,9 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
     lexical = it.broad or cov >= MIN_COVERAGE  # 질문 낱말이 근거에 충분히 나온다(아니면 AI 가 뜻으로 판단하게 한다)
     profile = llm.task_key("qa") if profile is None else profile
     ref = "" if profile == "none" else f"{profile}:{llm.model_name(profile)}"  # 고른 AI(쓰지 못해도 무엇을 골랐는지 남긴다)
-    trace = {"v": PROMPT_VERSION, "intent": it.key, "broad": it.broad, "queries": len(queries), "retry": retried,
+    lex = lexicon.get()
+    trace = {"v": PROMPT_VERSION, "lex": lex.version, "intent": it.key, "intent_label": it.label, "broad": it.broad,
+             "queries": len(queries), "retry": retried,
              "handover": len(handover), "interview": len(interview), "sources": len(sources),
              "vector": found_by["vector"], "keyword": found_by["keyword"], "rerank": found_by["rerank"],
              "coverage": round(cov, 2), "llm": False}
@@ -366,8 +429,9 @@ def answer(db: Session, project: Project, question: str, profile: str | None = N
     notice, status = "", ""
     if profile != "none":
         local = is_local(profile)
-        guide = GUIDES.get(it.key, "") if it.broad or it.key in ("future_tasks", "progress") else ""
-        if guide and it.key in ("future_tasks", "progress", "schedule"):  # '앞으로' · '이번 달'의 기준(근거의 날짜를 바꾸지는 않는다)
+        cat = lex.category(it.key)  # 질문 유형별 정리 방식(사전의 guide) — 업무 전체 질문이거나 주제가 있어도 쓰는 유형일 때
+        guide = cat.guide_text() if cat and (it.broad or cat.guide_with_topic) else ""
+        if guide and it.key not in ("summary", "person"):  # '앞으로' · '이번 달'의 기준(근거의 날짜를 바꾸지는 않는다)
             guide += (f"\n- 기준일(오늘)은 {dt.date.today():%Y-%m-%d} 입니다. 순서를 정하는 데만 쓰고 답에 적지 않으며, 근거에 없는 날짜·기간을 만들지 않습니다."
                       " 이미 지난 일은 해마다 하는 일일 때만 '다음 해'라고 밝혀 뒤에 적습니다.")
         # 답은 짧다 — 이 PC 모델은 출력 몫을 줄여 근거를 더 읽는다(할 일 목록처럼 여러 줄인 답은 조금 더)

@@ -1,7 +1,8 @@
-// 관리자: 자가 점검 · 기능 지도 · 임베딩 모델 · LLM 모델 · 시스템
+// 관리자: 자가 점검 · 기능 지도 · 임베딩 모델 · LLM 모델 · 업무 의미 사전 · 시스템
 import { api, waitJob } from "../api.js";
 import { $, $$, fmtNum, html, mount, progressBar, toast, pageChip } from "../ui.js";
 import { renderCatalog } from "./admin_catalog.js";
+import { renderLexicon } from "./admin_lexicon.js";
 import { renderLLM } from "./admin_llm.js";
 import { renderModels } from "./admin_models.js";
 import { setUrl } from "../nav.js";
@@ -11,7 +12,7 @@ const CHECK = { ok: ["ok", "통과"], warn: ["warn", "확인 필요"], fail: ["f
 const OPEN_KEY = "baton.admin.open";
 const ALL_TABS = [
   ["map", "기능 지도"], ["roadmap", "구현 단계"], ["cases", "사례 적용"], ["stack", "기술 스택"], ["refs", "참고 자료"], ["checks", "자가 점검"],
-  ["models", "임베딩 모델"], ["llm", "LLM 모델"], ["system", "시스템"],
+  ["models", "임베딩 모델"], ["llm", "LLM 모델"], ["lexicon", "업무 의미 사전"], ["system", "시스템"],
 ];
 const DEV_TABS = new Set(["roadmap", "cases", "stack", "refs"]);  // 개발 관리용 — SHOW_DEV_ADMIN=true 일 때만
 
@@ -69,6 +70,7 @@ export async function render(main, ctx) {
     refs: (box) => renderCatalog(box, "refs", { goTab: show }),
     models: (box) => renderModels(box, { refreshNav }),
     llm: (box) => renderLLM(box),
+    lexicon: (box) => renderLexicon(box),
     system: (box) => renderSystem(box, { refreshNav }),
   };
 

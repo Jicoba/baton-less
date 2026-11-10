@@ -67,6 +67,17 @@ def test_broad_question_answers_without_ai(client, todo_project):
     assert hist[0]["trace"]["intent"] == "future_tasks" and hist[0]["found"] is True  # 기록에도 남는다
 
 
+def test_broad_answer_groups_by_status_and_drops_done(client, todo_project):
+    """AI 없이: 상태 표현(회신 대기 · 정기 · 예정)으로 묶어 보이고, 완료로 적힌 일은 할 일 목록에 넣지 않는다."""
+    a = client.post(f"/api/projects/{todo_project}/qa", json={"question": "내가 챙겨야 할 것은 뭐야?", "profile": "none"}).json()
+    assert a["found"] is True and a["trace"]["intent"] == "future_tasks" and a["trace"]["intent_label"] == "앞으로 할 일"
+    assert "【진행·회신 대기】" in a["answer"] and "회신 대기" in a["answer"]
+    assert "완료함" not in a["answer"]
+    assert a["trace"]["lex"] and a["trace"]["v"] == "qa-3"
+    p = client.post(f"/api/projects/{todo_project}/qa", json={"question": "주기적으로 처리해야 하는 업무는?", "profile": "none"}).json()
+    assert p["trace"]["intent"] == "periodic" and "매월" in p["answer"]
+
+
 def test_low_match_without_ai_is_not_found(client, todo_project):
     a = client.post(f"/api/projects/{todo_project}/qa", json={"question": "주차 등록은 어떻게 하나요?", "profile": "none"}).json()
     assert a["found"] is False and "자료에서 찾을 수 없습니다" in a["answer"]

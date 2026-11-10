@@ -146,6 +146,7 @@ export function showSource(pid, c, statement = "") {
   });
 }
 
+// 예전 기록(trace 에 intent_label 이 없던 때)의 질문 유형 이름 — 지금은 서버가 업무 의미 사전의 이름을 함께 준다
 const INTENT_LABEL = { future_tasks: "앞으로 할 일", progress: "진행 중·끝나지 않은 일", schedule: "일정·기한", person: "담당자·연락처", summary: "업무 요약" };
 
 /** 답을 어떻게 만들었는지(질의응답 화면 · 도우미가 같은 말로): { tone, text, title } */
@@ -171,7 +172,8 @@ export function answerBy(a) {
 export function searchSummary(t) {
   if (!t || !t.v) return "";
   const parts = [];
-  if (INTENT_LABEL[t.intent]) parts.push(`질문 유형: ${INTENT_LABEL[t.intent]}`);
+  const kind = t.intent && t.intent !== "general" ? t.intent_label || INTENT_LABEL[t.intent] : "";
+  if (kind) parts.push(`질문 유형: ${kind}`);
   if (t.queries > 1) parts.push(`검색어 ${t.queries}개${t.retry ? "(비슷한 말로 다시 찾음)" : ""}`);
   parts.push(`인수인계서 항목 ${t.handover}`);
   if (t.interview) parts.push(`전임자 답변 ${t.interview}`);

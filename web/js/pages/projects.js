@@ -44,7 +44,20 @@ export async function render(main) {
   main.querySelectorAll("[data-pid]").forEach((el) => {
     const p = projects.find((x) => String(x.id) === el.dataset.pid);
     el.onclick = () => go(p?.handover?.published_version ? `/p/${p.id}/home` : p?.handover ? `/p/${p.id}/handover` : `/p/${el.dataset.pid}`);  // 게시했으면 후임자 홈, 초안이 있으면 인수인계서부터
-    el.onkeydown = (e) => { if (e.key === "Enter") el.click(); };
+    el.onkeydown = (e) => { if (e.key === "Enter" && e.target === el) el.click(); };
+  });
+  // 카드의 휴지통: 카드를 여는 클릭과 나눈다. 처리 중인 작업이 있으면 서버가 409 로 알려 준다
+  main.querySelectorAll("[data-del]").forEach((b) => {
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      const p = projects.find((x) => String(x.id) === b.dataset.del);
+      if (!p || !confirm(`'${p.name}' 프로젝트와 올린 자료·인수인계서·질의응답 기록을 모두 지웁니다. 되돌릴 수 없습니다. 계속할까요?`)) return;
+      try {
+        await api.del(`/projects/${p.id}`);
+        toast(`'${p.name}' 프로젝트를 지웠습니다.`);
+        await render(main);
+      } catch (err) { toast(err.message, true); }
+    };
   });
   $("#new-project").onclick = () => createDialog();
   $("#new-project2").onclick = () => createDialog();
@@ -122,7 +135,8 @@ function card(p) {
     <div class="card project-card" data-pid="${p.id}" tabindex="0" role="link" aria-label="${p.name} 열기">
       <div class="row">${p.is_demo ? html`<span class="badge dark">데모</span>` : ""}${p.job ? html`<span class="badge info">처리 중</span>` : ""}
         ${p.questions_open ? html`<span class="badge warn">질문 ${p.questions_open}</span>` : ""}
-        <span class="spacer"></span><span class="tiny faint">${fmtDate(p.created_at).slice(0, 10)}</span></div>
+        <span class="spacer"></span><span class="tiny faint">${fmtDate(p.created_at).slice(0, 10)}</span>
+        <button type="button" class="icon-btn card-del" data-del="${p.id}" title="프로젝트 삭제" aria-label="${p.name} 삭제">${icon("trash")}</button></div>
       <div class="name">${p.name}</div>
       ${p.description ? html`<p class="small muted clamp-2">${p.description}</p>` : ""}
       <div class="facts"><div>문서<b>${fmtNum(s.documents)}</b></div><div>읽은 문서<b>${fmtNum(s.done)}</b></div><div>개인정보<b>${fmtNum(s.pii)}</b></div></div>
