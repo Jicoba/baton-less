@@ -101,3 +101,20 @@ def test_excluded_reason_drive_system_folders():
     s = get_settings()
     assert excluded_reason("$RECYCLE.BIN/S-1-5/보고.hwp", s).startswith("제외 폴더")
     assert excluded_reason("E드라이브/system volume information/a.txt", s).startswith("제외 폴더")
+
+
+def test_expand_zip_limits_unpacked_size():
+    """압축 폭탄: 풀린 크기 합이 한도를 넘으면 읽기 전에 멈추고, 한 파일 한도를 넘는 파일은 읽지 않는다."""
+    import pytest
+
+    from app.ingest import ZipTooLarge
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("a.txt", b"0" * 5_000_000)
+        zf.writestr("b.txt", b"small")
+    data = buf.getvalue()
+    assert len(data) < 100_000
+    with pytest.raises(ZipTooLarge):
+        expand_zip(data, max_total=1_000_000)
+    entries = dict(expand_zip(data, max_total=1_000_000, max_file=1_000_000))
+    assert entries == {"a.txt": None, "b.txt": b"small"}

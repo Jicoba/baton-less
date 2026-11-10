@@ -41,7 +41,7 @@ def serve(args) -> None:
     from .settings import get_settings
 
     s = get_settings()
-    host = args.host or s.app.host
+    host = s.app.host = args.host or s.app.host  # 앱도 어디에 열었는지 안다(auth.rebound — 이 PC 에만 열었을 때만 이름을 따진다)
     wanted = int(args.port or os.environ.get("PORT") or s.app.port)  # PORT: Cloud Run 등 컨테이너 플랫폼
     shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     # 번호를 정해 켜면(--port · PORT) 그 번호로만. 아니면 쓰고 있을 때 비어 있는 번호로 옮기고 알린다

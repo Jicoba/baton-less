@@ -57,20 +57,33 @@ def excluded_reason(rel_path: str, settings: Settings) -> str:
     return ""
 
 
-def expand_zip(data: bytes, prefix: str = "") -> list[tuple[str, bytes]]:
-    """ZIP 을 (상대 경로, 내용) 목록으로 푼다. 한글 파일 이름(CP949)을 바로잡는다."""
-    out = []
+MB = 1024 * 1024
+
+
+class ZipTooLarge(ValueError):
+    """풀었을 때 크기가 한도를 넘는 ZIP(압축 폭탄 — 몇 MB 가 수 GB 로 풀려 메모리·디스크가 찬다)."""
+
+
+def expand_zip(data: bytes, prefix: str = "", max_total: int = 0, max_file: int = 0) -> list[tuple[str, bytes | None]]:
+    """ZIP 을 (상대 경로, 내용) 목록으로 푼다. 한글 파일 이름(CP949)을 바로잡는다.
+
+    max_file 을 넘는 파일은 읽지 않고 내용 None 으로 돌려준다. 읽을 파일의 풀린 크기 합이 max_total 을 넘으면 ZipTooLarge.
+    zipfile 은 머리글의 크기(file_size)까지만 풀므로 머리글로 미리 재면 된다."""
+    out: list[tuple[str, bytes | None]] = []
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        for info in zf.infolist():
-            if info.is_dir():
-                continue
+        infos = [i for i in zf.infolist() if not i.is_dir()]
+        fits = [i for i in infos if not max_file or i.file_size <= max_file]
+        if max_total and sum(i.file_size for i in fits) > max_total:
+            raise ZipTooLarge(f"ZIP 을 풀면 {sum(i.file_size for i in fits) / MB:,.0f}MB 로 한도({max_total / MB:,.0f}MB)를 넘습니다.")
+        for info in infos:
             name = info.filename
             if not info.flag_bits & 0x800:  # UTF-8 표시가 없으면 CP949 로 다시 해석
                 try:
                     name = info.filename.encode("cp437").decode("cp949")
                 except (UnicodeEncodeError, UnicodeDecodeError):
                     pass
-            out.append((safe_rel_path(f"{prefix}/{name}" if prefix else name), zf.read(info)))
+            big = bool(max_file) and info.file_size > max_file
+            out.append((safe_rel_path(f"{prefix}/{name}" if prefix else name), None if big else zf.read(info)))
     return out
 
 

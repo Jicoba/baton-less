@@ -29,6 +29,8 @@ ADMIN_PREFIX = "/api/admin/"  # 관리자 화면: 읽기까지 관리자 코드�
 # AI 설정: 바꾸는 요청(POST·PUT·PATCH·DELETE)은 관리자이거나 이 PC 에서 직접 연 브라우저만(app/auth.py).
 # 모델 선택·API 키·모델 내려받기처럼 서버 전체에 영향을 주거나 사용료가 드는 일.
 SETTINGS_PREFIXES = ("/api/llm", "/api/settings/")
+# 모든 응답: 형식 추측 금지 · 다른 사이트가 화면을 iframe 에 넣어 누르게 하는 것 금지 · 주소를 밖으로 넘기지 않음
+SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "same-origin"}
 
 
 @asynccontextmanager
@@ -64,6 +66,9 @@ app = FastAPI(title="Baton-less", version=__version__, lifespan=lifespan,
 async def access_code_gate(request: Request, call_next):
     """접근 코드 · 관리자 코드 확인(app/auth.py). 화면 파일과 상태 확인 API 는 통과시킨다."""
     path = request.url.path
+    if path.startswith("/api/") and (auth.cross_site(request) or auth.rebound(request)):
+        return JSONResponse({"detail": "다른 사이트에서 보낸 요청은 받지 않습니다. 이 PC 에서는 http://127.0.0.1 주소로 여세요."},
+                            status_code=403)
     if path.startswith("/api/") and path not in OPEN_PATHS and not auth.has_access(request):
         return JSONResponse({"detail": "접근 코드가 필요합니다."}, status_code=401)
     if path.startswith(ADMIN_PREFIX) and not auth.is_admin(request):
@@ -81,6 +86,8 @@ async def access_code_gate(request: Request, call_next):
             token = token or workspace.new_token()
             workspace.use(token)
     response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():  # 미리보기처럼 따로 정한 응답은 그 값을 둔다
+        response.headers.setdefault(name, value)
     if fresh:
         response.set_cookie(workspace.COOKIE, token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 30)
     return response

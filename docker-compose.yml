@@ -35,7 +35,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "${APP_PORT:-8000}:8000"
+      - "127.0.0.1:${APP_PORT:-8000}:8000"  # 이 PC 에서만(접근 코드 없이 켜므로). 같은 망에 열려면 .env 에 APP_ACCESS_CODE 를 정하고 앞의 127.0.0.1: 을 지운다
     volumes:
       - models:/data/models
 

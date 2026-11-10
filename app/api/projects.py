@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 import shutil
+import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -17,7 +18,8 @@ from ..auth import can_change_settings
 from ..db import get_db
 from ..diff import compare, segment_blocks, similar_names
 from ..export import markdown_file, project_markdown_zip
-from ..ingest import Registered, converted_hwpx, embed_project, expand_zip, process_project, register_file, register_skipped
+from ..ingest import (Registered, ZipTooLarge, converted_hwpx, embed_project, expand_zip, process_project, register_file,
+                      register_skipped)
 from ..jobs import JobBusy, active_job, hide, job_out, recent_jobs, start_job
 from ..models import Chunk, Document, DocumentFile, Handover, HandoverQuestion, Job, PIIFinding, Project, Segment
 from ..pii import TYPE_LABELS
@@ -221,9 +223,19 @@ async def upload_files(pid: int, files: list[UploadFile] = File(...), paths: lis
         if settings.app.max_project_mb and stored + total > settings.app.max_project_mb * MB:
             raise HTTPException(413, f"프로젝트 하나에 저장할 수 있는 원본 총량({settings.app.max_project_mb:,}MB)을 넘습니다"
                                      f"(지금 {stored / MB:,.0f}MB). 하위 폴더만 고르거나 .env 의 MAX_PROJECT_MB 를 늘리세요.")
-        entries = expand_zip(data, rel[:-4]) if rel.lower().endswith(".zip") else [(rel, data)]
+        if rel.lower().endswith(".zip"):
+            # 풀린 크기 한도: 프로젝트에 남은 자리(한도가 없으면 한 번에 올리는 용량의 10배)
+            room = settings.app.max_project_mb * MB - stored if settings.app.max_project_mb else 10 * settings.app.max_upload_mb * MB
+            try:
+                entries = expand_zip(data, rel[:-4], max_total=max(room, 0) or 1, max_file=max_file)
+            except ZipTooLarge as e:
+                raise HTTPException(413, f"{rel}: {e}") from e
+            except zipfile.BadZipFile as e:
+                raise HTTPException(400, f"{rel}: ZIP 파일을 열 수 없습니다(손상·암호).") from e
+        else:
+            entries = [(rel, data)]
         for name, content in entries:
-            if len(content) > max_file:
+            if content is None or len(content) > max_file:
                 too_big.append(name)
                 continue
             register_file(db, pid, name, content, settings, summary)

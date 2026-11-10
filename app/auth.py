@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import secrets
 import time
+from urllib.parse import urlsplit
 
 from fastapi import Request
 
@@ -74,6 +76,35 @@ def same_pc(request: Request) -> bool:
     if client not in _LOOPBACK or request.headers.get("x-forwarded-for"):
         return False
     return (request.url.hostname or "") in _LOOPBACK_NAMES
+
+
+def cross_site(request: Request) -> bool:
+    """다른 사이트의 페이지가 브라우저를 시켜 보낸 바꾸는 요청인가(CSRF). 이 PC 에서 코드 없이 쓰면 쿠키가 없어도 들어오므로
+    아무 웹페이지나 127.0.0.1 로 파일 올리기·작업 시작을 보낼 수 있다. 브라우저는 POST·PUT·DELETE 에 Origin 을 붙이고,
+    프로그램(baton stop · 시험 · curl)은 붙이지 않는다."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return False
+    origin = request.headers.get("origin")
+    if origin is None:
+        return request.headers.get("sec-fetch-site") == "cross-site"
+    hosts = {h.split(",")[0].strip().lower() for h in (request.headers.get("host"), request.headers.get("x-forwarded-host")) if h}
+    return urlsplit(origin).netloc.lower() not in hosts  # 'null'(sandbox 쪽)도 다른 곳으로 본다
+
+
+def rebound(request: Request) -> bool:
+    """이 PC 에만 열고(127.0.0.1) 코드 없이 쓰는데 도메인 이름으로 들어온 요청인가(DNS 리바인딩: 남의 사이트가 자기 이름을
+    127.0.0.1 로 바꿔 화면처럼 자료를 읽는다). 이 PC 의 브라우저는 127.0.0.1·localhost 로 연다."""
+    s = get_settings().app
+    if s.access_code or s.host not in _LOOPBACK_NAMES:
+        return False
+    name = (request.url.hostname or "").lower().rstrip(".")
+    if "." not in name or name in _LOOPBACK_NAMES or name.endswith(".localhost"):
+        return False
+    try:
+        ipaddress.ip_address(name)
+        return False
+    except ValueError:
+        return True
 
 
 def has_access(request: Request) -> bool:

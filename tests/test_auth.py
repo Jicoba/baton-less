@@ -102,10 +102,16 @@ def test_same_pc_owner_changes_ai_settings_without_code(anon, here):
     assert anon.get("/api/settings/ai").json()["can_edit"] is True
 
 
-def test_tunnel_is_not_this_pc(client):
-    """터널·프록시는 127.0.0.1 에서 들어오지만 주소(Host)가 다르거나 전달 헤더가 있다 — 이 PC 로 보지 않는다."""
+def test_tunnel_is_not_this_pc(client, monkeypatch):
+    """터널·프록시는 127.0.0.1 에서 들어오지만 주소(Host)가 다르거나 전달 헤더가 있다 — 이 PC 로 보지 않는다.
+    코드 없이 이 PC 에만 연 앱은 도메인 이름으로 받지 않고(auth.rebound), 코드를 정하면 들어오되 AI 설정은 못 바꾼다."""
+    monkeypatch.setattr(get_settings().app, "host", "127.0.0.1")
     tunnel = TestClient(app, client=("127.0.0.1", 50000), base_url="https://baton.example.com")
+    assert tunnel.get("/api/settings/ai").status_code == 403
+    monkeypatch.setattr(get_settings().app, "access_code", "함께쓸코드")
+    tunnel.post("/api/session", json={"code": "함께쓸코드"})
     assert tunnel.get("/api/settings/ai").json()["can_edit"] is False
+    monkeypatch.setattr(get_settings().app, "access_code", "")
     proxied = TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1:8000", headers={"x-forwarded-for": "203.0.113.9"})
     assert proxied.get("/api/settings/ai").json()["can_edit"] is False
 
@@ -183,3 +189,31 @@ def test_changing_codes_does_not_change_who_sees_what(client, monkeypatch, tmp_p
     assert workspace.enabled()
     assert me.put("/api/admin/access", json={"access_code": ""}).status_code == 200
     assert workspace.enabled()  # 코드는 없어졌어도 나누기는 그대로
+
+
+def test_other_site_cannot_send_changes(here):
+    """코드 없이 쓰는 이 PC 의 앱에 다른 사이트의 페이지가 바꾸는 요청을 보내면 막는다(CSRF). 같은 주소의 화면·프로그램은 그대로."""
+    evil = here.post("/api/projects", json={"name": "남의 사이트"}, headers={"Origin": "https://evil.example"})
+    assert evil.status_code == 403
+    assert here.post("/api/projects", json={"name": "x"}, headers={"Origin": "null"}).status_code == 403
+    assert here.get("/api/projects", headers={"Origin": "https://evil.example"}).status_code == 200  # 읽기는 브라우저가 응답을 막는다
+    ok = here.post("/api/projects", json={"name": "같은 화면"}, headers={"Origin": "http://127.0.0.1:8000"})
+    assert ok.status_code == 200
+    here.delete(f"/api/projects/{ok.json()['id']}", headers={"Origin": "http://127.0.0.1:8000"})
+
+
+def test_dns_rebinding_name_is_refused(client, monkeypatch):
+    """이 PC 에만 열고 코드 없이 쓸 때, 127.0.0.1 로 바꿔 놓은 남의 도메인으로 들어온 요청은 읽기도 막는다."""
+    monkeypatch.setattr(get_settings().app, "host", "127.0.0.1")
+    monkeypatch.setattr(get_settings().app, "access_code", "")
+    rebound = TestClient(app, client=("127.0.0.1", 50000), base_url="http://rebind.evil.example:8000")
+    assert rebound.get("/api/projects").status_code == 403
+    for base in ("http://127.0.0.1:8000", "http://localhost:8000", "http://testserver"):
+        assert TestClient(app, client=("127.0.0.1", 50000), base_url=base).get("/api/projects").status_code == 200
+    monkeypatch.setattr(get_settings().app, "host", "0.0.0.0")  # 같은 망·서버에 연 경우는 접근 코드가 지킨다
+    assert rebound.get("/api/projects").status_code == 200
+
+
+def test_security_headers(anon):
+    r = anon.get("/api/health")
+    assert r.headers["x-frame-options"] == "SAMEORIGIN" and r.headers["x-content-type-options"] == "nosniff"
