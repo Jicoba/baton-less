@@ -26,6 +26,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--until", default="2026-12-05", help="쓸 수 있는 마지막 날(한국 시각, YYYY-MM-DD)")
     ap.add_argument("--code-file", default="", help="코드를 화면 대신 이 파일에 쓴다(저장소 밖 · 로컬 전용 폴더)")
+    ap.add_argument("--no-credit", default="", help="크레딧이 떨어진 키 이름(쉼표로, 예: ANTHROPIC_API_KEY,GEMINI_API_KEY) — 화면에 '크레딧 없음'으로 보이고 부르지 않는다")
     a = ap.parse_args()
     import os
 
@@ -40,6 +41,9 @@ def main() -> None:
     code = "-".join(raw[i:i + 5] for i in range(0, 20, 5))
     blob = keybox.seal(keys, code, a.until)
     assert keybox.open_blob(blob, code) == keys  # 만든 것을 바로 열어 본다
+    dry = [n.strip() for n in a.no_credit.split(",") if n.strip() in keys]
+    if dry:
+        blob["no_credit"] = dry  # 암호 밖의 안내용 표시(충전하면 파일에서 지운다)
     import json
 
     keybox.FILE.write_text(json.dumps(blob, indent=1) + "\n", encoding="utf-8", newline="\n")

@@ -5,6 +5,8 @@
 - 사용자가 화면 [AI 설정]에 코드를 넣으면 .env 의 BATON_PROVIDED_CODE 에 저장하고, 앱이 켜질 때마다 열어
   키가 비어 있는 API 자리에만 이 실행의 환경변수로 둔다(키를 파일로 풀어 쓰지 않는다). 내 키를 넣으면 늘 내 키를 쓴다.
 - 파일에 적힌 마지막 날(until, 한국 시각 그날까지)이 지나면 열지 않는다. until 은 암호의 인증 범위에 들어 있어 고칠 수 없다.
+- no_credit: 운영자의 선불 크레딧이 떨어진 키 이름들(암호 밖의 안내용 표시). 그 API 는 제공 키로 부르지 않고 화면에 '크레딧 없음'으로 보인다.
+  충전하면 파일에서 이름을 지운다(암호를 다시 만들 필요 없음). 내 키를 넣은 API 는 상관없다.
 - 암호: scrypt(코드) → AES-256-GCM. 만들기·바꾸기: uv run python scripts/seal_keys.py (운영자 PC 의 .env 에서 읽음)
 보내는 글은 내 키로 보낼 때와 똑같이 개인정보를 가명처리한다(app/llm generate).
 """
@@ -94,6 +96,18 @@ def in_use(name: str) -> bool:
     return bool(name) and name in keys and os.environ.get(name) == keys[name]
 
 
+def no_credit() -> list[str]:
+    """운영자 크레딧이 떨어져 제공 키로는 쓸 수 없는 키 이름들(provided_keys.json 의 no_credit)."""
+    names = (_read() or {}).get("no_credit") or []
+    return [n for n in NAMES if n in names]
+
+
+def usable_names() -> list[str]:
+    """제공 키로 실제로 쓸 수 있는 키 이름들(파일에 들어 있고 크레딧이 남은 것)."""
+    blob, dry = _read() or {}, set(no_credit())
+    return [n for n in NAMES if n in (blob.get("names") or []) and n not in dry]
+
+
 def info() -> dict:
     blob = _read()
     until = (blob or {}).get("until", "")
@@ -105,7 +119,8 @@ def info() -> dict:
             pass
     return {"available": blob is not None, "until": until, "days_left": days, "expired": bool(until) and _expired(until),
             "unlocked": bool(_state["keys"]), "names": [n for n in NAMES if in_use(n)],
-            "offered": list((blob or {}).get("names") or []), "error": _state["error"]}
+            "offered": list((blob or {}).get("names") or []), "no_credit": no_credit(), "usable": usable_names(),
+            "error": _state["error"]}
 
 
 def apply() -> list[str]:

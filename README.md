@@ -133,7 +133,7 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 
 1. **AI 없이** — 모델·키·인터넷 없이 규칙 기능(규칙 초안·검색·달력·개인정보·내려받기)이 동작. AI 기능은 '제한'으로 막힘(버튼 🔒, 화면 위 'AI 연결 안 됨' 띠, API 409)
 2. **외부 LLM API** — Claude · ChatGPT · Gemini. **'API 키' 칸에 붙여 넣고 [저장] → [연결 시험] → [이 AI 쓰기]**. 키는 `.env` 에만 저장되고 화면에는 끝 4자리만 보입니다
-   - **운영자 제공 키**: 키가 없어도 **제공 키 코드**(저장소 맨 위 `제공키_코드.txt`)를 외부 LLM API 화면 맨 위 칸에 넣으면 Claude · ChatGPT · Gemini 를 바로 씁니다(정해진 날까지). 운영자의 키는 암호화된 파일(`app/provided_keys.json`)로 저장소에 있고 그 코드로 열립니다. 코드는 이 PC 의 `.env`(`BATON_PROVIDED_CODE`)에 저장되고, 내 키를 넣은 API 는 늘 내 키를 씁니다. 보내는 글은 똑같이 가명처리합니다. 운영자가 파일을 만드는 법: `uv run python scripts/seal_keys.py`
+   - **운영자 제공 키**: 키가 없어도 **제공 키 코드**(저장소 맨 위 `제공키_코드.txt`)를 외부 LLM API 화면 맨 위 칸에 넣으면 상용 API 를 바로 씁니다(정해진 날까지). **지금 제공 키로는 ChatGPT 만 됩니다** — Claude · Gemini 는 운영자 크레딧이 떨어져 화면에 '제공 키 ✕ 크레딧 없음'으로 표시되고 [이 AI 쓰기]가 잠깁니다(내 키를 넣으면 씀). 크레딧 표시는 `app/provided_keys.json` 의 `no_credit`(암호 밖, 충전하면 이름을 지움). 운영자의 키는 암호화된 파일(`app/provided_keys.json`)로 저장소에 있고 그 코드로 열립니다. 코드는 이 PC 의 `.env`(`BATON_PROVIDED_CODE`)에 저장되고, 내 키를 넣은 API 는 늘 내 키를 씁니다. 보내는 글은 똑같이 가명처리합니다. 운영자가 파일을 만드는 법: `uv run python scripts/seal_keys.py`
 3. **LLM 서버** — 오픈모델을 직접 돌려 씁니다(사용료 없음). 모델이 도는 곳을 고릅니다:
    - **이 PC · 바로 실행** — Gemma 3 1B · EXAONE 3.5 2.4B 를 앱이 직접 실행(설치 없음, 처음 실행 때 미리 받아 둠)
    - **이 PC · LLM 서버** — [`llm-server/`](llm-server/README.md)(Ollama 위의 OpenAI 호환 API)를 **[서버 켜기]** 로 켜고(앱이 Ollama 와 서버를 창 없이 띄움, 앱을 꺼도 서버는 남음 — [서버 끄기]로 끔. `llm-server\run.bat` 을 더블클릭해도 같음, Ollama 는 먼저 설치) **[서버 모델 불러오기]** 로 더 큰 모델을 고름(EXAONE 3.5 7.8B · Gemma 4 12B · GPT-OSS 20B · Llama 3.1 8B · Solar · HyperCLOVA X SEED · Qwen 3.5 — GPU 메모리별로 맞는 모델은 [LLM 서버 안내](llm-server/README.md#gpu-메모리별-모델), 상태 화면이 PC 마다 판정)

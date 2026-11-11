@@ -6,6 +6,10 @@
   "GEMINI_API_KEY",
   "OPENAI_API_KEY"
  ],
+ "no_credit": [
+  "ANTHROPIC_API_KEY",
+  "GEMINI_API_KEY"
+ ],
  "kdf": "scrypt",
  "n": 32768,
  "salt": "aiSHa7qJw7yDms0uLat5zQ==",

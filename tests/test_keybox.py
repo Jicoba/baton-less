@@ -76,6 +76,22 @@ def test_screen_code_turns_provided_keys_on_and_off(client, box, monkeypatch):
     assert "BATON_PROVIDED_CODE=\n" in envfile.ENV_PATH.read_text(encoding="utf-8")  # 코드를 지운다
 
 
+def test_no_credit_provider_is_shown_and_blocked(client, box, monkeypatch):
+    """크레딧이 떨어진 제공 키(no_credit)는 쓸 수 없음으로 보이고, 남은 것만 '쓸 수 있음'으로 안내한다. 내 키를 넣으면 다시 쓴다."""
+    from app import llm
+
+    for k in ("claude", "openai"):
+        monkeypatch.delitem(llm._cache, k, raising=False)
+    box.write_text(json.dumps(keybox.seal(KEYS, CODE, NEXT_WEEK) | {"no_credit": ["ANTHROPIC_API_KEY"]}), encoding="utf-8")
+    st = client.put("/api/settings/ai/provided", json={"code": CODE}).json()  # 암호 밖의 표시라 코드는 그대로 열린다
+    assert st["provided"]["no_credit"] == ["ANTHROPIC_API_KEY"] and st["provided"]["usable"] == ["OPENAI_API_KEY"]
+    prof = {p["key"]: p for p in st["profiles"]}
+    assert not prof["claude"]["available"] and "크레딧" in prof["claude"]["reason"] and "ChatGPT" in prof["claude"]["reason"]
+    assert prof["openai"]["available"] and prof["openai"]["provided"]
+    st = client.put("/api/settings/ai/key", json={"name": "ANTHROPIC_API_KEY", "value": "sk-ant-mine-" + "d" * 30}).json()
+    assert next(p for p in st["profiles"] if p["key"] == "claude")["available"]
+
+
 def test_gemini_list_error_body_becomes_clear_message():
     """Gemini 는 오류를 [{"error": …}] 목록으로 준다 — 읽다가 터지지 않고 크레딧 소진을 알린다."""
     from app.llm.base import LLMError

@@ -12,6 +12,7 @@ from ..settings import LLMProfile
 
 # 대화 메시지: {"role": "user" | "assistant", "content": "..."}
 Message = dict
+KEY_LABEL = {"ANTHROPIC_API_KEY": "Claude", "OPENAI_API_KEY": "ChatGPT", "GEMINI_API_KEY": "Gemini"}
 
 
 def key_status(profile: LLMProfile) -> dict:
@@ -22,6 +23,10 @@ def key_status(profile: LLMProfile) -> dict:
         return {"state": "ready", "message": "API 키 없이 연결"}
     if keybox.in_use(profile.api_key_env):
         info = keybox.info()
+        if profile.api_key_env in info["no_credit"]:
+            usable = " · ".join(KEY_LABEL.get(n, n) for n in info["usable"]) or "없음"
+            return {"state": "error", "provided": True,
+                    "message": f"운영자 제공 키의 크레딧이 없어 지금은 쓸 수 없습니다 — 제공 키로는 {usable} 만 됩니다(내 API 키를 넣으면 이 API 도 씀)."}
         return {"state": "ready", "message": f"제공 키 사용 중({info['until']} 까지)", "provided": True}
     if profile.api_key:
         return {"state": "ready", "message": "API 키 있음(연결은 호출할 때 확인)"}

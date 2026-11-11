@@ -21,6 +21,7 @@ const WHERE = [
 ];
 const MARK = { claude: "C", openai: "G", gemini: "◆" };
 const KEY_NAME = { ANTHROPIC_API_KEY: "Claude", OPENAI_API_KEY: "ChatGPT", GEMINI_API_KEY: "Gemini" };
+const keyNames = (list) => (list || []).map((n) => KEY_NAME[n] || n).join(" · ");
 const FIT = { gpu: ["ok", "GPU 전부"], partial: ["warn", "일부 CPU"], no: ["fail", "메모리 부족"], unknown: ["muted", "알 수 없음"] };
 const mb = (n) => (n >= 1000 ? `${(n / 1024).toFixed(1)}GB` : `${fmtNum(n)}MB`);
 const SAME_PC_URL = "http://127.0.0.1:8100/v1";
@@ -72,7 +73,7 @@ export async function render(main) {
             ${cur && cur.kind !== "none" ? html`<div class="small muted" style="margin:-4px 0 8px">${MODES.find(([k]) => k === kindOf(cur.key))?.[2]} · ${cur.place}</div>` : ""}
             <p class="lead muted">${!using && caps.any ? html`AI 없이로 정했지만 AI 기능 ${feats.length}개 중 ${ok}개는 AI 를 씁니다.${otherNote}`
               : caps.all ? html`모든 AI 기능을 쓸 수 있습니다.${otherNote}` : caps.any ? html`AI 기능 ${feats.length}개 중 ${ok}개를 쓸 수 있습니다. 나머지는 기능별 AI 를 확인하세요.${otherNote}`
-              : st.provided?.available && !st.provided.expired && !st.provided.unlocked ? "AI 기능은 제한됩니다. 제공 키 코드(받은 폴더 맨 위 제공키_코드.txt)를 아래 외부 LLM API 에 넣으면 됩니다. 규칙 기능은 그대로 씁니다."
+              : st.provided?.available && !st.provided.expired && !st.provided.unlocked ? `AI 기능은 제한됩니다. 제공 키 코드(받은 폴더 맨 위 제공키_코드.txt)를 아래 외부 LLM API 에 넣고 ${keyNames(st.provided.usable) || "API"} 의 [이 AI 쓰기]를 누르면 됩니다. 규칙 기능은 그대로 씁니다.`
               : "AI 기능은 제한됩니다. 아래에서 외부 LLM API 키를 넣거나 LLM 서버를 연결하세요. 규칙 기능은 그대로 씁니다."}</p></div>
           <div class="row" style="justify-content:flex-end">${st.active !== st.config_default ? html`<span class="badge outline" style="color:var(--on-dark-muted)">화면에서 고름 · 설정 파일: ${st.config_default}</span>` : html`<span class="badge outline" style="color:var(--on-dark-muted)">설정 파일 기본값(LLM_ACTIVE)</span>`}</div>
         </div>
@@ -136,20 +137,23 @@ export async function render(main) {
     const b = st.provided;
     if (!b || !b.available) return "";
     const off = !st.can_edit;
+    // 운영자 크레딧이 떨어진 API(provided_keys.json 의 no_credit) — 심사·체험 때 헷갈리지 않게 먼저 알린다
+    const dry = b.no_credit?.length ? html`<div class="notice warn small" style="margin-top:10px"><span class="flag fail">크레딧 없음</span>
+      지금 제공 키로는 <b>${keyNames(b.usable) || "없음"}</b> 만 쓸 수 있습니다. <b>${keyNames(b.no_credit)}</b> 은(는) 운영자의 선불 크레딧이 떨어져 제공 키로 부르지 않습니다(내 API 키를 넣으면 씀).</div>` : "";
     if (b.expired) return html`<div class="notice warn small" style="margin-bottom:16px">운영자 제공 키는 ${b.until}까지였습니다. 아래에 내 API 키를 넣어 쓰세요.</div>`;
     if (b.unlocked) {
       const own = (b.offered || []).filter((n) => !b.names.includes(n)).map((n) => KEY_NAME[n] || n);
       return html`<div class="notice small" style="margin-bottom:16px"><div class="row">
-      <span class="flag ok">제공 키 사용 중</span><span>${b.names.map((n) => KEY_NAME[n] || n).join(" · ") || "없음"} 은(는) 운영자의 키로 씁니다 · ${b.until}까지${b.days_left != null ? `(${b.days_left}일 남음)` : ""}</span>
+      <span class="flag ok">제공 키 사용 중</span><span>${keyNames(b.names.filter((n) => !(b.no_credit || []).includes(n))) || "없음"} 은(는) 운영자의 키로 씁니다 · ${b.until}까지${b.days_left != null ? `(${b.days_left}일 남음)` : ""}</span>
       <span class="spacer"></span><button class="btn ghost sm" id="prov-off" ${off ? "disabled" : ""}>제공 키 끄기</button></div>
-      ${own.length ? html`<div class="tiny muted" style="margin-top:6px">${own.join(" · ")} 은(는) 이 PC 에 넣어 둔 내 키를 씁니다. 제공 키로 쓰려면 아래 그 API 의 [지우기]로 내 키를 지우세요.</div>` : ""}</div>`;
+      ${own.length ? html`<div class="tiny muted" style="margin-top:6px">${own.join(" · ")} 은(는) 이 PC 에 넣어 둔 내 키를 씁니다. 제공 키로 쓰려면 아래 그 API 의 [지우기]로 내 키를 지우세요.</div>` : ""}${dry}</div>`;
     }
     return html`<div class="card" style="margin-bottom:16px"><h3>운영자 제공 키로 쓰기</h3>
-      <p class="small muted" style="margin:6px 0 10px">API 키가 없어도 <b>제공 키 코드</b>(받은 폴더 맨 위 <code>제공키_코드.txt</code>)를 넣으면 Claude · ChatGPT · Gemini 를 바로 씁니다(${b.until}까지).
+      <p class="small muted" style="margin:6px 0 10px">API 키가 없어도 <b>제공 키 코드</b>(받은 폴더 맨 위 <code>제공키_코드.txt</code>)를 넣으면 ${keyNames(b.usable) || "상용 API"} 를 바로 씁니다(${b.until}까지).
         사용료는 운영자의 선불 크레딧에서 나가니 체험·시연 위주로 써 주세요. 내 키를 넣은 API 는 늘 내 키를 씁니다. 보내는 글의 개인정보는 가명으로 바꿉니다.</p>
       <div class="row"><input class="input" id="prov-code" type="password" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" style="flex:1;min-width:200px" ${off ? "disabled" : ""}>
         <button class="btn sm primary" id="prov-on" ${off ? "disabled" : ""}>코드 넣기</button></div>
-      ${b.error ? html`<div class="tiny" style="color:var(--warn);margin-top:6px">${b.error}</div>` : ""}</div>`;
+      ${b.error ? html`<div class="tiny" style="color:var(--warn);margin-top:6px">${b.error}</div>` : ""}${dry}</div>`;
   }
 
   async function loadDiag() {
@@ -250,8 +254,18 @@ export async function render(main) {
         ${k.set ? html`<button class="btn ghost sm" data-delkey="${p.key_env}" ${st.can_edit ? "" : "disabled"}>지우기</button>` : ""}
       </div>
       <div class="tiny muted">${k.set ? html`<span class="flag muted">키 있음 ${k.masked}</span>${st.provided?.unlocked ? html` <span class="faint">· 내 키를 씀</span>` : ""}`
+        : (st.provided?.no_credit || []).includes(p.key_env) ? html`<span class="flag fail">제공 키 크레딧 없음</span> <span class="faint">· 내 키를 넣어야 씀</span>`
         : p.provided ? html`<span class="flag ok">제공 키 사용 중</span> <span class="faint">· 내 키를 넣으면 내 키를 씀</span>` : html`<span class="flag warn">키 없음</span>`}
         ${k.url ? html` · <a href="${k.url}" target="_blank" rel="noopener noreferrer">키 발급 ↗</a>` : ""}</div></div>`;
+  }
+
+  // 제공 키로 쓸 수 있는가 — 내 키를 넣은 API 는 표시하지 않는다
+  function provTag(p) {
+    const b = st.provided;
+    if (!b?.available || b.expired || st.keys.find((x) => x.name === p.key_env)?.set) return "";
+    if ((b.no_credit || []).includes(p.key_env)) return html`<span class="flag fail" title="운영자 크레딧이 떨어져 제공 키로는 쓸 수 없습니다">제공 키 ✕ 크레딧 없음</span>`;
+    if ((b.usable || []).includes(p.key_env)) return html`<span class="flag ok" title="제공 키 코드로 바로 씁니다">제공 키 ✓</span>`;
+    return "";
   }
 
   function apiBody() {
@@ -261,7 +275,7 @@ export async function render(main) {
       <div class="notice small" style="margin-bottom:16px">API 키는 이 PC 의 <code>${st.env_path}</code> 에만 저장되고(저장소·DB 에 남지 않음), 화면에는 끝 4자리만 보입니다.
         ${st.calls_per_hour ? `외부 API 는 시간당 ${st.calls_per_hour}회까지 부릅니다.` : ""} 보내는 글의 개인정보는 [인물1] 같은 가명으로 바꾸고 답에서 되돌립니다.</div>
       <div class="provider-grid">${apis.map((p) => html`<div class="card provider ${p.active ? "active" : ""}">
-          <div class="ph"><span class="mark-ico">${MARK[p.key] || p.label.slice(0, 1)}</span><div style="min-width:0;flex:1"><h3>${p.label}</h3><div class="tiny muted"><code>${p.model}</code></div></div>${useBtn(p)}</div>
+          <div class="ph"><span class="mark-ico">${MARK[p.key] || p.label.slice(0, 1)}</span><div style="min-width:0;flex:1"><h3>${p.label} ${provTag(p)}</h3><div class="tiny muted"><code>${p.model}</code></div></div>${useBtn(p)}</div>
           <div class="small muted">${p.info.summary}</div>
           ${keyField(p)}
           <div class="row">${avail(p)}<span class="spacer"></span><button class="btn ghost sm" data-test="${p.key}" ${p.available ? "" : "disabled"}>연결 시험</button></div>
