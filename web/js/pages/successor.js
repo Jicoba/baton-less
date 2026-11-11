@@ -79,7 +79,7 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
         </section>` : ""}
         ${h.months.map((m, k) => html`<section class="card span-4"><div class="card-head"><h2>${m.month}월</h2><span class="badge ${k === 0 ? "dark" : "outline"}">${k === 0 ? "이번 달" : "다음 달"}</span>
             <span class="right count">${m.items.length}건</span><a class="btn ghost sm" href="/p/${pid}/calendar">달력 →</a></div>
-          ${m.items.length ? html`<ul class="cal-list scroll-list">${m.items.map((it) => row(it, it.display?.replace(/^.*?월\s*/, "") || ""))}</ul>` : html`<div class="small muted">자료에 적힌 일정이 없습니다.</div>`}</section>`)}
+          ${m.items.length ? html`<ul class="cal-list scroll-list">${m.items.map((it) => row(it, it.display?.replace(/^.*?월\s*/, "") || "중"))}</ul>` : html`<div class="small muted">자료에 적힌 일정이 없습니다.</div>`}</section>`)}
         <section class="card span-4"><div class="card-head"><h2>전임자 질문함</h2><a class="right btn ghost sm" href="/p/${pid}/questions">열기 →</a></div>
           <div class="grid-3" style="gap:8px">${[["답 기다림", h.questions.open], ["답함", h.questions.answered], ["반영", h.questions.applied]].map(([l, n]) => html`
             <div class="ho-metric" style="display:grid;gap:2px"><b>${n}</b><span>${l}</span></div>`)}</div>

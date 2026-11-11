@@ -753,7 +753,7 @@ button.ev-more { cursor: pointer; }
 .cal-item.deadline .cal-day { color: var(--fail); }
 .cal-text { min-width: 0; word-break: break-word; }
 .cal-text .srcs { margin-top: 6px; }
-.cal-item.plain { grid-template-columns: minmax(0, 1fr); }
+.cal-item.plain, .home-bento .cal-item.plain { grid-template-columns: minmax(0, 1fr); }
 
 /* ── 후임자 홈 ── */
 .dday-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
