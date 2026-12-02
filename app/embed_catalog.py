@@ -119,12 +119,6 @@ def catalog(total_chunks: int = 0) -> dict:
         elif kind == "server":
             row.update(_server_check(p))
             row["fit"], row["fit_reason"] = "na", "Ollama 가 따로 메모리를 씁니다(GPU 가 있으면 빠름)."
-        elif kind == "api":
-            if offline:
-                row.update(available=False, reason="오프라인 모드에서는 외부 API 를 쓰지 않습니다.")
-            elif p.api_key_env and not p.api_key:
-                row.update(available=False, reason=f".env 에 {p.api_key_env} 를 넣어야 합니다.")
-            row["fit"], row["fit_reason"] = "na", "외부 서비스에서 계산(이 PC 메모리를 거의 쓰지 않음). 개인정보는 가려서 보냅니다."
         else:
             row["fit"], row["fit_reason"] = "na", "의미 검색 없이 키워드 검색만 씁니다."
         rows.append(row)

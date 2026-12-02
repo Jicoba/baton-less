@@ -646,7 +646,7 @@ def manual(db: Session, project: Project, level: str = "new", note: str = "", pr
     evidence = [{"eid": f"E{i + 1}", "sec": sec, "item": it, "text": f"[{sec['title']}] "
                  f"{((it.get('data') or {}).get('display', '') + ' — ') if sec['key'] == 'schedule' and (it.get('data') or {}).get('display') else ''}"
                  f"{it['text']}"} for i, (sec, it) in enumerate(items[:120])]
-    # 생각도 한도에 든다 — 항목이 많으면 4000 으로는 답이 잘리고, Opus 는 8000 에서도 잘렸다(측정: 데모 133항목). 상용 API 는 프로필 한도(16000)
+    # 사고 모델은 생각도 한도에 든다 — 항목이 많으면 4000 으로는 답이 잘렸다(측정: 데모 133항목). LLM 서버는 8000 또는 프로필 한도
     prof = get_settings().llm.profiles.get(profile)
     max_tokens = 1500 if local else max(8000, prof.max_tokens if prof else 0)
     if local:  # 문맥에 들어가는 만큼만(앞 섹션부터)

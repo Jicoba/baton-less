@@ -102,7 +102,7 @@ def _lab(client, pid, **body):
     return job["result"]
 
 
-def test_lab_runs_without_saving(client, project, monkeypatch):
+def test_lab_runs_without_saving(client, project, monkeypatch, server_ready):
     """시험실: 규칙 + 가짜 AI 를 나란히 — 시간·토큰·보낸 글을 모으고, 인수인계서·질문 기록은 그대로."""
     _ensure_draft(client, project)
     before = client.get(f"/api/projects/{project}/handover/head").json()
@@ -110,19 +110,19 @@ def test_lab_runs_without_saving(client, project, monkeypatch):
     real = llm.generate
 
     def fake_generate(prompt=None, *, system="", schema=None, profile=None, task="", project_id=None, **kw):
-        if profile != "claude":
+        if profile != "mypc":
             return real(prompt, system=system, schema=schema, profile=profile, task=task, project_id=project_id, **kw)
         res = llm.LLMResult(text="대관은 10월 31일까지 확정합니다 [E1]", data={"answer": "대관은 10월 31일까지 확정합니다 [E1]",
-                            "evidence": ["E1"], "found": True}, profile="claude", model="fake", kind="api", external=True,
+                            "evidence": ["E1"], "found": True}, profile="mypc", model="fake", kind="server", external=False,
                             elapsed_ms=1200, input_tokens=900, output_tokens=30, sent=[system, prompt])
         llm._captured(res, task)
         return res
 
     monkeypatch.setattr(llm, "generate", fake_generate)
-    out = _lab(client, project, feature="qa", profiles=["none", "claude"], question="대강당 대관은 언제까지 확정해야 하나요?")
+    out = _lab(client, project, feature="qa", profiles=["none", "mypc"], question="대강당 대관은 언제까지 확정해야 하나요?")
     rules, ai = out["runs"]
     assert rules["device"] == "규칙" and rules["output"]["mode"] == "rules" and rules["ai"]["calls"] == 0
-    assert ai["device"] == "외부 API" and ai["output"]["mode"] == "llm" and ai["ai"]["calls"] == 1
+    assert ai["device"] == "LLM 서버" and ai["output"]["mode"] == "llm" and ai["ai"]["calls"] == 1
     assert ai["ai"]["tokens_per_s"] == 25.0 and ai["calls"][0]["sent"]
     assert len(client.get(f"/api/projects/{project}/qa").json()) == qa_before  # 질문 기록에 남기지 않음
 
@@ -136,7 +136,7 @@ def test_lab_runs_without_saving(client, project, monkeypatch):
     assert client.post(f"/api/projects/{project}/lab/run", json={"feature": "qa", "profiles": ["none"]}).status_code == 400
 
 
-def test_review_rules_and_ai(client, project, monkeypatch):
+def test_review_rules_and_ai(client, project, monkeypatch, server_ready):
     """초안 AI 검토: 규칙은 출처에 없는 값을 찾고, AI 판정·고칠 문장을 붙인다(고칠 문장의 근거 없는 값은 표시). 저장하지 않는다."""
     _ensure_draft(client, project)
     version = client.get(f"/api/projects/{project}/handover/head").json()["version_no"]
@@ -145,11 +145,10 @@ def test_review_rules_and_ai(client, project, monkeypatch):
         assert task == "초안 검토" and "[항목 I1]" in prompt and schema is not None
         data = {"items": [{"id": "I1", "verdict": "partial", "reason": "기한이 다름", "fix": "예산 99999999원 확보"},
                           {"id": "I2", "verdict": "ok", "reason": "근거와 같음", "fix": ""}]}
-        return llm.LLMResult(text="{}", data=data, profile="claude", model="fake", kind="api", external=True)
+        return llm.LLMResult(text="{}", data=data, profile="mypc", model="fake", kind="server", external=False)
 
     monkeypatch.setattr(llm, "generate", fake_generate)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")  # 쓸 수 있는 AI 로 판정되게(호출은 가짜)
-    r = client.post(f"/api/projects/{project}/handover/review", json={"section": "issues", "profile": "claude"})
+    r = client.post(f"/api/projects/{project}/handover/review", json={"section": "issues", "profile": "mypc"})
     job = wait_job(client, r.json()["job"]["id"])
     assert job["status"] == "done", job
     rv = job["result"]["review"]

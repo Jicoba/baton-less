@@ -1,5 +1,5 @@
-"""AI 연결 3종: Gemini(OpenAI 호환) 요청 형식 · 내 PC LLM 서버(모델 목록·응답 확인) · AI 없음 제한(capabilities · 409)
-· 문서 요약 · 자료 분류 AI 보정. 실제 외부 API·서버는 부르지 않는다(가짜 응답)."""
+"""AI 연결: LLM 서버(OpenAI 호환) 요청 형식 · 모델 목록·응답 확인 · AI 없음 제한(capabilities · 409)
+· 문서 요약 · 자료 분류 AI 보정. 외부 상용 AI API 는 없다. 실제 서버는 부르지 않는다(가짜 응답)."""
 import json
 
 import httpx
@@ -11,7 +11,9 @@ from app.llm.openai_compat import _ping_cache
 from app.settings import get_settings
 from tests.conftest import wait_job
 
-KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "BATON_LLM_API_KEY")
+KEYS = ("BATON_LLM_API_KEY",)
+SERVER_URL = "http://127.0.0.1:8100/v1"
+SERVER_MODEL = "exaone3.5:7.8b"
 
 
 @pytest.fixture
@@ -31,29 +33,59 @@ def _chat(content: str, model: str = "m") -> httpx.Response:
                                      "usage": {"prompt_tokens": 10, "completion_tokens": 5}})
 
 
-def test_gemini_request_shape(client, monkeypatch, clean):
-    monkeypatch.setenv("GEMINI_API_KEY", "AIza-test-key")
-    seen = {}
+@pytest.fixture
+def server(monkeypatch):
+    """mypc 를 이 PC 의 가짜 LLM 서버로 맞춘다(개발 PC .env 의 BATON_LLM_* 와 무관하게). 다른 서버 주소(Ollama 직접 연결)는 응답하지 않는다.
+    seen['post'] 에 마지막 요청(주소, 본문, 머리글)이 남는다. post 에서 돌려줄 답은 seen['reply'] 로 바꾼다."""
+    prof = get_settings().llm.profiles["mypc"]
+    before = (prof.base_url, prof.model)
+    llm.update_profile("mypc", base_url=SERVER_URL, model=SERVER_MODEL)
+    seen: dict = {"reply": lambda body: _chat('{"answer": "서버 답"}', body["model"])}
+
+    def fake_get(url, headers=None, timeout=None):
+        if "127.0.0.1:81" not in url:
+            raise httpx.ConnectError("연결 거부")
+        seen.setdefault("get", []).append((url, headers))
+        return httpx.Response(200, json={"object": "list", "data": [{"id": SERVER_MODEL, "object": "model"}]})
 
     def fake_post(url, json=None, headers=None, timeout=None):
-        seen.update(url=url, body=json, headers=headers)
-        return _chat('{"answer": "확인"}', "gemini-3.8-flash")
+        seen["post"] = (url, json, headers)
+        return seen["reply"](json)
 
+    monkeypatch.setattr("app.llm.openai_compat.httpx.get", fake_get)
     monkeypatch.setattr("app.llm.openai_compat.httpx.post", fake_post)
+    _ping_cache.clear()
+    yield seen
+    llm.update_profile("mypc", base_url=before[0], model=before[1])
+    _ping_cache.clear()
+
+
+def test_server_request_shape(client, server, clean):
     schema = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}
-    r = llm.generate("질문", system="답하세요.", schema=schema, profile="gemini", fallback=False)
-    assert seen["url"] == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-    assert seen["headers"]["Authorization"] == "Bearer AIza-test-key"
-    body = seen["body"]
-    assert body["model"] == "gemini-4-argon" and body["max_tokens"] and "max_completion_tokens" not in body
-    assert body["reasoning_effort"] == "medium" and body["response_format"]["type"] == "json_schema"
-    assert r.data == {"answer": "확인"} and r.external and r.kind == "api"
-    assert llm.get_llm("gemini").who == "Gemini API"
+    r = llm.generate("질문", system="답하세요.", schema=schema, profile="mypc", fallback=False)
+    url, body, headers = server["post"]
+    assert url.endswith("/v1/chat/completions") and "127.0.0.1" in url
+    assert "Authorization" not in headers  # 이 PC 의 서버는 키 없이
+    assert body["model"] == SERVER_MODEL and body["max_tokens"] and "max_completion_tokens" not in body
+    assert "reasoning_effort" not in body and body["response_format"]["type"] == "json_schema"
+    assert r.data == {"answer": "서버 답"} and not r.external and r.kind == "server"
+    assert llm.get_llm("mypc").who.startswith("LLM 서버")
 
 
-def test_gemini_needs_key(client, clean):
-    st = capabilities.model_state("gemini")
-    assert not st.available and "GEMINI_API_KEY" in st.reason
+def test_no_commercial_api_profiles():
+    """외부 상용 AI API(Claude · ChatGPT · Gemini)는 고를 수 없다 — 모델은 이 PC 나 직접 띄운 서버에서만 돈다."""
+    s = get_settings()
+    assert {p.kind for p in s.llm.profiles.values()} <= {"local", "server", "none"}
+    assert {p.provider for p in s.llm.profiles.values()} <= set(llm.PROVIDERS)
+    assert not any(p.external for p in s.embedding.profiles.values())
+    assert not ({"claude", "openai", "gemini"} & set(s.llm.profiles))
+    assert {p.kind for p in s.embedding.profiles.values()} <= {"local", "server", "none"}
+
+
+def test_unknown_active_falls_back_to_none(monkeypatch, clean):
+    """예전 판에서 .env 에 남긴 외부 API 이름(LLM_ACTIVE=claude)은 없는 프로필 — AI 없이로 본다."""
+    monkeypatch.setattr(get_settings().llm, "active", "claude")
+    assert llm.active_key() == "none" and llm.task_key("draft") == "none"
 
 
 def test_none_blocks_every_ai_feature(client, clean):
@@ -63,40 +95,42 @@ def test_none_blocks_every_ai_feature(client, clean):
         assert f["available"] is False and f["alternative"] and f["reason"] == capabilities.NO_AI
 
 
-def test_api_key_makes_features_available(client, monkeypatch, clean):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    llm.set_active("claude")
+def test_server_makes_features_available(client, server, clean):
+    llm.set_active("mypc")
     caps = capabilities.capabilities()
-    assert caps["all"] and caps["features"]["draft"]["model"]["key"] == "claude"
-    # 기능별 AI 를 키가 없는 모델로 정하면 그 기능만 막힌다(폴백이 없을 때)
-    llm.set_task("summary", "openai")
+    assert caps["all"] and caps["features"]["draft"]["model"]["key"] == "mypc"
+    # 기능별 AI 를 응답하지 않는 서버로 정하면 그 기능만 막힌다(폴백이 없을 때)
+    llm.set_task("summary", "local-server")
     caps = capabilities.capabilities()
     assert not caps["features"]["summary"]["available"] and caps["features"]["qa"]["available"]
-    assert "OPENAI_API_KEY" in caps["features"]["summary"]["reason"]
+    assert "서버 응답 없음" in caps["features"]["summary"]["reason"]
 
 
-def test_choosing_active_resets_task_choices(client, monkeypatch, clean):
+def test_choosing_active_resets_task_choices(client, server, monkeypatch, clean):
     """연결 방식(지금 쓰는 AI)을 바꾸면 기능별 AI 도 모두 그 AI 를 따른다 — 'AI 없이'인데 기능만 AI 로 도는 일이 없게."""
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    llm.set_active("claude")
-    llm.set_task("qa", "claude")
-    llm.set_task("draft", "claude")
-    monkeypatch.setitem(get_settings().llm.tasks, "review", "claude")  # 설정 파일로 정한 기능도 덮는다
+    llm.set_active("mypc")
+    llm.set_task("qa", "mypc")
+    llm.set_task("draft", "mypc")
+    monkeypatch.setitem(get_settings().llm.tasks, "review", "mypc")  # 설정 파일로 정한 기능도 덮는다
     r = client.put("/api/settings/ai/active", json={"key": "none"}).json()
     assert set(r["tasks_changed"]) >= {llm.TASKS["qa"], llm.TASKS["draft"], llm.TASKS["review"]}
     assert all(t["profile"] == "none" for t in r["tasks"])
     assert r["capabilities"]["any"] is False
     # 그대로 두라고 하면 기능별 AI 는 손대지 않는다
-    llm.set_task("qa", "claude")
+    llm.set_task("qa", "mypc")
     r = client.put("/api/settings/ai/active", json={"key": "none", "keep_tasks": True}).json()
-    assert r["tasks_changed"] == [] and next(t for t in r["tasks"] if t["key"] == "qa")["profile"] == "claude"
+    assert r["tasks_changed"] == [] and next(t for t in r["tasks"] if t["key"] == "qa")["profile"] == "mypc"
     # [모두 지금 쓰는 AI 따르기]
     r = client.put("/api/settings/ai/tasks/follow").json()
     assert r["tasks_changed"] == [llm.TASKS["qa"]] and r["capabilities"]["any"] is False
 
 
-def test_ai_endpoints_return_409_without_ai(client, project, clean):
-    llm.set_active("openai")  # 키가 없는 상용 API → 쓸 수 없음
+def test_ai_endpoints_return_409_without_ai(client, project, monkeypatch, clean):
+    def refuse(*a, **k):
+        raise httpx.ConnectError("연결 거부")
+
+    monkeypatch.setattr("app.llm.openai_compat.httpx.get", refuse)
+    llm.set_active("local-server")  # 꺼진 서버 → 쓸 수 없음
     r = client.post(f"/api/projects/{project}/handover/generate", json={})
     assert r.status_code == 409 and r.json()["code"] == "ai_required" and r.json()["feature"] == "draft"
     assert "규칙 초안" in r.json()["detail"]
@@ -149,7 +183,7 @@ def test_mypc_server_models_and_choice(client, monkeypatch, clean):
         res = llm.generate("담당 김민수 주무관 010-0123-4567 에게 물어볼 것", profile="mypc", fallback=False)
         sent = json.dumps(seen["post"][1]["messages"], ensure_ascii=False)
         assert res.text and seen["post"][1]["model"] == "gemma4:12b-it-qat"
-        assert res.external and res.pii_replaced and "010-0123-4567" not in sent  # 다른 PC 의 서버 → 상용 API 처럼 가명처리
+        assert res.external and res.pii_replaced and "010-0123-4567" not in sent  # 다른 PC 의 서버 → 가명처리
         _ping_cache.clear()
         llm.update_profile("mypc", model="없는모델:1b")
         st = capabilities.model_state("mypc")
@@ -165,19 +199,18 @@ def test_server_external_auto_by_address():
     same = ("http://127.0.0.1:8100/v1", "http://localhost:8100/v1", "http://[::1]:8100/v1", "http://host.docker.internal:8100/v1", "")
     assert all(is_same_pc_url(u) for u in same)
     assert not any(is_same_pc_url(u) for u in ("http://192.168.0.10:8100/v1", "https://abc.trycloudflare.com/v1"))
-    p = LLMProfile(provider="openai", server=True, external="auto", base_url="http://127.0.0.1:8100/v1")
+    p = LLMProfile(provider="openai_compat", server=True, external="auto", base_url="http://127.0.0.1:8100/v1")
     assert not p.external and p.kind == "server"
     p.base_url = "http://192.168.0.10:8100/v1"  # 화면에서 주소를 바꾸면(update_profile) 바로 따라간다
     assert p.external and p.kind == "server"
-    assert not LLMProfile(provider="openai", server=True, external=False, base_url="http://10.0.0.5/v1").external
-    assert LLMProfile(provider="openai", server=True, external="true", base_url="http://127.0.0.1/v1").external
+    assert not LLMProfile(provider="openai_compat", server=True, external=False, base_url="http://10.0.0.5/v1").external
+    assert LLMProfile(provider="openai_compat", server=True, external="true", base_url="http://127.0.0.1/v1").external
     profiles = get_settings().llm.profiles
-    assert all(profiles[k].kind == "api" and profiles[k].external for k in ("claude", "openai", "gemini"))
     assert profiles["mypc"].external_mode == "auto" and profiles["mypc"].kind == "server"
 
 
 def test_model_label_names_model_and_place():
-    """답·화면에 보이는 모델 이름은 '모델 · 도는 곳' — 프로필 이름(mypc)만 보이지 않게(연결 방식은 외부 LLM API · LLM 서버 둘)."""
+    """답·화면에 보이는 모델 이름은 '모델 · 도는 곳' — 프로필 이름(mypc)만 보이지 않게."""
     before = (get_settings().llm.profiles["mypc"].base_url, get_settings().llm.profiles["mypc"].model)
     try:
         llm.update_profile("mypc", base_url="http://127.0.0.1:8100/v1")
@@ -187,7 +220,6 @@ def test_model_label_names_model_and_place():
     finally:
         llm.update_profile("mypc", base_url=before[0], model=before[1])
     assert llm.model_label("exaone3.5-2.4b:onnx-community/EXAONE-3.5-2.4B-Instruct") == "EXAONE 3.5 2.4B · 이 PC 바로 실행"
-    assert llm.model_label("claude:claude-opus-5-5") == "claude-opus-5-5 · 외부 API"
     assert llm.model_label("") == ""
 
 
@@ -244,26 +276,24 @@ def small_project(client):
     client.delete(f"/api/projects/{pid}")
 
 
-def test_summary_and_classify_with_ai(client, small_project, monkeypatch, clean):
+def test_summary_and_classify_with_ai(client, small_project, server, monkeypatch, clean):
     project = small_project
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    llm.set_active("openai")
+    llm.set_active("mypc")
     docs = client.get(f"/api/projects/{project}/documents").json()
     doc = next(d for d in docs if d["filename"] == "교재_납품_계획.txt")
     segs = client.get(f"/api/documents/{doc['id']}").json()["segments"]
     first = segs[0]["text"]
 
-    def fake_post(url, json=None, headers=None, timeout=None):
-        system = json["messages"][0]["content"]
+    def reply(body):
+        system = body["messages"][0]["content"]
         if "성격을 하나로" in system:
             return _chat('{"kind": "official", "reason": "추진계획 문서"}')
         content = {"one_line": "교육 추진계획입니다.",
                    "points": [{"text": f"{first[:40]}", "refs": ["S1"]}, {"text": "예산은 99,999,999원입니다.", "refs": ["S1"]}],
                    "actions": ["교재 납품 확인 [S1]"]}
-        return _chat(json_dumps(content))
+        return _chat(json.dumps(content, ensure_ascii=False))
 
-    json_dumps = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731
-    monkeypatch.setattr("app.llm.openai_compat.httpx.post", fake_post)
+    server["reply"] = reply
     job = client.post(f"/api/documents/{doc['id']}/summary", json={}).json()["job"]
     done = wait_job(client, job["id"])
     assert done["status"] == "done", done

@@ -2,7 +2,7 @@
 
 provider
   onnx          이 PC의 CPU 로 계산한다(GPU 불필요). 모델 파일은 처음 쓸 때 data/models/<프로필>/ 에 내려받는다.
-  openai_compat OpenAI 호환 /embeddings API (Ollama bge-m3, OpenAI, Upstage 등)
+  openai_compat 직접 띄운 서버의 OpenAI 호환 /embeddings API (Ollama bge-m3 · vLLM 등)
   none          벡터화하지 않는다(키워드 검색만)
 
 쓸 모델은 config.yaml 의 embedding.active(.env 의 EMBED_ACTIVE)가 기본이고, 관리자 화면에서 고르면
@@ -119,7 +119,7 @@ class NoneEmbedder(Embedder):
 class OpenAICompatEmbedder(Embedder):
     def status(self) -> dict:
         if self.profile.external and get_settings().app.offline:
-            return {"state": "error", "message": "오프라인 모드에서는 외부 API 를 쓰지 않습니다."}
+            return {"state": "error", "message": "오프라인 모드에서는 이 PC 밖의 서버를 쓰지 않습니다."}
         if self.profile.api_key_env and not self.profile.api_key:
             return {"state": "error", "message": f".env 에 {self.profile.api_key_env} 가 없습니다."}
         return {"state": "ready", "message": "사용 가능(서버 연결은 계산할 때 확인)"}
@@ -285,7 +285,10 @@ def active_key() -> str:
     """지금 쓰는 프로필: 관리자 화면에서 고른 값이 있으면 그것, 없으면 config.yaml(EMBED_ACTIVE)."""
     profiles = get_settings().embedding.profiles
     chosen = _override["key"]
-    return chosen if chosen in profiles else get_settings().embedding.active
+    if chosen in profiles:
+        return chosen
+    configured = get_settings().embedding.active
+    return configured if configured in profiles else "e5-small"  # 없는 프로필(예전 판의 외부 API 이름)이면 기본 모델
 
 
 def load_override() -> None:

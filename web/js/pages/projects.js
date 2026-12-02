@@ -87,7 +87,7 @@ export async function render(main) {
 }
 
 const capTile = ([ic, t, d]) => html`<div class="cap-row"><span class="cap-ico">${icon(ic)}</span><div><b>${t}</b><span>${d}</span></div></div>`;
-const aiTile = (caps) => (caps?.any ? ["spark", "AI 연결됨", "외부 LLM API · LLM 서버 중 고른 AI"]
+const aiTile = (caps) => (caps?.any ? ["spark", "AI 연결됨", "이 PC 또는 LLM 서버에서 도는 오픈모델"]
   : ["lock", "AI 없이도 동작", "초안·검색·달력은 그대로 — AI 기능은 연결하면 열립니다"]);
 
 // 처음 받은 사람에게: 전임자·후임자가 각각 무엇을 하는지
@@ -113,7 +113,7 @@ function tour(p) {
     [`/p/${p.id}/home`, "후임자 홈", "30일 안 마감 D-day · 현안 · 관계자"],
     [`/p/${p.id}/questions`, "전임자 질문함", "자료에 없는 것을 전임자에게 묻고 반영"],
     [`/p/${p.id}/qa`, "질의응답", "답의 [E1] → 근거, 자료에 없으면 '없음'"],
-    [`/p/${p.id}/lab`, "기능 시험실", "규칙 · LLM 서버 · 외부 API 비교"],
+    [`/p/${p.id}/lab`, "기능 시험실", "규칙 · 이 PC 모델 · LLM 서버 비교"],
   ];
   return html`<section class="tile light" style="margin-bottom:8px">
     <div class="row" style="margin-bottom:18px"><h2>데모 3분 둘러보기</h2><span class="small muted">합성 모의데이터 · 모델·키·GPU 없이도</span></div>

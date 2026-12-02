@@ -1,4 +1,4 @@
-# ── 비밀값 (API 키는 .env 에만) ──
+# ── 비밀값 (서버 키·토큰은 .env 에만) ──
 .env
 *.key
 *.pem
@@ -10,6 +10,9 @@
 # 첫 실행 때 이 폴더 안에 받는 실행 도구·파이썬·패키지(run.bat) · 배포용 ZIP(run.bat bundle)
 /runtime/
 /dist/
+# 실행 파일 하나 만들기(scripts/build_exe.py)의 작업 폴더 · 결과(dist/Baton-less.exe)를 시험으로 켜면 생기는 자료 폴더
+/build/
+Baton-less-data/
 
 # ── Python ──
 __pycache__/

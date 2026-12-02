@@ -138,7 +138,7 @@ def test_calendar_qa_manual_rules(client, project):
     assert done["status"] == "done" and m["mode"] == "rules" and m["first_week"] and m["monthly"]
 
 
-def test_ai_draft_section_with_verification(client, project, monkeypatch):
+def test_ai_draft_section_with_verification(client, project, monkeypatch, server_ready):
     """가짜 AI: 근거 E1 을 인용한 항목은 출처가 붙고, 근거에 없는 숫자는 '검증 필요'로 표시된다."""
     seen = {}
 
@@ -149,14 +149,12 @@ def test_ai_draft_section_with_verification(client, project, monkeypatch):
                            "recurrence": "none"},
                           {"text": "예산 98765432원 확보 필요함", "evidence": ["E1"], "certainty": "high", "month": 0, "day": 0,
                            "recurrence": "none"}], "missing": ""}
-        return llm.LLMResult(text="{}", data=data, profile="claude", model="fake-model", kind="api", external=True)
+        return llm.LLMResult(text="{}", data=data, profile="mypc", model="fake-model", kind="server", external=False)
 
     monkeypatch.setattr(llm, "generate", fake_generate)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")  # 쓸 수 있는 AI 로 판정되게(호출은 가짜)
-    monkeypatch.setattr(get_settings().handover, "factsheet", "off")  # 근거를 바로 보내는 경로(사실표는 test_factsheet.py)
-    h = _generate(client, project, profile="claude", sections=["overview"])
+    h = _generate(client, project, profile="mypc", sections=["overview"])
     sec = _section(h, "overview")
-    assert sec["generated_by"] == "claude:fake-model" and seen["tasks"] == ["초안·담당 사무"]
+    assert sec["generated_by"] == "mypc:fake-model" and seen["tasks"] == ["초안·담당 사무"]
     ok, bad = sec["items"][:2]  # AI 항목 뒤에는 AI 가 빠뜨린 규칙 항목이 붙는다
     assert ok["origin"] == "llm" and ok["citations"] and "unverified" not in ok["flags"]
     assert "unverified" in bad["flags"] and "98765432" in bad["data"]["unverified"]
@@ -164,7 +162,7 @@ def test_ai_draft_section_with_verification(client, project, monkeypatch):
     assert any(s["key"] == "issues" for s in h["content"]["sections"])
 
 
-@pytest.mark.parametrize("name", ["ANTHROPIC_API_KEY"])
+@pytest.mark.parametrize("name", ["BATON_LLM_API_KEY"])
 def test_ai_settings_key_roundtrip(client, monkeypatch, tmp_path, name):
     from app import envfile
 
@@ -241,22 +239,20 @@ def test_regenerate_keeps_human_work_and_stale_saves(client, project):
     assert r.status_code == 409
 
 
-def test_ai_generate_saves_rules_draft_first(client, project, monkeypatch):
+def test_ai_generate_saves_rules_draft_first(client, project, monkeypatch, server_ready):
     """AI 를 고르면 규칙 초안을 먼저 버전으로 남기고(바로 검토), AI 결과는 끝나면 새 버전으로 합친다."""
     def fake_generate(prompt=None, *, system="", schema=None, profile=None, task="", project_id=None, **kw):
         assert "month" not in schema["properties"]["items"]["items"]["properties"]  # 일정이 아닌 섹션은 시기 칸 없음
         data = {"items": [{"text": "위탁운영사 강사 섭외 진행 상황 확인 필요함", "evidence": ["E1"], "certainty": "high"}],
                 "missing": ""}
-        return llm.LLMResult(text="{}", data=data, profile="claude", model="fake-model", kind="api", external=True)
+        return llm.LLMResult(text="{}", data=data, profile="mypc", model="fake-model", kind="server", external=False)
 
     monkeypatch.setattr(llm, "generate", fake_generate)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")  # 쓸 수 있는 AI 로 판정되게(호출은 가짜)
-    monkeypatch.setattr(get_settings().handover, "factsheet", "off")  # 근거를 바로 보내는 경로(사실표는 test_factsheet.py)
     before = client.get(f"/api/projects/{project}/handover").json().get("version_no", 0)
-    h = _generate(client, project, profile="claude", sections=["issues"])
+    h = _generate(client, project, profile="mypc", sections=["issues"])
     revs = [r for r in h["revisions"] if r["version_no"] > before]
     assert [r["action"] for r in revs] == ["generate", "generate"] and "규칙 초안" in revs[-1]["comment"]
-    assert _section(h, "issues")["generated_by"] == "claude:fake-model"
+    assert _section(h, "issues")["generated_by"] == "mypc:fake-model"
 
 
 def test_stale_citation_after_reupload(client):

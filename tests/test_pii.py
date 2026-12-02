@@ -212,9 +212,8 @@ def test_llm_generate_masks_names_found_elsewhere_in_project(client, project, mo
             seen["text"] = messages[0]["content"]
             return llm.LLMResponse(text="[인물1] 확인", model="가짜")
 
-    monkeypatch.setitem(llm.PROVIDERS, "anthropic", Fake)
-    monkeypatch.setitem(llm._cache, "claude", Fake("claude", llm.get_settings().llm.profiles["claude"], 5))
-    monkeypatch.setattr(llm.response_cache, "enabled", lambda: False)
-    r = llm.generate(f"{name}가 회신함", profile="claude", fallback=False, project_id=project)
+    prof = llm.get_settings().llm.profiles["mypc"].model_copy(update={"base_url": "http://192.168.0.10:8100/v1"})  # 다른 PC 의 서버
+    monkeypatch.setitem(llm._cache, "mypc", Fake("mypc", prof, 5))
+    r = llm.generate(f"{name}가 회신함", profile="mypc", fallback=False, project_id=project)
     assert name not in seen["text"] and "[인물1]" in seen["text"]
     assert name in r.text

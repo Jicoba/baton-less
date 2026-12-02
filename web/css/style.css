@@ -2032,13 +2032,11 @@ body.has-drawer .as-fab, body.has-drawer .as-panel, body.has-drawer .as-pop { ri
   body[data-screen="brain"] .as-panel, body[data-screen="brain"] .as-pop { bottom: 124px; }
 }
 
-/* AI 가 도는 곳: 외부 API(사용료 · 가명처리해 보냄) · 이 PC(자료가 밖으로 나가지 않음) · 다른 PC LLM 서버 */
+/* AI 가 도는 곳: 이 PC(자료가 밖으로 나가지 않음) · 다른 PC LLM 서버(가명처리해 보냄) */
 .ai-place { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-pill); font-size: 11px; font-weight: 700; white-space: nowrap; flex: none; }
-.ai-place.api { background: var(--warn-bg); color: var(--warn); }
 .ai-place.pc { background: var(--accent-50); color: var(--accent-ink); }
 .ai-place.remote { background: var(--info-bg); color: var(--link); }
 .select.ai-select[data-place] { border-left-width: 4px; }
-.select.ai-select[data-place="api"] { border-left-color: var(--warn); }
 .select.ai-select[data-place="pc"] { border-left-color: var(--accent); }
 .select.ai-select[data-place="remote"] { border-left-color: var(--primary); }
 .select.ai-select[data-place=""] { border-left-width: 1px; }

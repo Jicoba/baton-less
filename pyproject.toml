@@ -37,8 +37,7 @@ dependencies = [
     "onnxruntime>=1.19",
     "tokenizers>=0.20",
     "psutil>=6.0",        # PC 메모리 확인(임베딩 모델 추천)·모델 메모리 실측
-    # LLM: Claude(공식 SDK). ChatGPT·OpenAI 호환 서버는 httpx, 이 PC 의 오픈모델은 위 onnxruntime·tokenizers 로 돈다.
-    "anthropic>=2.1",
+    # LLM: 외부 상용 API 는 쓰지 않는다. LLM 서버(OpenAI 호환)는 httpx, 이 PC 의 오픈모델은 위 onnxruntime·tokenizers 로 돈다.
     # 검색 순위 다시 매기기: 받은 모델을 이 PC 에서 한 번 int8 로 줄일 때만 쓴다(app/rerank.py)
     "onnx>=1.19",
 ]

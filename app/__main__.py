@@ -1,11 +1,11 @@
-"""명령줄 진입점.
+"""명령줄 진입점. 실행 파일 하나(Baton-less.exe)로 켜면 같은 명령을 `Baton-less.exe status` 처럼 쓴다(packaging/baton_entry.py).
 
   uv run baton                       웹 앱 실행 (http://127.0.0.1:8000)
   uv run baton --host 0.0.0.0        같은 망의 다른 PC 에서도 접속
   uv run baton --open                준비되면 브라우저로 열기(run.bat · run.sh 가 씀)
   uv run baton download-model        임베딩 모델 미리 내려받기(run.bat 으로 켜면 저절로 받음)
   uv run baton download-llm gemma3-1b  이 PC 에서 돌릴 LLM(오픈모델) 미리 내려받기
-  uv run baton ask "질문" [--profile claude]  LLM 연결 시험(설정한 모델에 바로 묻기)
+  uv run baton ask "질문" [--profile gemma3-1b]  LLM 연결 시험(설정한 모델에 바로 묻기)
   uv run baton reset                 내장 DB 를 지우고 처음 상태로(데모는 다시 불러옴)
   uv run baton status                실행 중인지(주소·PID·켠 시각) 확인
   uv run baton stop [--force]        실행 중인 앱을 끈다(정상 종료 — 내장 DB 도 함께). --force: 응답이 없으면 강제로 끄고 DB 정리
@@ -38,7 +38,7 @@ def _setup_logging() -> None:
 def serve(args) -> None:
     import uvicorn
 
-    from .settings import get_settings
+    from .settings import CLI, LAUNCHER, get_settings
 
     s = get_settings()
     host = s.app.host = args.host or s.app.host  # 앱도 어디에 열었는지 안다(auth.rebound — 이 PC 에만 열었을 때만 이름을 따진다)
@@ -56,7 +56,7 @@ def serve(args) -> None:
     if not picked.port:
         other = _who_uses(wanted)
         print(f"\n  포트 {wanted} 을(를) 다른 프로그램{other}이 쓰고 있어 켤 수 없습니다.\n"
-              f"  비어 있는 포트로 켜려면 명령 창에서: run.bat --port {picked.free}"
+              f"  비어 있는 포트로 켜려면 명령 창에서: {LAUNCHER} --port {picked.free}"
               f"  (번호를 정하지 않으면 비어 있는 번호를 자동으로 고릅니다)\n", flush=True)
         sys.exit(1)
     port, url = picked.port, f"http://{shown}:{picked.port}"
@@ -66,7 +66,7 @@ def serve(args) -> None:
         logging.getLogger().setLevel(logging.WARNING)
         print(f"  켜는 중입니다 → {url}\n  이 창을 닫지 말고 기다려 주세요(처음에는 1분쯤, 다음부터는 몇 초).\n", flush=True)
     else:
-        print(f"\n  Baton-less 실행 중 → {url}  (끝내려면 이 창에서 Ctrl+C, 다른 창에서 uv run baton stop)\n", flush=True)
+        print(f"\n  Baton-less 실행 중 → {url}  (끝내려면 이 창에서 Ctrl+C, 다른 창에서 {CLI} stop)\n", flush=True)
     if host in ("0.0.0.0", "::"):
         if args.open:  # run.bat lan: 같은 망에 여는 것 — 코드 없이 열지 않고, 같은 프로젝트를 함께 본다
             _prepare_lan(s)
@@ -104,7 +104,7 @@ def serve(args) -> None:
 
 
 def _end_unfinished_jobs() -> None:
-    """도는 작업이 있으면 바로 끝낸다. 작업 스레드가 프로세스를 붙잡으면 '껐습니다' 뒤에도 외부 AI 를 계속 불러 사용료가 든다.
+    """도는 작업이 있으면 바로 끝낸다. 작업 스레드가 프로세스를 붙잡으면 '껐습니다' 뒤에도 AI 를 계속 부르며 PC 를 붙잡는다.
     끊긴 작업은 다음 실행 때 '중단'으로 정리된다(jobs.recover_interrupted)."""
     from . import db, jobs
 
@@ -260,19 +260,23 @@ def _app_running(data_path) -> bool:
 
     import psutil
 
-    from .settings import ROOT_DIR
+    from .settings import HOME_DIR
 
     me = {os.getpid(), *(p.pid for p in psutil.Process().parents())}
-    tools = {"status", "stop", "reset", "ask", "download-model", "download-llm"}
+    tools = {"status", "stop", "reset", "ask", "download-model", "download-llm", "llm-server"}
     for p in psutil.process_iter(["pid", "name", "cmdline"]):
         try:
             cmd = p.info["cmdline"] or []
-            if p.info["pid"] in me or not p.info["name"].lower().startswith("python"):
+            name = (p.info["name"] or "").lower()
+            # uv run baton 은 python 프로세스, 실행 파일 하나(Baton-less.exe)로 켜면 그 안의 baton.exe
+            if p.info["pid"] in me or not (name.startswith("python") or name == "baton.exe"):
                 continue
             if not any(os.path.basename(c).lower() in ("baton", "baton.exe") for c in cmd) or tools & set(cmd):
                 continue
-            d = Path(p.environ().get("DATA_DIR") or "./data")
-            if (d if d.is_absolute() else ROOT_DIR / d).resolve() == data_path:
+            env = p.environ()
+            home = Path(env["BATON_HOME"]) if env.get("BATON_HOME") else HOME_DIR
+            d = Path(env.get("DATA_DIR") or "./data")
+            if (d if d.is_absolute() else home / d).resolve() == data_path:
                 return True
         except psutil.AccessDenied:
             return True  # 확인할 수 없으면 떠 있다고 보고 DB 를 건드리지 않는다
@@ -299,21 +303,23 @@ def _stop_db(pg) -> None:
 
 
 def status(args) -> None:
+    from .settings import CLI, LAUNCHER
+
     port = _running_port(args)
     h = _health(port)
     if h:
         since = f" · {_since(h['started'])} 부터" if h.get("started") else ""
         print(f"  ● 실행 중 → http://127.0.0.1:{port}  (PID {h.get('pid', '?')}{since} · 버전 {h.get('version')})")
-        print("    끄기: uv run baton stop")
+        print(f"    끄기: {CLI} stop")
         return
     other = _listener(port)
     if other:
         print(f"  ○ Baton-less 가 응답하지 않습니다. 포트 {port} 를 쓰는 프로그램: {other.name()} (PID {other.pid})")
-        print("    멈춘 Baton-less 라면: uv run baton stop --force")
+        print(f"    멈춘 Baton-less 라면: {CLI} stop --force")
     else:
-        print(f"  ○ 실행 중이 아닙니다(포트 {port}).  켜기: run.bat 또는 uv run baton")
+        print(f"  ○ 실행 중이 아닙니다(포트 {port}).  켜기: {LAUNCHER}")
         if pg := _leftover_db():
-            print(f"    [주의] 강제로 꺼진 뒤 내장 DB 가 남아 있습니다({pg}). 정리: uv run baton stop")
+            print(f"    [주의] 강제로 꺼진 뒤 내장 DB 가 남아 있습니다({pg}). 정리: {CLI} stop")
     raise SystemExit(3)
 
 
@@ -321,6 +327,8 @@ def stop(args) -> None:
     import time
 
     import httpx
+
+    from .settings import CLI
 
     port = _running_port(args)
     h = _health(port)
@@ -340,7 +348,7 @@ def stop(args) -> None:
                 break
             time.sleep(0.5)
         else:
-            print("  30초 안에 꺼지지 않았습니다. 강제로 끄려면: uv run baton stop --force")
+            print(f"  30초 안에 꺼지지 않았습니다. 강제로 끄려면: {CLI} stop --force")
             raise SystemExit(1)
     elif proc and args.force:
         print(f"  응답이 없어 강제로 끕니다: {proc.name()} (PID {proc.pid})", flush=True)
@@ -351,7 +359,7 @@ def stop(args) -> None:
                 pass
     elif proc:
         print(f"  포트 {port} 의 프로그램({proc.name()}, PID {proc.pid})이 Baton-less 로 응답하지 않습니다.")
-        print("  멈춘 Baton-less 가 맞으면: uv run baton stop --force")
+        print(f"  멈춘 Baton-less 가 맞으면: {CLI} stop --force")
         raise SystemExit(1)
     elif not _leftover_db():
         print(f"  실행 중이 아닙니다(포트 {port}).")
@@ -434,7 +442,8 @@ def _open_when_ready(url: str) -> None:
                     print(f"\n  준비됐습니다 → {url}\n"
                           "  브라우저가 안 열리면 위 주소를 Chrome·Edge 주소창에 넣으세요.\n"
                           "  이 창은 쓰는 동안 켜 두고, 다 쓰면 그냥 닫으세요(X). 자료는 남아 있습니다.\n", flush=True)
-                    webbrowser.open(url)
+                    if not os.environ.get("BATON_NO_BROWSER"):  # 실행 파일 시험(scripts/build_exe.py --check)은 브라우저를 열지 않는다
+                        webbrowser.open(url)
                     _after_ready()
                     return
             except httpx.HTTPError:

@@ -1,5 +1,5 @@
 // 기능 시험실: 기능 하나(초안 섹션 · 초안 AI 검토 · 질의응답 · 업무매뉴얼)를 고른 모델 여러 개로 같은 입력에 돌려
-// 결과 · 시간 · 토큰 · 실행 장치(규칙/CPU/GPU/LLM 서버/외부 API)를 나란히 비교한다. 저장된 인수인계서·질문 기록은 바꾸지 않는다.
+// 결과 · 시간 · 토큰 · 실행 장치(규칙/CPU/GPU/LLM 서버)를 나란히 비교한다. 저장된 인수인계서·질문 기록은 바꾸지 않는다.
 import { api, waitJob } from "../api.js";
 import { answerBy, searchSummary, showSource } from "../ai.js";
 import * as jobs from "../jobs.js";
@@ -27,7 +27,7 @@ export async function render(main, { project, query }) {
   const picked = new Set(["none", info.tasks.draft?.profile].filter((k) => k && (k === "none" || info.profiles.some((p) => p.key === k && p.available !== false))));
 
   function profileBox() {
-    const groups = ["local", "server", "api"].map((k) => [k, info.profiles.filter((p) => p.kind === k)]).filter(([, l]) => l.length);
+    const groups = ["local", "server"].map((k) => [k, info.profiles.filter((p) => p.kind === k)]).filter(([, l]) => l.length);
     const chip = (key, label, sub, disabled, title = "") => html`<label class="lab-model ${picked.has(key) ? "on" : ""} ${disabled ? "off" : ""}" title="${title}">
       <input type="checkbox" data-prof="${key}" ${picked.has(key) ? "checked" : ""} ${disabled ? "disabled" : ""}><span><b>${label}</b><span class="tiny muted">${sub}</span></span></label>`;
     return html`<div class="lab-models">
@@ -76,8 +76,8 @@ export async function render(main, { project, query }) {
         <form id="lab-form" class="stack" style="gap:12px">
           ${inputs()}
           <div class="field"><label>비교할 모델 <span class="muted">(최대 6개, 이 PC 바로 실행 모델은 차례로 돕니다)</span></label>${profileBox()}</div>
-          ${external ? html`<div class="notice small">외부 API·다른 PC 의 LLM 서버로는 개인정보를 [인물1] 같은 가명으로 바꾼 글만 보냅니다(보낸 글은 결과의 '보낸 글'에서 확인).
-            ${info.demo ? "" : html`<b>실제 업무자료는 기관 정책을 확인한 뒤 외부 API 로 시험하세요.</b>`}</div>` : ""}
+          ${external ? html`<div class="notice small">다른 PC 의 LLM 서버로는 개인정보를 [인물1] 같은 가명으로 바꾼 글만 보냅니다(보낸 글은 결과의 '보낸 글'에서 확인).
+            ${info.demo ? "" : html`<b>실제 업무자료는 기관 정책을 확인한 뒤 다른 PC 의 서버로 시험하세요.</b>`}</div>` : ""}
           <div class="row"><span class="spacer"></span><button class="btn primary" id="lab-run" ${busy ? "disabled" : ""}>시험 실행</button></div>
         </form>
         <div id="lab-job"></div>
@@ -110,7 +110,7 @@ export async function render(main, { project, query }) {
       <div><dt>AI 호출</dt><dd>${a.calls || 0}회${a.failed ? html` <span class="badge fail">실패 ${a.failed}</span>` : ""}</dd></div>
       <div><dt>토큰(입력/출력)</dt><dd>${a.calls ? `${fmtNum(a.input_tokens)} / ${fmtNum(a.output_tokens)}` : "-"}</dd></div>
       <div><dt>생성 속도</dt><dd>${a.tokens_per_s ? `초당 ${a.tokens_per_s}토큰` : "-"}</dd></div>
-      ${a.cost_usd != null ? html`<div><dt>사용료(어림)</dt><dd>$${a.cost_usd.toFixed(4)}${a.cached_tokens ? ` · 캐시 ${fmtNum(a.cached_tokens)}토큰` : ""}</dd></div>` : ""}
+      ${a.cached_tokens ? html`<div><dt>서버 캐시</dt><dd>${fmtNum(a.cached_tokens)}토큰</dd></div>` : ""}
       ${a.external ? html`<div><dt>가명처리</dt><dd>${a.pii_replaced}건</dd></div>` : ""}
     </dl>`;
   }
@@ -192,7 +192,7 @@ export async function render(main, { project, query }) {
       : res.feature === "qa" ? p.question : (LEVELS.find(([k]) => k === p.level) || ["", ""])[1];
     return html`<div class="card-head" style="margin-bottom:8px"><h2>${res.feature_label} — ${what}</h2></div>
       <div class="lab-grid">${res.runs.map((r, ri) => html`<div class="card lab-run">
-        <div class="row"><h3>${r.label}</h3><span class="spacer"></span><span class="badge ${r.device === "GPU" ? "ok" : r.device === "외부 API" ? "ai" : "outline"}">${r.device}</span></div>
+        <div class="row"><h3>${r.label}</h3><span class="spacer"></span><span class="badge ${r.device === "GPU" ? "ok" : r.device === "LLM 서버" ? "ai" : "outline"}">${r.device}</span></div>
         ${metrics(r)}${scoreView(r)}
         <div class="lab-output">${outputView(r, ri)}</div>
         ${callsView(r)}

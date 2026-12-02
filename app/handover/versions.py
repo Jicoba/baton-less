@@ -148,7 +148,7 @@ def compare(a: dict, b: dict) -> dict:
 
 
 def model_name(ref: str | None) -> str:
-    """기록에 남긴 생성 모델('claude:claude-opus-5-5' · 'rules')을 화면 이름으로."""
+    """기록에 남긴 생성 모델('mypc:exaone3.5:7.8b' · 'rules')을 화면 이름으로."""
     return "규칙" if not ref or ref == RULES else llm.model_label(ref)
 
 

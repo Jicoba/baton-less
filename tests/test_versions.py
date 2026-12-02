@@ -26,7 +26,7 @@ def test_same_meaning_by_another_model_pairs_up():
     a = _content([_item("강사 위촉 계약은 매년 2월까지 체결해야 함", citations=[_cite(1, 7)]),
                   _item("연수원 대강당 대관 신청은 연수 3주 전에 합니다", citations=[_cite(2, 3)])])
     b = _content([_item("매년 2월까지 강사 위촉 계약을 체결합니다", citations=[_cite(1, 7)]),
-                  _item("예산 집행 결과는 분기마다 보고합니다", citations=[_cite(3, 1)])], by="claude:claude-opus-5-5")
+                  _item("예산 집행 결과는 분기마다 보고합니다", citations=[_cite(3, 1)])], by="mypc:exaone3.5:7.8b")
     r = versions.compare(a, b)
     assert r["summary"] == {"same": 0, "changed": 1, "only_a": 1, "only_b": 1, "sources_changed": 0}
     rows = {x["type"]: x for x in r["sections"][0]["rows"]}
@@ -67,11 +67,11 @@ def test_section_in_one_version_only_is_kept():
 
 def test_models_of_names_each_model_and_prefers_ai():
     content = {"sections": [{"key": "a", "generated_by": "rules", "items": [_item("1"), _item("2"), _item("3")]},
-                            {"key": "b", "generated_by": "claude:claude-opus-5-5", "items": [_item("4")]}]}
+                            {"key": "b", "generated_by": "mypc:exaone3.5:7.8b", "items": [_item("4")]}]}
     models = versions.models_of(content)
-    assert [m["ref"] for m in models] == ["rules", "claude:claude-opus-5-5"]
-    assert models[0]["label"] == "규칙" and "claude-opus-5-5" in models[1]["label"] and "외부 API" in models[1]["label"]
-    assert versions.main_model(models)["ref"] == "claude:claude-opus-5-5"
+    assert [m["ref"] for m in models] == ["rules", "mypc:exaone3.5:7.8b"]
+    assert models[0]["label"] == "규칙" and "exaone3.5:7.8b" in models[1]["label"] and "LLM 서버" in models[1]["label"]
+    assert versions.main_model(models)["ref"] == "mypc:exaone3.5:7.8b"
     assert versions.main_model(versions.models_of(_content([_item("1")])))["ref"] == "rules"
 
 
@@ -184,7 +184,7 @@ def test_ai_classify_targets_only_uncertain_documents(client, project, monkeypat
             return Reply()
 
         monkeypatch.setattr(summarize.llm, "generate", fake)
-        monkeypatch.setattr(summarize.llm, "task_key", lambda t: "claude")
+        monkeypatch.setattr(summarize.llm, "task_key", lambda t: "mypc")
         r = summarize.classify_with_ai(db, project)
         assert r["targets"] == 2 and len(asked) == 2  # 확신도가 낮은 문서 · 미분류만
         assert not any(no_conf.rel_path in p for p in asked)

@@ -28,7 +28,7 @@ RUN uv sync --frozen --no-dev --no-install-package pgserver
 # 빼려면: docker compose build --build-arg PRELOAD_MODEL=
 ARG PRELOAD_MODEL=e5-small
 # 웹 배포에서 오픈모델도 보여 주려면 이 PC(CPU) 모델을 이미지에 넣는다(예: --build-arg PRELOAD_LLM=gemma3-1b, +0.8GB,
-# 메모리 4GiB 권장). 비우면 넣지 않는다(상용 API 또는 규칙만).
+# 메모리 4GiB 권장). 비우면 넣지 않는다(규칙만, 또는 다른 PC 의 LLM 서버 — BATON_LLM_URL).
 ARG PRELOAD_LLM=
 RUN useradd --create-home --uid 10001 baton && mkdir -p /data && chown -R baton /data
 USER baton

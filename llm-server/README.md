@@ -35,6 +35,7 @@ GPU 가 있는 PC 나 기관 GPU 서버에 **오픈모델**을 올려 두고, �
 1. **Ollama 설치**: <https://ollama.com/download> (Windows: `winget install Ollama.Ollama`).
    시스템 드라이브 여유가 적으면 먼저 모델 저장 위치를 다른 드라이브로 옮깁니다: `setx OLLAMA_MODELS <드라이브>:\ollama\models` 후 Ollama 를 다시 켭니다.
 2. 이 폴더의 **`run.bat` 더블클릭**(macOS·Linux: `sh run.sh`) → 파이썬·패키지를 준비하고 서버를 켭니다(맨 위 폴더의 `run.bat` 을 한 번 실행했다면 인터넷 없이 켜집니다) → <http://127.0.0.1:8100>
+   - 실행 파일 하나(`Baton-less.exe`)로 쓰면 이 서버도 그 안에 들어 있습니다: 화면 **AI 설정 → LLM 서버 → 이 PC** 의 [서버 켜기], 또는 명령 창에서 `Baton-less.exe llm-server`(다른 PC 에 열기: `Baton-less.exe llm-server lan`). 키·상태는 `Baton-less-data\llm-server\` 에 남습니다.
 3. 상태 화면에서 모델 **[받기]**. 또는 `ollama pull exaone3.5:7.8b`
    - 받은 모델은 `OLLAMA_MODELS` 폴더에 남아 다음부터는 받지 않습니다(인터넷 없이도 씀). 지우려면 상태 화면 [지우기].
    - **[불러오기]는 꼭 하지 않아도 됩니다.** 요청이 오면 Ollama 가 알아서 불러옵니다(첫 요청만 몇~수십 초 더 걸림). 미리 불러 두면 첫 응답이 빠르고,
@@ -44,7 +45,7 @@ GPU 가 있는 PC 나 기관 GPU 서버에 **오픈모델**을 올려 두고, �
 4. Baton-less 화면 **AI 설정 → LLM 서버**에서 고릅니다.
    - 같은 PC: **[이 PC · LLM 서버]**(`http://127.0.0.1:8100/v1`, 키 없이)
    - 다른 PC 가 이 PC 를 서버로 쓸 때: 이 PC 에서 **이 폴더의 `run.bat lan`** → 창에 나온 주소(`http://내부IP:8100/v1`)와 키를 그 PC 의 **[다른 PC · LLM 서버]** 에.
-     그 PC 의 Baton-less 는 상용 API 처럼 개인정보를 가명처리해 보냅니다.
+     그 PC 의 Baton-less 는 개인정보를 가명처리해 보냅니다.
 
 Baton-less 의 [서버 모델 불러오기] 목록은 `/v1/models` 로, **이 서버에 받아 두었고 이 서버 PC 사양으로 돌 수 있는 모델만** 보입니다.
 상태 화면(http://127.0.0.1:8100)은 받기 전 후보(`catalog.yaml`)까지 모두 보여 주므로 목록이 더 깁니다. Baton-less 의 '이 PC · 바로 실행' 모델

@@ -18,7 +18,7 @@ from .db import SessionLocal, init_db
 from .embed import load_override, prepare_in_background
 from .jobs import embed_missing, recover_interrupted
 from .llm.capabilities import AIRequired
-from .settings import ROOT_DIR, get_settings
+from .settings import CLI, ROOT_DIR, get_settings
 
 log = logging.getLogger("baton")
 WEB_DIR = ROOT_DIR / "web"
@@ -27,7 +27,7 @@ STOP_HEADER = "X-Baton-Stop"  # 끄기 열쇠(baton serve 가 data/stop.token �
 OPEN_PATHS = ("/api/health", "/api/session", "/api/shutdown")  # 접근 코드 없이 부르는 곳
 ADMIN_PREFIX = "/api/admin/"  # 관리자 화면: 읽기까지 관리자 코드가 필요하다
 # AI 설정: 바꾸는 요청(POST·PUT·PATCH·DELETE)은 관리자이거나 이 PC 에서 직접 연 브라우저만(app/auth.py).
-# 모델 선택·API 키·모델 내려받기처럼 서버 전체에 영향을 주거나 사용료가 드는 일.
+# 모델 선택·서버 키·모델 내려받기처럼 서버 전체에 영향을 주는 일.
 SETTINGS_PREFIXES = ("/api/llm", "/api/settings/")
 # 모든 응답: 형식 추측 금지 · 다른 사이트가 화면을 iframe 에 넣어 누르게 하는 것 금지 · 주소를 밖으로 넘기지 않음
 SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "same-origin"}
@@ -43,7 +43,6 @@ async def lifespan(app: FastAPI):
     try:
         recover_interrupted(db)
         catalog.sync(db)
-        llm.response_cache.sweep()
         if settings.app.load_demo:
             from .demo import load_demo
             try:
@@ -106,7 +105,7 @@ def shutdown(request: Request):
     if server is None or not token:
         return JSONResponse({"detail": "이 실행 방식(uvicorn 직접·Docker)에서는 끌 수 없습니다. 그 실행 도구로 멈추세요."}, status_code=409)
     if host not in ("127.0.0.1", "::1") or not hmac.compare_digest(request.headers.get(STOP_HEADER, ""), token):
-        return JSONResponse({"detail": "이 PC 에서 `uv run baton stop` 으로만 끌 수 있습니다."}, status_code=403)
+        return JSONResponse({"detail": f"이 PC 에서 `{CLI} stop` 으로만 끌 수 있습니다."}, status_code=403)
     server.should_exit = True
     return {"ok": True, "pid": os.getpid()}
 

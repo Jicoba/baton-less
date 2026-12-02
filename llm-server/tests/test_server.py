@@ -156,7 +156,7 @@ def test_lan_command_makes_key_and_listens_on_network(monkeypatch, tmp_path, cap
     from server.config import get_settings
 
     ran: dict = {}
-    monkeypatch.setattr(cli, "ROOT", tmp_path)  # 이 PC 의 llm-server/.env 를 건드리지 않는다
+    monkeypatch.setattr(cli, "HOME", tmp_path)  # 이 PC 의 llm-server/.env 를 건드리지 않는다
     class FakeServer:  # 실제로 포트를 열지 않는다
         def __init__(self, config):
             ran.update(host=config.host)

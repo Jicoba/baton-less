@@ -49,13 +49,11 @@ if "%NET%"=="1" goto net_known
 call :reachable https://pypi.org/simple/ && set "NET=1"
 :net_known
 
-rem The package index may be blocked while the AI API is open: decide the app's offline mode on those too
+rem The package index may be blocked while the model hub is open: decide the app's offline mode on that too
 set "APP_ONLINE=1"
 if "%NET%"=="1" goto app_net_known
 set "APP_ONLINE=0"
 if defined FORCE_OFFLINE goto app_net_known
-call :reachable https://api.anthropic.com/ && set "APP_ONLINE=1"
-if "%APP_ONLINE%"=="1" goto app_net_known
 call :reachable https://huggingface.co/ && set "APP_ONLINE=1"
 :app_net_known
 

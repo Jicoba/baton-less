@@ -1,8 +1,9 @@
 # ─────────────────────────────────────────────────────────────
 # Baton-less 설정 — 모델·검색·개인정보·투입 규칙을 이 파일 한 곳에서 바꿉니다.
 #  · ${변수명:-기본값} 은 .env(또는 환경변수) 값으로 바뀝니다.
-#  · API 키는 이 파일에 적지 말고 .env 에 넣으세요(api_key_env 에 변수 이름만 적습니다).
-#  · LLM 은 llm.active(.env 의 LLM_ACTIVE) 한 줄로 상용 API(Claude·ChatGPT·Gemini)와 오픈모델(Gemma·EXAONE)을 바꿉니다.
+#  · 키(다른 PC 의 LLM 서버 키 등)는 이 파일에 적지 말고 .env 에 넣으세요(api_key_env 에 변수 이름만 적습니다).
+#  · LLM 은 llm.active(.env 의 LLM_ACTIVE) 한 줄로 오픈모델(Gemma·EXAONE — 이 PC 바로 실행 · LLM 서버)을 바꿉니다.
+#    외부 상용 AI API 는 쓰지 않습니다 — 자료는 이 PC 나 직접 띄운 LLM 서버에서만 처리합니다.
 # ─────────────────────────────────────────────────────────────
 
 app:
@@ -37,7 +38,7 @@ database:
 # ── 임베딩(벡터화) ────────────────────────────────────────────
 # provider
 #  · onnx          : 이 PC의 CPU 로 계산(GPU 불필요). 처음 쓸 때 모델 파일을 data/models 에 내려받습니다(revision 커밋 고정).
-#  · openai_compat : OpenAI 호환 /embeddings API (Ollama, OpenAI, Upstage, vLLM 등)
+#  · openai_compat : OpenAI 호환 /embeddings API 를 주는 직접 띄운 서버(Ollama, vLLM 등)
 #  · none          : 벡터화하지 않고 키워드 검색만 사용
 # 관리자 화면 [임베딩 모델]에서 이 PC 의 메모리(RAM)에 맞는 모델을 골라 바꿀 수 있습니다(화면 선택이 active 보다 우선).
 # info 는 화면 안내용입니다. ram_mb(계산 중 최대 추가 메모리)·bench 는 scripts/bench_embeddings.py 로 잰 값입니다.
@@ -215,40 +216,6 @@ embedding:
         url: https://ollama.com/library/qwen3-embedding
         pros: [최신 LLM 기반 다국어 임베딩, GPU 에서 실용적인 속도]
         cons: [CPU 만으로는 매우 느림(ONNX 시험 초당 2.4청크·최대 +3GB), "Ollama 와 `ollama pull qwen3-embedding:0.6b` 필요"]
-    openai-small:
-      label: OpenAI text-embedding-3-small
-      provider: openai_compat
-      base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
-      model: text-embedding-3-small
-      api_key_env: OPENAI_API_KEY
-      dim: 1536
-      external: true        # 외부 전송 시 개인정보를 가린 글만 보냄
-      info:
-        summary: 상용 API · PC 메모리를 거의 쓰지 않음
-        quality: 4
-        speed: 4
-        license: OpenAI 이용약관
-        url: https://platform.openai.com/docs/guides/embeddings
-        pros: [PC 메모리 거의 안 씀, 설치·내려받기 없음]
-        cons: [API 키·인터넷·사용료 필요, 개인정보를 가려서 보내 품질이 조금 떨어질 수 있음]
-    upstage:
-      label: Upstage Solar Embedding (한국어)
-      provider: openai_compat
-      base_url: ${UPSTAGE_BASE_URL:-https://api.upstage.ai/v1}
-      model: embedding-passage
-      query_model: embedding-query
-      api_key_env: UPSTAGE_API_KEY
-      dim: 4096
-      external: true
-      info:
-        summary: 한국 기업의 한국어 특화 상용 API
-        korean: true
-        quality: 4
-        speed: 4
-        license: Upstage 이용약관
-        url: https://console.upstage.ai/docs/capabilities/embeddings
-        pros: [한국어 특화 상용 API, PC 메모리 거의 안 씀]
-        cons: [API 키·인터넷·사용료 필요, 4096차원이라 DB 용량이 큼]
     none:
       label: 임베딩 미사용(키워드 검색만)
       provider: none
@@ -262,29 +229,24 @@ embedding:
 # ── LLM(생성형 AI) ────────────────────────────────────────────
 # active 하나만 바꾸면 모든 AI 기능이 그 모델을 씁니다(.env 의 LLM_ACTIVE 또는 관리자 화면 [LLM 모델], 화면 선택이 우선).
 # provider
-#  · anthropic : Claude (Anthropic API, 공식 SDK)                 — .env 의 ANTHROPIC_API_KEY
-#  · openai    : ChatGPT (OpenAI API) · OpenAI 호환 서버(Ollama·vLLM·LM Studio, base_url 만 바꿈) — OPENAI_API_KEY
-#  · local     : 오픈모델을 이 PC 에서 직접 실행(ONNX Runtime, CPU). 별도 프로그램 설치 없이 처음 쓸 때
-#                Hugging Face 에서 모델 파일을 models_dir/llm/<이름>/ 로 자동으로 받습니다(revision 커밋 고정).
-#  · none      : AI 미사용(규칙 기반으로 동작)
-# external: true 인 모델로 보낼 때는 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 응답에서 되돌립니다(pii.llm_restore_types).
-# fallback: 활성 모델 호출이 실패하면 차례로 시도합니다(예: [gemma3-1b] — 인터넷이 끊기면 이 PC 모델로).
+#  · local         : 오픈모델을 이 PC 에서 직접 실행(ONNX Runtime, CPU). 별도 프로그램 설치 없이 처음 쓸 때
+#                    Hugging Face 에서 모델 파일을 models_dir/llm/<이름>/ 로 자동으로 받습니다(revision 커밋 고정).
+#  · openai_compat : 직접 띄운 LLM 서버(llm-server/ · Ollama · vLLM · LM Studio)의 OpenAI 호환 API(base_url 만 바꿈)
+#  · none          : AI 미사용(규칙 기반으로 동작)
+# external: true 인 모델(다른 PC 의 LLM 서버)로 보낼 때는 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 응답에서 되돌립니다(pii.llm_restore_types).
+# fallback: 활성 모델 호출이 실패하면 차례로 시도합니다(예: [gemma3-1b] — LLM 서버가 꺼져 있으면 이 PC 모델로).
 llm:
   active: ${LLM_ACTIVE:-none}
   fallback: []
   # 처음 실행 때 뒤에서 미리 받아 둘 이 PC 모델(작은 것부터). 메모리(info.min_ram_gb)·디스크가 모자라면 건너뜁니다.
   prepare: [gemma3-1b, exaone3.5-2.4b]
   timeout_sec: 300
-  calls_per_hour: ${LLM_CALLS_PER_HOUR:-0}   # 외부 API 시간당 호출 상한(0: 제한 없음). 공개 URL 로 운영할 때 비용 보호
-  response_cache_hours: ${LLM_RESPONSE_CACHE_HOURS:-72}  # 상용 API 응답 저장 시간: 같은 요청은 다시 보내지 않아 사용료가 들지 않음(0: 끔)
-  # 제공 키: 운영자가 넣어 둔 Claude·ChatGPT·Gemini 키를 암호화해 둔 파일(app/provided_keys.json, app/keybox.py).
-  #  코드(저장소 맨 위 제공키_코드.txt)를 화면 [AI 설정 → 외부 LLM API]에 넣으면(.env 의 BATON_PROVIDED_CODE) 키가 없는 API 에 그 키를 씁니다.
-  #  내 키를 넣으면 늘 내 키를 쓰고, 파일에 적힌 마지막 날이 지나면 쓰지 않습니다.
+  calls_per_hour: ${LLM_CALLS_PER_HOUR:-0}   # 다른 PC 의 LLM 서버로 보내는 시간당 호출 상한(0: 제한 없음). 공개 URL 로 운영할 때 서버 보호
   # 이 PC 모델 실행 장치. auto: GPU 판 런타임으로 실행하면 CUDA, 아니면 CPU (NVIDIA GPU PC 는 run.bat 이 GPU 판으로 켬. 또는
   #   uv run --with "onnxruntime-gpu[cuda,cudnn]" baton). cpu: 늘 CPU
   local_device: ${LLM_DEVICE:-auto}
-  # 기능별 모델 — 비우면 active 를 씁니다. CPU 로 느리거나 품질이 모자란 기능만 GPU·상용 API 로 돌릴 때(화면 [AI 설정]에서도 고름).
-  #  예) draft: claude   review: claude   qa: exaone3.5-2.4b   manual: claude
+  # 기능별 모델 — 비우면 active 를 씁니다. CPU 로 느리거나 품질이 모자란 기능만 GPU 의 LLM 서버로 돌릴 때(화면 [AI 설정]에서도 고름).
+  #  예) draft: mypc   review: mypc   qa: exaone3.5-2.4b   manual: mypc
   #  기능 시험실(프로젝트 메뉴 › 도구)에서 같은 입력으로 모델들을 재어 보고 고르세요.
   tasks:
     draft: ${LLM_TASK_DRAFT:-}      # 인수인계서 초안
@@ -293,114 +255,7 @@ llm:
     manual: ${LLM_TASK_MANUAL:-}    # 업무매뉴얼
     summary: ${LLM_TASK_SUMMARY:-}  # 문서 요약
     classify: ${LLM_TASK_CLASSIFY:-}  # 자료 분류(AI 보정 — 규칙이 애매한 문서만)
-    facts: ${LLM_TASK_FACTS:-}      # 사실표(초안 1차 정리). 비우면 초안 AI 의 경량 짝(light) — 문서 요약·자료 분류도 짝이 있으면 짝을 씀
   profiles:
-    claude:
-      label: Claude (Anthropic API)
-      provider: anthropic
-      model: ${ANTHROPIC_MODEL:-claude-opus-5-5}   # 더 저렴하게: claude-sonnet-5-5 · claude-haiku-5-5
-      api_key_env: ANTHROPIC_API_KEY
-      effort: ${ANTHROPIC_EFFORT:-medium}          # low | medium | high | xhigh | max (생각의 깊이·비용)
-      server_fallback: true                        # 안전 정책으로 거절되면 서버가 권장 대체 모델로 다시 처리(Haiku 는 false)
-      max_tokens: 16000
-      external: true
-      light: claude-light
-      price: {input: 4.0, output: 20.0, cache_read: 0.20, cache_write: 5.0}
-      info:
-        summary: 상용 API · 긴 자료를 읽고 출처에 맞춰 정리하는 품질이 가장 좋음
-        korean: true
-        license: Anthropic 이용약관
-        url: https://platform.claude.com/docs/en/about-claude/models/overview
-        pros: [긴 자료(100만 토큰)도 한 번에 읽음, JSON 형식 응답 보장(output_config.format)]
-        cons: [API 키·인터넷·사용료 필요(Opus 5.5 입력 100만 토큰당 4달러), 개인정보는 가명으로 바꿔 보냄]
-    openai:
-      label: ChatGPT (OpenAI API)
-      provider: openai
-      base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
-      model: ${OPENAI_MODEL:-gpt-6-sol}            # 더 저렴하게: gpt-6-luna
-      api_key_env: OPENAI_API_KEY
-      reasoning_effort: ${OPENAI_REASONING_EFFORT:-medium}   # none | low | medium | high | xhigh | max
-      json_mode: json_schema
-      max_tokens: 16000
-      external: true
-      light: openai-light
-      price: {input: 2.0, output: 10.0, cache_read: 0.20, cache_write: 2.5}
-      info:
-        summary: 상용 API · OpenAI 의 상위 모델(gpt-6-sol)
-        korean: true
-        license: OpenAI 이용약관
-        url: https://developers.openai.com/api/docs/models/all
-        pros: [글쓰기 품질이 좋음(gpt-6-sol 입력 100만 토큰당 2달러), JSON 형식 응답(structured outputs)]
-        cons: [API 키·인터넷·사용료 필요, 개인정보는 가명으로 바꿔 보냄]
-    gemini:
-      label: Gemini (Google API)
-      provider: openai                             # Gemini 의 OpenAI 호환 엔드포인트(새 SDK 없이 같은 어댑터)
-      base_url: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
-      model: ${GEMINI_MODEL:-gemini-4-argon}       # 더 저렴하게: gemini-3.8-flash · gemini-3.5-flash-lite
-      api_key_env: GEMINI_API_KEY
-      reasoning_effort: ${GEMINI_REASONING_EFFORT:-medium}   # minimal | low | medium | high
-      json_mode: json_schema
-      max_tokens: 16000
-      external: true
-      light: gemini-light
-      price: {input: 2.0, output: 10.0, cache_read: 0.10, cache_write: 2.0}   # 2026-12-01 부터 두 배(가격 공지)
-      info:
-        summary: 상용 API · Google 의 상위 모델(gemini-4-argon), 긴 자료(100만 토큰)를 한 번에 읽음
-        korean: true
-        license: Google Gemini API 이용약관
-        url: https://ai.google.dev/gemini-api/docs/models
-        pros: [글쓰기 품질이 좋음, JSON 형식 응답(structured outputs), 긴 문맥]
-        cons: [API 키·인터넷·사용료 필요, 개인정보는 가명으로 바꿔 보냄]
-    # 경량 짝: 많이 읽고 짧게 쓰는 일(사실표 · 문서 요약 · 자료 분류). 같은 API 키를 쓰고, 연결 방식 목록에는 보이지 않는다.
-    claude-light:
-      label: Claude Haiku (경량)
-      provider: anthropic
-      model: ${ANTHROPIC_LIGHT_MODEL:-claude-haiku-5-5}
-      api_key_env: ANTHROPIC_API_KEY
-      effort: low
-      max_tokens: 8000
-      external: true
-      role: light
-      price: {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125}
-      info:
-        summary: 경량 모델 · 넓게 읽고 사실을 뽑는 1차 정리용
-        korean: true
-        license: Anthropic 이용약관
-        url: https://platform.claude.com/docs/en/about-claude/models/overview
-    openai-light:
-      label: ChatGPT Luna (경량)
-      provider: openai
-      base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
-      model: ${OPENAI_LIGHT_MODEL:-gpt-6-luna}
-      api_key_env: OPENAI_API_KEY
-      reasoning_effort: low
-      json_mode: json_schema
-      max_tokens: 8000
-      external: true
-      role: light
-      price: {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125}
-      info:
-        summary: 경량 모델 · 넓게 읽고 사실을 뽑는 1차 정리용
-        korean: true
-        license: OpenAI 이용약관
-        url: https://developers.openai.com/api/docs/models/all
-    gemini-light:
-      label: Gemini Flash-Lite (경량)
-      provider: openai
-      base_url: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
-      model: ${GEMINI_LIGHT_MODEL:-gemini-3.5-flash-lite}
-      api_key_env: GEMINI_API_KEY
-      reasoning_effort: low
-      json_mode: json_schema
-      max_tokens: 8000
-      external: true
-      role: light
-      price: {input: 0.30, output: 2.50, cache_read: 0.03, cache_write: 0.30}
-      info:
-        summary: 경량 모델 · 넓게 읽고 사실을 뽑는 1차 정리용
-        korean: true
-        license: Google Gemini API 이용약관
-        url: https://ai.google.dev/gemini-api/docs/models
     gemma3-1b:
       label: Gemma 3 1B (이 PC)
       provider: local
@@ -423,7 +278,7 @@ llm:
         license: Gemma 이용약관
         url: https://huggingface.co/google/gemma-3-1b-it
         pros: [설치 없이 이 PC CPU 에서 실행, 내려받기 0.8GB, 자료가 외부로 나가지 않음]
-        cons: [작은 모델이라 긴 요약·날짜 같은 정확한 추출은 약함, CPU 라 상용 API 보다 느림]
+        cons: [작은 모델이라 긴 요약·날짜 같은 정확한 추출은 약함, CPU 라 GPU 의 LLM 서버보다 느림]
     exaone3.5-2.4b:
       label: EXAONE 3.5 2.4B (이 PC)
       provider: local
@@ -449,7 +304,7 @@ llm:
         cons: [내려받기 2.3GB · 메모리 +2GB, Gemma 1B 보다 느림(자료 1,500토큰 읽기 약 18초)]
     local-server:
       label: Ollama·vLLM 직접 연결(고급)
-      provider: openai
+      provider: openai_compat
       base_url: ${LOCAL_LLM_BASE_URL:-http://localhost:11434/v1}
       model: ${LOCAL_LLM_MODEL:-exaone3.5:7.8b}
       json_mode: json_schema
@@ -465,7 +320,7 @@ llm:
         cons: [Ollama 등 서버 프로그램 설치와 모델 받기가 따로 필요]
     mypc:
       label: LLM 서버 (Baton LLM)
-      provider: openai                             # llm-server/ (Ollama 위의 OpenAI 호환 API + API 키 + PC 사양 맞춤 모델)
+      provider: openai_compat                      # llm-server/ (Ollama 위의 OpenAI 호환 API + API 키 + PC 사양 맞춤 모델)
       base_url: ${BATON_LLM_URL:-http://127.0.0.1:8100/v1}   # 이 PC 에서 켠 서버 · 다른 PC 면 http://<그 PC IP>:8100/v1 · 인터넷이면 터널 주소
       model: ${BATON_LLM_MODEL:-exaone3.5:7.8b}    # 화면 [AI 설정 → LLM 서버]에서 서버가 알려 준 모델 중 고름
       api_key_env: BATON_LLM_API_KEY               # 이 PC 의 서버는 키 없이도 됨. 다른 PC 의 서버는 그 서버가 만든 키(bl-…) 필요
@@ -473,7 +328,7 @@ llm:
       max_tokens: 4096
       max_context: ${BATON_LLM_CONTEXT:-16384}     # 서버가 모델에 정한 문맥 길이(llm-server/catalog.yaml 의 ctx). 근거 양을 여기에 맞춘다
       server: true
-      # auto: 서버 주소가 이 PC(127.0.0.1)면 원문 그대로, 다른 PC·인터넷이면 상용 API 처럼 개인정보를 가명처리해 보냄.
+      # auto: 서버 주소가 이 PC(127.0.0.1)면 원문 그대로, 다른 PC·인터넷이면 개인정보를 가명처리해 보냄.
       #   기관이 운영하는 내부망 서버라 가명처리가 필요 없으면 false, 늘 가명처리하려면 true
       external: ${BATON_LLM_EXTERNAL:-auto}
       info:
@@ -487,7 +342,7 @@ llm:
       provider: none
       info:
         summary: AI 모델 없이 규칙 기반으로만 동작
-        pros: [모델·키·인터넷 없이 동작]
+        pros: [모델·인터넷 없이 동작]
         cons: [초안 다듬기·질의응답 같은 AI 기능을 쓰지 못함]
 
 # ── 검색 ──────────────────────────────────────────────────────
@@ -535,7 +390,7 @@ pii:
     BIZNO: mask
     CAR: mask
     IP: mask
-  # 외부(상용) LLM 응답에서 원래 값으로 되돌릴 유형. 나머지(주민번호·카드·계좌 등)는 응답에서도 부분 가림으로 둡니다.
+  # 다른 PC 의 LLM 서버 응답에서 원래 값으로 되돌릴 유형. 나머지(주민번호·카드·계좌 등)는 응답에서도 부분 가림으로 둡니다.
   llm_restore_types: [PERSON, MOBILE, PHONE, EMAIL, ADDRESS]
 
 # ── 인수인계서 ────────────────────────────────────────────────
@@ -549,14 +404,8 @@ pii:
 #  cpu     : rules — 이 PC 모델이 CPU 로 돌 때는 이 섹션을 규칙으로(규칙이 정확하고 AI 출력이 길어 느린 섹션)
 handover:
   title: 사무 인계·인수서
-  evidence_chars: 12000      # 상용 API 로 섹션마다 보낼 근거 글자 수(이 PC 모델은 max_context 에 맞춰 자동으로 줄임)
+  evidence_chars: 12000      # 섹션마다 AI 에 보낼 근거 글자 수 상한(모델의 문맥 길이 max_context 에 맞춰 자동으로 줄임)
   evidence_count: 14
-  # 사실표(상용 API 비용 절감 + 더 넓게 읽기): 경량 모델이 근거를 넓게 읽어 사실만 뽑고, 원문과 대조한 뒤 플래그십이 사실표만 읽고 씁니다.
-  #  auto: 상용 API 로 초안을 쓸 때만 · on: LLM 서버에서도 · off: 근거를 플래그십에 바로 보냄 (app/handover/factsheet.py)
-  factsheet: ${HANDOVER_FACTSHEET:-auto}
-  sheet_scope: ${HANDOVER_SHEET_SCOPE:-section}   # section: 그 섹션의 사실만 줌 | whole: 전체를 시스템 지시에(비교 측정용)
-  facts_chars: 30000         # 경량 모델이 섹션마다 읽을 근거 글자 수
-  facts_count: 40            # 경량 모델이 섹션마다 읽을 근거 청크 수
   sections:
     - key: overview
       title: 담당 사무

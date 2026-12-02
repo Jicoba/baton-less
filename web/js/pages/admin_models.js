@@ -2,9 +2,9 @@
 import { api, waitJob } from "../api.js";
 import { $, $$, fmtNum, html, modal, mount, progressBar, toast } from "../ui.js";
 
-const KIND = { local: ["이 PC(CPU)", "info"], server: ["Ollama(로컬 서버)", "muted"], api: ["외부 API", "warn"], none: ["모델 없음", "muted"] };
+const KIND = { local: ["이 PC(CPU)", "info"], server: ["Ollama(로컬 서버)", "muted"], none: ["모델 없음", "muted"] };
 const FIT = { ok: "ok", tight: "warn", no: "fail", na: "muted" };
-const FILTERS = [["all", "전체"], ["fit", "이 PC에서 여유"], ["korean", "한국어 특화"], ["local", "이 PC(CPU)"], ["server", "Ollama"], ["api", "외부 API"]];
+const FILTERS = [["all", "전체"], ["fit", "이 PC에서 여유"], ["korean", "한국어 특화"], ["local", "이 PC(CPU)"], ["server", "Ollama"]];
 const TIERS = [[8, "8GB PC", "가장 흔한 사무용 노트북"], [16, "16GB PC", "요즘 업무용 PC 의 주류"], [32, "32GB 이상", "고사양 PC"]];
 
 const dots = (n) => html`<span class="dots" title="${n} / 5">${[1, 2, 3, 4, 5].map((i) => html`<span class="${i <= n ? "" : "off"}">●</span>`)}</span>`;
@@ -183,7 +183,7 @@ export async function renderModels(box, { refreshNav }) {
       if (p.kind === "local" && !p.downloaded) steps.push(`모델 파일 ${mb(p.info.download_mb)}를 내려받습니다(처음 한 번).`);
       if (cat.total_chunks) steps.push(`자료 ${fmtNum(cat.total_chunks)}청크의 벡터를 새 모델로 다시 계산합니다${p.eta_s ? `(${eta(p.eta_s)})` : ""}.`);
       steps.push("계산이 끝날 때까지 의미 검색은 키워드 결과로 대신하거나 일부 자료만 찾습니다.");
-      if (p.external) steps.push("외부 API 로는 개인정보를 가린 글만 보냅니다.");
+      if (p.external) steps.push("이 PC 밖의 서버로는 개인정보를 가린 글만 보냅니다.");
       mount(body, html`
         <div class="stack">
           ${p.fit === "tight" || p.fit === "no" ? html`<div class="notice ${p.fit === "no" ? "fail" : "warn"}">${p.fit_reason}</div>` : ""}

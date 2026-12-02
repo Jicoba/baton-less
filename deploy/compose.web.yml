@@ -3,7 +3,7 @@
 #   SITE_ADDRESS=baton.예시.kr  (도메인이 없으면 공인 IP 로 1.2.3.4.sslip.io)
 #   docker compose -f docker-compose.yml -f deploy/compose.web.yml up -d --build
 # 인증서는 Caddy 가 자동으로 받는다(80·443 포트를 열어 둔다). 앱 8000 포트는 밖으로 열지 않는다.
-# 비밀값·한도는 .env 에(APP_ACCESS_CODE · APP_ADMIN_CODE · ANTHROPIC_API_KEY · MAX_FILES · APP_NOTICE …).
+# 비밀값·한도는 .env 에(APP_ACCESS_CODE · APP_ADMIN_CODE · BATON_LLM_URL · BATON_LLM_API_KEY · MAX_FILES · APP_NOTICE …).
 # ─────────────────────────────────────────────────────────────
 services:
   app:

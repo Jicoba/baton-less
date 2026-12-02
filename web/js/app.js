@@ -189,7 +189,7 @@ async function renderStatus() {
     const otherText = others.map((t) => `${t.label}: ${t.name}`).join("\n");
     // 검색 모델(임베딩)은 준비되면 숨기고, 받는 중·없음·오류처럼 사람이 알아야 할 때만 보인다
     mount($("#topbar-status"), html`
-      ${s.offline ? html`<a class="pill-dark" href="/settings" title="인터넷 없이 실행 중입니다 — 외부 AI API 와 모델 내려받기를 쓰지 않습니다. 이 PC 의 모델·같은 망의 LLM 서버는 씁니다."><span class="dot warn"></span>오프라인</a>` : ""}
+      ${s.offline ? html`<a class="pill-dark" href="/settings" title="인터넷 없이 실행 중입니다 — 모델 내려받기를 쓰지 않습니다. 이 PC 의 모델·같은 망의 LLM 서버는 씁니다."><span class="dot warn"></span>오프라인</a>` : ""}
       ${s.prepare && s.prepare.running ? html`<a class="pill-dark" href="/settings" title="이 폴더만으로 인터넷 없이 켜지도록 모델을 뒤에서 받고 있습니다. 화면은 그대로 쓰면 됩니다."><span class="dot info"></span>모델 받는 중${s.prepare.label ? ` · ${s.prepare.label} ${Math.round((s.prepare.progress || 0) * 100)}%` : ""}</a>` : ""}
       ${st.state === "ready" ? "" : html`<span class="pill-dark" title="임베딩 ${s.embedding.active} — ${st.message}"><span class="dot ${cls}"></span>검색 모델 · ${text}</span>`}
       <a class="pill-dark" href="/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}${others.length ? `\n기능별로 다른 AI:\n${otherText}` : ""}"><span class="dot ${aiCls}"></span><span class="pill-t">${aiText}</span></a>

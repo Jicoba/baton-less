@@ -34,9 +34,9 @@ def status(db: Session = Depends(get_db)):
     emb = get_embedder()
     key = llm.active_key()
     prof = get_settings().llm.profiles[key]
-    # 기능별 AI 로 지금 쓰는 AI 와 다른 모델을 쓰는 기능(경량 짝이 자동으로 맡는 요약·분류·사실표는 빼고) — 화면마다 다른 AI 가 보여도 헷갈리지 않게
+    # 기능별 AI 로 지금 쓰는 AI 와 다른 모델을 쓰는 기능 — 화면마다 다른 AI 가 보여도 헷갈리지 않게
     others = [{"task": t, "label": label, "name": llm.model_label(f"{k}:{llm.model_name(k)}")}
-              for t, label in llm.TASKS.items() if (k := llm.task_key(t)) not in (key, prof.light)]
+              for t, label in llm.TASKS.items() if (k := llm.task_key(t)) != key]
     return {"embedding": {"active": emb.key, "status": emb.status()},
             "llm": {"active": key, "label": prof.label or key, "kind": prof.kind, "place": llm.place(prof),
                     "name": llm.model_label(f"{key}:{llm.model_name(key)}"), "tasks": others},

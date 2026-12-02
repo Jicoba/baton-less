@@ -1,6 +1,6 @@
 """배포용 ZIP 만들기(run.bat bundle, 전산 담당자용): 압축만 풀고 run.bat 으로 켜지는, 개인 자료가 없는 ZIP 하나를 만든다.
 
-보통은 필요 없다 — run.bat 을 한 번 실행한 폴더는 그대로 옮겨도 켜진다. 다만 그 폴더에는 올린 자료(data/)와 API 키(.env)가 함께 있으므로,
+보통은 필요 없다 — run.bat 을 한 번 실행한 폴더는 그대로 옮겨도 켜진다. 다만 그 폴더에는 올린 자료(data/)와 설정·키(.env)가 함께 있으므로,
 여러 사람에게 나눠 줄 때는 이 ZIP 을 쓴다. 인터넷이 되는, 옮길 PC 와 같은 종류(Windows 64비트 등)의 PC 에서 실행한다. 들어가는 것:
   저장소 파일(git 이 관리하는 것만 — .env · data 는 들어가지 않는다)
   runtime/tools/    실행 도구 uv
@@ -49,7 +49,7 @@ def run(cmd: list[str], cwd: Path, env: dict) -> None:
 
 
 def long_path(path: Path) -> Path:
-    """윈도 경로 제한(260자)을 넘겨 다룬다: 패키지에 이름이 아주 긴 파일이 있어(anthropic SDK) 깊은 폴더에서는 일반 경로로 지우거나 읽지 못한다.
+    """윈도 경로 제한(260자)을 넘겨 다룬다: 패키지에 이름이 아주 긴 파일이 있어 깊은 폴더에서는 일반 경로로 지우거나 읽지 못한다.
     uv 는 만들 수 있으므로 반쯤 남은 가상환경이 되고, 받는 쪽 uv 가 이를 거부한다."""
     return Path("\\\\?\\" + str(path.resolve())) if sys.platform == "win32" else path
 

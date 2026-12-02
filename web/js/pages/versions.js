@@ -63,7 +63,6 @@ export async function render(main, { project, query }) {
     };
     const row = (label, x, y) => html`<tr><th scope="row">${label}</th><td class="num">${num(x)}</td><td class="num">${num(y)}</td><td class="num">${delta(x, y)}</td></tr>`;
     const text = (label, x, y) => html`<tr><th scope="row">${label}</th><td>${x}</td><td>${y}</td><td></td></tr>`;
-    const money = (v) => (v.usage?.cost_usd !== undefined && v.usage.priced ? `$${v.usage.cost_usd}` : "-");
     const secs = (v) => (v.usage?.seconds !== undefined ? `${fmtNum(v.usage.seconds)}초` : "-");
     return html`
       ${text("작성 모델", html`<b>${modelNames(va)}</b>`, html`<b>${modelNames(vb)}</b>`)}
@@ -75,7 +74,6 @@ export async function render(main, { project, query }) {
       ${row("확인 필요 표시", flagCount(va), flagCount(vb))}
       ${row("글자 수", va.chars, vb.chars)}
       ${row("AI 호출", va.usage?.calls, vb.usage?.calls)}
-      ${text("어림 사용료", money(va), money(vb))}
       ${text("걸린 시간", secs(va), secs(vb))}`;
   }
 

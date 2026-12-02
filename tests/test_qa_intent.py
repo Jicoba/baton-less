@@ -93,7 +93,7 @@ def _fake_llm(monkeypatch, found: bool, answer: str):
     def fake(prompt=None, **kw):
         seen.append(prompt)
         return llm.LLMResult(text=answer, data={"answer": answer, "evidence": ["E1"], "found": found}, profile=kw["profile"],
-                             model="fake-model", kind="api", external=True)
+                             model="fake-model", kind="server", external=False)
     monkeypatch.setattr(qa.llm, "generate", fake)
     return seen
 
@@ -107,7 +107,7 @@ def test_low_match_calls_ai_to_judge_meaning(client, todo_project, monkeypatch):
     seen = _fake_llm(monkeypatch, False, "자료에서 찾을 수 없습니다.")
     db = SessionLocal()
     try:
-        a = qa.answer(db, db.get(Project, todo_project), "주차 등록은 어떻게 하나요?", "claude", log=False)
+        a = qa.answer(db, db.get(Project, todo_project), "주차 등록은 어떻게 하나요?", "mypc", log=False)
     finally:
         db.close()
     if a["trace"]["status"] == "NO_RESULTS":  # 근거가 하나도 없으면 부르지 않는다(읽을 것이 없다)
@@ -125,7 +125,7 @@ def test_broad_question_gives_ai_the_task_guide(client, todo_project, monkeypatc
     seen = _fake_llm(monkeypatch, True, "- 대강당 대관 회신 확인 · 11월 20일까지 · 담당 확인 필요 [E1]")
     db = SessionLocal()
     try:
-        a = qa.answer(db, db.get(Project, todo_project), "앞으로 해야 할 일 정리해줘", "claude", log=False)
+        a = qa.answer(db, db.get(Project, todo_project), "앞으로 해야 할 일 정리해줘", "mypc", log=False)
     finally:
         db.close()
     assert a["mode"] == "llm" and a["found"] is True and a["trace"]["status"] == "EVIDENCE_FOUND"

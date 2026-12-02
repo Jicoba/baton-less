@@ -52,7 +52,7 @@ export async function render(main, ctx) {
     <div class="page-head">
       <div>
         ${pageChip("admin")}<h1>관리자</h1>
-        <p class="sub">기능 지도(단계마다 하는 일·도는 곳·쓰는 기술), ${dev ? "구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, " : "시스템 상태와 자가 점검, "}이 PC 에 맞는 임베딩 모델과 LLM(외부 LLM API·LLM 서버)을 관리합니다.</p>
+        <p class="sub">기능 지도(단계마다 하는 일·도는 곳·쓰는 기술), ${dev ? "구현 단계와 자가 점검, 참고 사례 기능의 적용 현황, 기술 스택·참고 자료, " : "시스템 상태와 자가 점검, "}이 PC 에 맞는 임베딩 모델과 LLM(LLM 서버 · 이 PC 바로 실행)을 관리합니다.</p>
       </div>
       <div class="actions"><button class="btn" id="admin-logout">관리자 나가기</button></div>
     </div>
@@ -261,7 +261,7 @@ async function renderSystem(box, { refreshNav }) {
             <dt>실행 환경</dt><dd>Python ${system.python} · ${system.platform}</dd>
             <dt>DB</dt><dd>${d.mode === "embedded" ? "내장 PostgreSQL(pgserver)" : "외부 PostgreSQL"} ${d.postgres} · pgvector ${d.pgvector}</dd>
             <dt>접근 코드</dt><dd>${system.access_code ? "사용 중" : "사용 안 함"}</dd>
-            <dt>오프라인 모드</dt><dd>${system.offline ? "켜짐(모델 내려받기·외부 API 차단)" : "꺼짐"}</dd>
+            <dt>오프라인 모드</dt><dd>${system.offline ? "켜짐(모델 내려받기 차단)" : "꺼짐"}</dd>
             <dt>LLM</dt><dd><a href="/admin?tab=llm">${system.llm.label}</a> <span class="muted small">— ${system.llm.status.message}</span></dd>
             <dt>자료</dt><dd>프로젝트 ${fmtNum(n.projects)} · 문서 ${fmtNum(n.documents)} · 청크 ${fmtNum(n.chunks)} · 개인정보 ${fmtNum(n.pii)}</dd>
           </dl>

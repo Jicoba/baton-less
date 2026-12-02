@@ -231,7 +231,7 @@ def check_embed_catalog(db: Session) -> CheckResult:
 
 
 def check_llm(db: Session) -> CheckResult:
-    """LLM 설정(커밋 고정·대화 형식)과 지금 모델. 이 PC 모델이면 짧게 생성해 보고, 외부 API 는 비용 때문에 호출하지 않는다."""
+    """LLM 설정(커밋 고정·대화 형식)과 지금 모델. 이 PC 모델이면 짧게 생성해 보고, LLM 서버는 설정만 본다(서버가 꺼져 있을 수 있다)."""
     from . import llm
     from .llm.local import CHAT_FORMATS
 
@@ -249,7 +249,7 @@ def check_llm(db: Session) -> CheckResult:
     if st["state"] != "ready":
         return CheckResult("warn" if st["state"] in ("missing", "downloading") else "fail", f"{key}: {st['message']}")
     if m.profile.kind != "local":
-        return CheckResult("ok", f"{key}({m.model_name}): {st['message']} — 실제 호출은 [LLM 모델]의 연결 시험에서(사용료)")
+        return CheckResult("ok", f"{key}({m.model_name}): {st['message']} — 실제 호출은 [LLM 모델]의 연결 시험에서")
     r = llm.generate("1+1은? 숫자만 답하세요.", max_tokens=8, profile=key, task="자가 점검", fallback=False)
     return CheckResult("ok" if r.text else "fail",
                        f"{key} 응답 '{r.text[:20]}' · {r.elapsed_ms / 1000:.1f}초 · 초당 {r.extra.get('tokens_per_s', '-')}토큰")
@@ -627,7 +627,7 @@ def check_versions(db: Session) -> CheckResult:
 
     a = {"sections": [{"key": "t", "title": "업무", "generated_by": "rules", "items": [
         {"text": "강사 위촉 계약은 매년 2월까지 체결해야 함"}, {"text": "연수원 대강당 대관 신청은 연수 3주 전에 합니다"}]}]}
-    b = {"sections": [{"key": "t", "title": "업무", "generated_by": "claude:claude-opus-5-5", "items": [
+    b = {"sections": [{"key": "t", "title": "업무", "generated_by": "mypc:exaone3.5:7.8b", "items": [
         {"text": "매년 2월까지 강사 위촉 계약을 체결합니다"}, {"text": "예산 집행 결과는 분기마다 보고합니다"}]}]}
     s = versions.compare(a, b)["summary"]
     ok = (s["changed"], s["only_a"], s["only_b"]) == (1, 1, 1)

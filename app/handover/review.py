@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 VERDICTS = {"ok": "맞음", "partial": "일부만 맞음", "unsupported": "근거 없음", "uncited": "출처 없음"}
 MAX_ITEMS = 40
-EV_CHARS = 700   # 항목 하나에 붙이는 근거 글자 수(상용 API)
+EV_CHARS = 700   # 항목 하나에 붙이는 근거 글자 수(LLM 서버)
 
 SYSTEM_REVIEW = (
     "당신은 공공기관 업무 인수인계서를 검토하는 감사관입니다. [항목]마다 그 항목에 적힌 근거 번호(R1 …)의 원문만 보고, 항목 문장이 근거로 "

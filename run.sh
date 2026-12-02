@@ -67,13 +67,13 @@ echo
 if [ "$net" = auto ]; then
   if reachable https://pypi.org/simple/; then net=1; else net=0; fi
 fi
-# 패키지 저장소가 막혀도 AI API 는 열려 있는 기관이 있다
+# 패키지 저장소가 막혀도 모델 저장소(Hugging Face)는 열려 있는 기관이 있다
 export BATON_NET=ok
 if [ "$net" = 0 ]; then
   export BATON_NET=blocked
   if [ -n "$force_offline" ]; then
     export OFFLINE=true BATON_NET=forced
-  elif reachable https://api.anthropic.com/ || reachable https://huggingface.co/; then
+  elif reachable https://huggingface.co/; then
     export BATON_NET=partial
   else
     export OFFLINE=true

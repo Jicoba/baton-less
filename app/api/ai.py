@@ -1,4 +1,5 @@
-"""AI 설정 API: 어떤 AI 를 쓸지(규칙만 · 외부 LLM API · LLM 서버 — 이 PC 바로 실행 · 이 PC/다른 PC 서버) 고르고, API 키를 넣는다.
+"""AI 설정 API: 어떤 AI 를 쓸지(규칙만 · LLM 서버 — 이 PC 바로 실행 · 이 PC/다른 PC 서버) 고르고, 다른 PC 서버의 키를 넣는다.
+외부 상용 AI API 는 고를 수 없다 — 자료는 이 PC 나 직접 띄운 LLM 서버에서만 처리한다.
 
 - 키는 .env 에만 저장하고(app/envfile.py) 화면에는 '설정됨 · 끝 4자리'만 돌려준다.
 - 이 PC 브라우저가 아니면 관리자만 바꾼다(app/main.py 의 관리자 확인).
@@ -10,23 +11,19 @@ import re
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import envfile, keybox, llm, ocr, sysinfo
+from .. import envfile, llm, ocr, sysinfo
 from ..auth import can_change_settings, same_pc
 from ..embed_catalog import memory
 from ..llm import capabilities
 from ..llm import server_proc
 from ..llm.local import LocalLLM, runtime_info
 from ..llm.openai_compat import OpenAILLM
-from ..settings import get_settings, is_same_pc_url
+from ..settings import FROZEN, LAUNCHER, get_settings, is_same_pc_url
 
 router = APIRouter()
 
 KEY_HELP = {
-    "ANTHROPIC_API_KEY": ("Claude (Anthropic)", "https://platform.claude.com/settings/keys", "sk-ant-"),
-    "OPENAI_API_KEY": ("ChatGPT (OpenAI)", "https://platform.openai.com/api-keys", "sk-"),
-    "GEMINI_API_KEY": ("Gemini (Google)", "https://aistudio.google.com/apikey", "AIza… 또는 AQ."),  # 새로 만든 키는 AQ. 로 시작
     "BATON_LLM_API_KEY": ("LLM 서버", "", "bl-"),
-    "UPSTAGE_API_KEY": ("Upstage (임베딩)", "https://console.upstage.ai/api-keys", "up_"),
 }
 SERVER_PROFILE = "mypc"  # 화면에서 주소·모델을 바꿀 수 있는 내 PC LLM 서버 프로필
 
@@ -104,12 +101,11 @@ def _state(request: Request) -> dict:
     for key, prof in s.llm.profiles.items():
         m = llm.get_llm(key)
         st = capabilities.model_state(key)
-        row = {"key": key, "label": prof.label or key, "kind": prof.kind, "role": prof.role, "external": prof.external, "provider": prof.provider,
+        row = {"key": key, "label": prof.label or key, "kind": prof.kind, "external": prof.external, "provider": prof.provider,
                "model": m.model_name, "name": llm.model_name(key), "place": llm.place(prof), "status": m.status(), "info": prof.info.model_dump(), "key_env": prof.api_key_env,
                "active": key == llm.active_key(), "available": st.available, "reason": st.reason,
-               "base_url": prof.base_url if prof.provider == "openai" else "", "external_mode": prof.external_mode,
-               "same_pc": prof.kind == "server" and is_same_pc_url(prof.base_url),
-               "provided": keybox.in_use(prof.api_key_env), "light": prof.light}
+               "base_url": prof.base_url if prof.kind == "server" else "", "external_mode": prof.external_mode,
+               "same_pc": prof.kind == "server" and is_same_pc_url(prof.base_url)}
         if isinstance(m, LocalLLM):
             row.update(downloaded=m.is_downloaded(), downloaded_mb=round(m.downloaded_mb()), loaded=m.loaded,
                        fits=mem["pc_class"] >= (prof.info.min_ram_gb or 8), context=m.context_limit, measure=m.measure)
@@ -118,16 +114,14 @@ def _state(request: Request) -> dict:
     for name, used_by in envfile.key_names().items():
         label, url, prefix = KEY_HELP.get(name, (name, "", ""))
         keys.append({"name": name, "label": label, "url": url, "prefix": prefix, "used_by": used_by,
-                     # 제공 키로 채운 자리는 '내 키 없음'으로 보이고 끝자리도 보이지 않는다(운영자의 키)
-                     "set": bool(envfile.masked(name)) and not keybox.in_use(name),
-                     "masked": "" if keybox.in_use(name) else envfile.masked(name), "provided": keybox.in_use(name)})
+                     "set": bool(envfile.masked(name)), "masked": envfile.masked(name)})
     tasks = [{"key": t, "label": label, "profile": llm.task_key(t), "source": llm.task_source(t),
               "config": (s.llm.tasks or {}).get(t) or ""} for t, label in llm.TASKS.items()]
     return {"active": llm.active_key(), "config_default": s.llm.active, "profiles": profiles, "keys": keys, "tasks": tasks,
             "can_edit": can_change_settings(request), "offline": s.app.offline,
             "env_path": str(envfile.ENV_PATH), "runtime": runtime_info(), "memory": mem,
-            "calls_per_hour": s.llm.calls_per_hour, "capabilities": capabilities.capabilities(), "provided": keybox.info(),
-            "server_profile": SERVER_PROFILE}
+            "calls_per_hour": s.llm.calls_per_hour, "capabilities": capabilities.capabilities(),
+            "server_profile": SERVER_PROFILE, "frozen": FROZEN, "launcher": LAUNCHER, "models_dir": str(s.models_path / "llm")}
 
 
 @router.get("/settings/ai")
@@ -154,22 +148,6 @@ def server_power(action: str, request: Request):
         raise HTTPException(400, str(e))
 
 
-class ProvidedIn(BaseModel):
-    code: str = Field(default="", max_length=200)
-
-
-@router.put("/settings/ai/provided")
-def use_provided(body: ProvidedIn, request: Request):
-    """제공 키 코드를 넣는다: 맞으면 .env 에 코드를 저장하고 키가 없는 API 에 운영자의 키를 쓴다. 빈 값이면 끈다."""
-    try:
-        names = keybox.unlock(body.code) if body.code.strip() else keybox.lock()
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    for name in names:
-        llm.reset_clients(name)
-    return _state(request)
-
-
 class KeyIn(BaseModel):
     name: str
     value: str = Field(default="", max_length=400)
@@ -177,14 +155,13 @@ class KeyIn(BaseModel):
 
 @router.put("/settings/ai/key")
 def save_key(body: KeyIn, request: Request):
-    """API 키를 .env 에 저장하고 바로 쓴다(빈 값이면 지운다)."""
+    """서버 키를 .env 에 저장하고 바로 쓴다(빈 값이면 지운다)."""
     try:
         envfile.set_value(body.name, body.value)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except OSError as e:
         raise HTTPException(500, f".env 파일에 쓰지 못했습니다: {e}")
-    keybox.apply()  # 내 키를 지우면 제공 키(코드를 넣어 두었으면)가 다시 그 자리를 채운다
     llm.reset_clients(body.name)
     return _state(request)
 

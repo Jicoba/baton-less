@@ -23,9 +23,19 @@ os.environ["OCR_ENGINE"] = os.environ.get("TEST_OCR_ENGINE", "off")  # 켜면 �
 os.environ["RERANK"] = os.environ.get("TEST_RERANK", "off")  # 켜면 검색 순위 모델을 받으러 감(받아 둔 모델: TEST_MODELS_DIR)
 os.environ["LLM_CALLS_PER_HOUR"] = "0"
 os.environ["DEV_DOCS_DIR"] = ""
-os.environ["BATON_PROVIDED_CODE"] = ""  # 제공 키는 시험에서 쓰지 않는다(개발 PC .env 의 코드로 열지 않게)
 
 MOCK = Path(__file__).resolve().parents[1] / "demo" / "mock_data"
+
+
+@pytest.fixture
+def server_ready(monkeypatch):
+    """LLM 서버(mypc)를 '쓸 수 있는 AI'로 판정되게 한다(서버 응답 확인을 가짜로). 호출은 각 시험이 llm.generate 를 바꿔 가짜로 한다."""
+    from app.llm.openai_compat import OpenAILLM, _ping_cache
+
+    monkeypatch.setattr(OpenAILLM, "ping", lambda self, force=False: (True, "응답함(시험)"))
+    _ping_cache.clear()
+    yield "mypc"
+    _ping_cache.clear()
 
 
 @pytest.fixture(scope="session")

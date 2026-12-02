@@ -1,4 +1,4 @@
-"""인수인계서 초안·질의응답 측정: 모델(규칙 · 이 PC 모델 · 상용 API)별 정확도·품질·속도를 잰다.
+"""인수인계서 초안·질의응답 측정: 모델(규칙 · 이 PC 모델 · LLM 서버)별 정확도·품질·속도를 잰다.
 
 데모 모의데이터로 임시 프로젝트를 만들어(스냅샷이 있으면 그대로 복원) 프로필마다
   · 초안: 정답셋 재현율(app/handover/evaluate.py), 출처 문서 일치, 검증 필요·출처 없는 항목 비율, 금지 값(민감정보·초안 문서 값),
@@ -7,7 +7,7 @@
   · (--manual) 업무매뉴얼: AI 로 만들었는지, 시간
 을 재고 data/bench/ 에 JSON 으로 남긴다. 이 PC 모델은 지금 런타임 그대로 돈다(CPU 판 onnxruntime 이면 CPU).
 
-  --folder 폴더: 정답셋 대신 그 폴더로 시간·구조 지표만 잰다. 실제 업무자료는 이 PC 에서만 — 외부(상용) 모델은 막고,
+  --folder 폴더: 정답셋 대신 그 폴더로 시간·구조 지표만 잰다. 실제 업무자료는 이 PC 에서만 — 다른 PC 의 서버는 막고,
                  결과에는 통계만 남긴다(본문·항목 글을 출력하지 않는다).
 
 사용법(앱 DB 와 섞이지 않게 임시 DATA_DIR 권장, 모델 파일은 함께 씀):
@@ -76,12 +76,8 @@ def _call_stats(rows: list[LLMCall]) -> dict:
     ok = [r for r in rows if r.ok]
     out_tok = sum(r.output_tokens or 0 for r in ok)
     gen_ms = sum(r.elapsed_ms for r in ok)
-    costs = [r.cost_usd for r in ok if r.cost_usd is not None]
-    facts = [r for r in ok if r.task.startswith("사실표")]  # 경량 모델 몫(사실표) — 나머지가 작성 모델 몫
-    return {"facts_calls": len(facts), "facts_input": sum(r.input_tokens or 0 for r in facts), "facts_output": sum(r.output_tokens or 0 for r in facts),
-            "calls": len(rows), "failed": len(rows) - len(ok), "input_tokens": sum(r.input_tokens or 0 for r in ok),
-            "cached_tokens": sum(r.cached_tokens or 0 for r in ok), "cache_write_tokens": sum(r.cache_write_tokens or 0 for r in ok),
-            "cost_usd": round(sum(costs), 4) if costs else None, "output_tokens": out_tok, "llm_s": round(gen_ms / 1000, 1),
+    return {"calls": len(rows), "failed": len(rows) - len(ok), "input_tokens": sum(r.input_tokens or 0 for r in ok),
+            "cached_tokens": sum(r.cached_tokens or 0 for r in ok), "output_tokens": out_tok, "llm_s": round(gen_ms / 1000, 1),
             "out_tok_per_s": round(out_tok / (gen_ms / 1000), 1) if gen_ms else None,
             "errors": sorted({(r.error or "")[:80] for r in rows if not r.ok})}
 
@@ -167,8 +163,6 @@ def summary_line(r: dict) -> str:
     if r["draft_llm"]["calls"]:
         parts.append(f"입력 {r['draft_llm']['input_tokens']}(캐시 {r['draft_llm']['cached_tokens']})토큰 · "
                      f"출력 {r['draft_llm']['output_tokens']}토큰·{r['draft_llm']['out_tok_per_s']}/초")
-        if r["draft_llm"]["cost_usd"] is not None:
-            parts.append(f"사용료 ${r['draft_llm']['cost_usd']:.4f}")
     if q:
         parts.append(f"| 질의응답 정답 {q['correct']:.0%} AI {q['ai_rate']:.0%} 너무김 {q['too_long']} 검증필요 {q.get('unverified', 0)}"
                      f" 평균 {q['avg_s']}초")
@@ -186,9 +180,6 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=None, help="결과 JSON(기본 data/bench/handover_<시각>.json)")
     ap.add_argument("--label", default="", help="결과에 남길 설명(예: 기준선 · 규칙 변경 후)")
     ap.add_argument("--dump", action="store_true", help="초안 내용과 질의응답 답도 결과에 남김(모의데이터만)")
-    ap.add_argument("--factsheet", choices=["auto", "on", "off"], default="",
-                    help="사실표(경량 모델 1차 정리)를 이번 측정에서만 바꿈. 상용 API 비교: --profiles claude --factsheet on|off")
-    ap.add_argument("--sheet-whole", action="store_true", help="사실표 전체를 시스템 지시에 넣는다(비교용)")
     ap.add_argument("--draft-format", choices=["json", "lines"], default="",
                     help="이 PC 모델의 초안 응답 형식을 이번 측정에서만 바꿈(config.yaml 의 draft_format 비교)")
     args = ap.parse_args()
@@ -200,13 +191,8 @@ def main() -> None:
         if p != "none" and p not in get_settings().llm.profiles:
             sys.exit(f"config.yaml 에 없는 프로필: {p}")
         if args.folder and p != "none" and get_settings().llm.profiles[p].external:
-            sys.exit(f"--folder(실제 업무자료일 수 있음)로는 외부 모델({p})을 쓰지 않습니다.")
+            sys.exit(f"--folder(실제 업무자료일 수 있음)로는 다른 PC 의 서버({p})를 쓰지 않습니다.")
 
-    get_settings().llm.response_cache_hours = 0  # 측정은 실제 호출을 잰다
-    if args.factsheet:
-        get_settings().handover.factsheet = args.factsheet
-    if args.sheet_whole:
-        get_settings().handover.sheet_scope = "whole"
     if args.draft_format:
         for p in profiles:
             prof = get_settings().llm.profiles.get(p)

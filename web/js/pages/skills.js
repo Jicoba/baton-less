@@ -5,7 +5,7 @@
 import { api } from "../api.js";
 import { $, $$, html, icon, modal, mount, pageChip, toast } from "../ui.js";
 
-const SIZES = [["api", "외부 API"], ["server", "LLM 서버(문맥 긴)"], ["server_small", "LLM 서버(문맥 짧은)"], ["local", "이 PC 작은 모델"]];
+const SIZES = [["server", "LLM 서버(문맥 긴)"], ["server_small", "LLM 서버(문맥 짧은)"], ["local", "이 PC 작은 모델"]];
 const SAMPLE_Q = "이 자료로 보고서 초안을 작성해 주세요";
 const SAMPLE_TEXT = "2026년 3월 15일까지 '개인정보 보호법' 제29조에 따라 점검합니다.\n교육은 상·하반기 2회 운영합니다. 결과 보고는 2026-12-05 까지입니다.";
 

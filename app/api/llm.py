@@ -1,6 +1,6 @@
 """LLM 모델 API: 모델 목록·상태 · 고르기 · 이 PC 모델 내려받기/지우기 · 연결 시험 · 호출 기록.
 
-관리자 화면 [LLM 모델]이 쓴다. 연결 시험은 외부 API 를 실제로 호출하므로 사용료가 들고, 시간당 한도(llm.calls_per_hour)를 따른다.
+관리자 화면 [LLM 모델]이 쓴다. 다른 PC 의 LLM 서버로 하는 연결 시험은 시간당 한도(llm.calls_per_hour)를 따른다.
 """
 from __future__ import annotations
 
@@ -49,8 +49,7 @@ def _state(db: Session) -> dict:
         "profiles": [_profile_out(k, mem) for k in s.llm.profiles],
         "recent": [{"at": c.at, "profile": c.profile, "model": c.model, "task": c.task, "external": c.external, "ok": c.ok,
                     "error": c.error, "input_tokens": c.input_tokens, "output_tokens": c.output_tokens,
-                    "cached_tokens": c.cached_tokens, "cost_usd": c.cost_usd, "from_cache": c.from_cache,
-                    "elapsed_ms": c.elapsed_ms, "pii_replaced": c.pii_replaced} for c in recent],
+                    "cached_tokens": c.cached_tokens, "elapsed_ms": c.elapsed_ms, "pii_replaced": c.pii_replaced} for c in recent],
         "job": job_out(db.scalar(select(Job).where(*running_exclusive()).order_by(Job.id.desc()))),
     }
 

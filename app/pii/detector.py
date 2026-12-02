@@ -3,7 +3,7 @@
 - 정형 정보(주민·외국인등록번호, 전화, 이메일, 카드, 계좌, 여권, 운전면허, 사업자번호, 차량번호, IP)는
   정규식으로 찾고 검증번호가 있는 유형은 검증해서 신뢰도를 매긴다.
 - 사람 이름은 '성명:' 같은 문맥이나 '김민수 주무관'처럼 직위가 붙은 형태로만 찾는다(오탐 방지).
-- broad=True(외부 AI 로 보낼 때): 틀려도 뜻만 조금 흐려지므로 넓게 찾는다 — 표 칸 전체가 이름꼴 · 띄어 쓴 이름꼴 · 문맥 없는 주소.
+- broad=True(다른 PC 의 LLM 서버로 보낼 때): 틀려도 뜻만 조금 흐려지므로 넓게 찾는다 — 표 칸 전체가 이름꼴 · 띄어 쓴 이름꼴 · 문맥 없는 주소.
 - 계좌번호·주소는 숫자·지명 형태가 흔하므로 '계좌', '주소' 같은 문맥 단어가 있을 때만 잡는다.
 사람이 검토한 결과(PIIRule)는 detect(include=…, exclude=…)로 반영한다.
 모델 기반 탐지기(예: 한국어 PII 모델)는 detect() 결과에 후보를 '추가'하는 방식으로 붙일 수 있다.
@@ -181,7 +181,7 @@ def _plausible_name(name: str) -> bool:
 class PIIDetector:
     def __init__(self, enabled_types: Iterable[str] | None = None, broad: bool = False):
         self.enabled = set(enabled_types or PRIORITY)
-        self.broad = broad  # 외부 AI 로 보내는 글: 틀리게 가려도 뜻만 조금 흐려지지만, 놓치면 개인정보가 나간다
+        self.broad = broad  # 이 PC 밖(다른 PC 의 서버)으로 보내는 글: 틀리게 가려도 뜻만 조금 흐려지지만, 놓치면 개인정보가 나간다
 
     def detect(self, text: str, known_names: Iterable[str] = (),
                include: Iterable[tuple[str, str]] = (), exclude: Iterable[tuple[str, str]] = ()) -> list[PIIMatch]:

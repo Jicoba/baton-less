@@ -77,12 +77,12 @@ def models_on_disk() -> dict:
 def _ai_pick(tier: str) -> tuple[str, str]:
     if tier == "gpu":
         return ("이 PC 의 LLM 서버", "GPU 가 있어 EXAONE 3.5 7.8B · Gemma 4 12B 를 이 PC 에서 원문 그대로 돌릴 수 있습니다"
-                                  "(llm-server/run.bat 을 따로 켬). 외부 API 도 함께 쓸 수 있습니다.")
+                                  "(LLM 서버 → 이 PC 의 [서버 켜기], Ollama 필요).")
     if tier == "standard":
-        return ("외부 LLM API(또는 이 PC 바로 실행)", "API 키가 있으면 외부 API 가 빠르고 정확합니다(개인정보는 가명처리해 보냄). "
-                                                  "키가 없으면 이 PC 바로 실행(EXAONE 2.4B, 약 2GB)도 되지만 느립니다.")
-    return ("외부 LLM API", "이 PC 메모리로는 글쓰기 AI 를 돌리기 어렵습니다. API 키를 넣거나, 다른 PC 의 LLM 서버에 연결하세요"
-                          "(개인정보는 가명처리해 보냄). AI 없이도 규칙 초안·검색·달력·개인정보는 그대로 됩니다.")
+        return ("이 PC 바로 실행(또는 다른 PC 의 LLM 서버)", "이 PC 바로 실행(EXAONE 3.5 2.4B, 약 2GB)으로 자료가 밖으로 나가지 않게 씁니다(CPU 라 느림). "
+                                                       "더 빠르고 정확하게 하려면 GPU 가 있는 다른 PC 의 LLM 서버에 연결하세요(개인정보는 가명처리해 보냄).")
+    return ("다른 PC 의 LLM 서버", "이 PC 메모리로는 큰 글쓰기 AI 를 돌리기 어렵습니다(Gemma 3 1B 는 되지만 정확도가 낮음). "
+                                 "GPU 가 있는 다른 PC 의 LLM 서버에 연결하세요(개인정보는 가명처리해 보냄). AI 없이도 규칙 초안·검색·달력·개인정보는 그대로 됩니다.")
 
 
 def diagnose() -> dict:

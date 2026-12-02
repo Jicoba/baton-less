@@ -1,8 +1,8 @@
-// 관리자: LLM 모델 — 외부 LLM API(Claude·ChatGPT·Gemini)와 LLM 서버(Gemma·EXAONE — 이 PC 바로 실행·서버)를 고르고 연결을 시험한다
+// 관리자: LLM 모델 — LLM 서버(Gemma·EXAONE — 이 PC 바로 실행·이 PC/다른 PC 서버)를 고르고 연결을 시험한다(외부 상용 API 없음)
 import { api, waitJob } from "../api.js";
 import { $, $$, fmtDate, fmtNum, html, modal, mount, progressBar, toast } from "../ui.js";
 
-const KIND = { local: ["LLM 서버 · 이 PC 바로 실행", "info"], server: ["LLM 서버", "muted"], api: ["외부 LLM API", "warn"], none: ["AI 없음", "muted"] };
+const KIND = { local: ["LLM 서버 · 이 PC 바로 실행", "info"], server: ["LLM 서버", "muted"], none: ["AI 없음", "muted"] };
 const STATE = { ready: "ok", missing: "muted", downloading: "info", error: "fail", off: "muted" };
 const mb = (n) => (n >= 1000 ? `${(n / 1024).toFixed(1)}GB` : `${fmtNum(n)}MB`);
 
@@ -41,8 +41,8 @@ export async function renderLLM(box) {
         <ul class="small muted" style="margin:10px 0 0;padding-left:18px">
           <li>기능별 AI 를 정하지 않은 기능은 모두 이 모델을 씁니다. 설정 파일로 바꾸려면 <code>.env</code> 의 <code>LLM_ACTIVE</code>(또는 <code>config.yaml</code> 의 <code>llm.active</code>)를 고칩니다.</li>
           <li>실패하면 대신 쓸 모델(폴백): ${fb.length ? fb.join(" → ") : "없음"} <span class="faint">(config.yaml 의 llm.fallback)</span></li>
-          <li>외부 API 로는 개인정보를 <b>[인물1]</b> 같은 가명으로 바꿔 보내고, 답에서 ${st.restore_types.join("·")} 만 원래 값으로 되돌립니다.</li>
-          ${st.calls_per_hour ? html`<li>외부 API 시간당 호출 상한 ${st.calls_per_hour}회</li>` : ""}
+          <li>다른 PC 의 LLM 서버로는 개인정보를 <b>[인물1]</b> 같은 가명으로 바꿔 보내고, 답에서 ${st.restore_types.join("·")} 만 원래 값으로 되돌립니다.</li>
+          ${st.calls_per_hour ? html`<li>다른 PC 의 LLM 서버 시간당 호출 상한 ${st.calls_per_hour}회</li>` : ""}
         </ul>
         <div id="llm-job"></div>
       </div>`;
@@ -53,7 +53,7 @@ export async function renderLLM(box) {
     const opts = st.profiles.filter((p) => p.kind !== "none");
     return html`
       <div class="card" style="margin-bottom:16px" id="llm-test">
-        <div class="card-head"><h2>연결 시험</h2><div class="right tiny muted">외부 API 는 실제로 호출하므로 사용료가 듭니다</div></div>
+        <div class="card-head"><h2>연결 시험</h2><div class="right tiny muted">고른 모델을 실제로 불러 짧게 답하게 합니다</div></div>
         <div class="grid-2" style="gap:10px">
           <div class="field"><label for="t-model">모델</label>
             <select class="select input" id="t-model">${opts.map((p) => html`<option value="${p.key}" ${p.key === testKey ? "selected" : ""}>${p.label}</option>`)}</select></div>
@@ -70,7 +70,7 @@ export async function renderLLM(box) {
               <span class="muted">${(r.elapsed_ms / 1000).toFixed(1)}초 · 입력 ${fmtNum(r.input_tokens)} / 출력 ${fmtNum(r.output_tokens)} 토큰${r.extra?.tokens_per_s ? ` · 초당 ${r.extra.tokens_per_s}토큰` : ""}</span>
               ${r.external ? html`<span class="badge ${r.pii_replaced ? "warn" : "outline"}">개인정보 ${r.pii_replaced}건 가명처리해 보냄</span>` : ""}</div>
             <pre class="md" style="background:var(--bg);padding:12px;border-radius:8px">${r.text}</pre>
-            ${r.sent?.length ? html`<details class="small"><summary class="muted">외부로 실제로 보낸 글(가명처리 후)</summary>
+            ${r.sent?.length ? html`<details class="small"><summary class="muted">다른 PC 로 실제로 보낸 글(가명처리 후)</summary>
               <pre class="md" style="margin-top:6px">${r.sent.filter(Boolean).join("\n\n────────\n\n")}</pre></details>` : ""}`}
         </div>` : ""}
       </div>`;
@@ -90,7 +90,7 @@ export async function renderLLM(box) {
       stats.push(["최대 문맥", `${fmtNum(p.max_context)}토큰`]);
     } else if (p.kind !== "none") {
       stats.push(["모델", p.model]);
-      if (p.key_env) stats.push(["API 키", p.key_env]);
+      if (p.key_env) stats.push(["서버 키", p.key_env]);
       if (p.kind === "server") stats.push(["서버", p.base_url]);
     }
     return html`
@@ -131,13 +131,12 @@ export async function renderLLM(box) {
       <div class="card" style="margin-top:16px">
         <div class="card-head"><h2>최근 호출</h2><div class="right tiny muted">보낸 글과 답은 저장하지 않습니다</div></div>
         <div class="table-wrap"><table class="tbl">
-          <thead><tr><th>때</th><th>모델</th><th>작업</th><th class="num">입력/출력 토큰</th><th class="num">사용료(어림)</th><th class="num">시간</th><th>결과</th></tr></thead>
+          <thead><tr><th>때</th><th>모델</th><th>작업</th><th class="num">입력/출력 토큰</th><th class="num">시간</th><th>결과</th></tr></thead>
           <tbody>${st.recent.map((c) => html`<tr>
             <td class="tiny nowrap">${fmtDate(c.at)}</td>
-            <td class="small">${c.profile}${c.external ? html` <span class="badge warn">외부</span>` : ""}<div class="tiny faint">${c.model}</div></td>
+            <td class="small">${c.profile}${c.external ? html` <span class="badge warn">다른 PC</span>` : ""}<div class="tiny faint">${c.model}</div></td>
             <td class="small">${c.task || "-"}</td>
-            <td class="num small">${c.ok ? (c.from_cache ? "저장한 응답" : `${fmtNum(c.input_tokens)} / ${fmtNum(c.output_tokens)}`) : "-"}${c.cached_tokens ? html`<div class="tiny faint">캐시 ${fmtNum(c.cached_tokens)}</div>` : ""}</td>
-            <td class="num small">${c.ok && c.cost_usd != null ? `$${c.cost_usd.toFixed(4)}` : "-"}</td>
+            <td class="num small">${c.ok ? `${fmtNum(c.input_tokens)} / ${fmtNum(c.output_tokens)}` : "-"}${c.cached_tokens ? html`<div class="tiny faint">캐시 ${fmtNum(c.cached_tokens)}</div>` : ""}</td>
             <td class="num small">${c.ok ? `${(c.elapsed_ms / 1000).toFixed(1)}초` : "-"}</td>
             <td class="small">${c.ok ? html`<span class="badge ok">성공</span>${c.pii_replaced ? html` <span class="tiny muted">가명 ${c.pii_replaced}건</span>` : ""}` : html`<span class="badge fail">실패</span> <span class="tiny muted">${c.error}</span>`}</td>
           </tr>`)}</tbody>
@@ -182,10 +181,10 @@ export async function renderLLM(box) {
       const notes = [];
       if (p.kind === "local") {
         if (!p.downloaded_mb) notes.push(`처음 쓸 때 모델 파일 ${mb(p.info.download_mb || 0)}를 Hugging Face 에서 내려받습니다(설치는 필요 없음).`);
-        notes.push("이 PC 의 CPU 로 생성하므로 외부 API 보다 느립니다. 자료는 외부로 나가지 않습니다.");
+        notes.push("이 PC 의 CPU 로 생성하므로 GPU 의 LLM 서버보다 느립니다. 자료는 외부로 나가지 않습니다.");
         if (!p.fits) notes.push(`이 PC 메모리(${st.memory.total_gb}GB)가 권장(${p.info.min_ram_gb}GB)보다 작습니다.`);
       }
-      if (p.external) notes.push("외부 API 로 보낼 때는 개인정보를 가명으로 바꿔 보냅니다. 사용료가 듭니다.");
+      if (p.external) notes.push("다른 PC 의 LLM 서버로 보낼 때는 개인정보를 가명으로 바꿔 보냅니다.");
       if (p.status.state === "error") notes.push(`지금 상태: ${p.status.message}`);
       mount(body, html`
         <div class="stack">

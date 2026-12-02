@@ -158,9 +158,9 @@ def test_api_keys_stay_ascii_but_codes_may_be_korean(monkeypatch, tmp_path):
     """한글이 섞인 키는 HTTP 헤더를 만들다 죽는다. 접근 코드는 한글도 된다."""
     monkeypatch.setattr(envfile, "ENV_PATH", tmp_path / ".env")
     monkeypatch.setenv("APP_ACCESS_CODE", "")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    monkeypatch.setenv("BATON_LLM_API_KEY", "")
     with pytest.raises(ValueError):
-        envfile.set_value("ANTHROPIC_API_KEY", "sk-한글섞임")
+        envfile.set_value("BATON_LLM_API_KEY", "bl-한글섞임")
     envfile.set_value("APP_ACCESS_CODE", "한글코드")
     assert "APP_ACCESS_CODE=한글코드" in envfile.ENV_PATH.read_text(encoding="utf-8")
 

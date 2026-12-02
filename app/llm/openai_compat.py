@@ -1,10 +1,9 @@
-"""ChatGPT(OpenAI API) · Gemini · OpenAI 호환 서버 어댑터 — /chat/completions (httpx).
+"""직접 띄운 OpenAI 호환 LLM 서버 어댑터 — /chat/completions (httpx).
 
-하나의 어댑터로 OpenAI 와, 같은 형식을 제공하는 곳을 잇는다.
-  - Gemini: Google 의 OpenAI 호환 엔드포인트(generativelanguage.googleapis.com/v1beta/openai)
-  - 내 PC LLM 서버(llm-server/) · Ollama · vLLM · LM Studio · llama.cpp server
-base_url 만 바꾸면 되고, 이 PC 의 서버는 API 키가 없어도 된다. 서버 프로필(server: true)은 external: auto 로 두어
-주소가 이 PC 면 원문 그대로, 다른 PC·인터넷이면 상용 API 처럼 개인정보를 가명처리해 보낸다(app/llm/__init__.py generate).
+  - Baton LLM 서버(llm-server/) · Ollama · vLLM · LM Studio · llama.cpp server
+base_url 만 바꾸면 되고, 이 PC 의 서버는 키가 없어도 된다. 서버 프로필(server: true)은 external: auto 로 두어
+주소가 이 PC 면 원문 그대로, 다른 PC 면 개인정보를 가명처리해 보낸다(app/llm/__init__.py generate).
+외부 상용 AI API 는 잇지 않는다.
 """
 from __future__ import annotations
 
@@ -14,17 +13,17 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from ..settings import ROOT_DIR, get_settings, is_same_pc_url
-from .base import LLM, LLMError, LLMResponse, check_shape, key_status, parse_json, schema_instruction
+from ..settings import FROZEN, HOME_DIR, ROOT_DIR, is_same_pc_url
+from .base import LLM, LLMError, LLMResponse, check_shape, parse_json, schema_instruction
 
 
-MIN_OUTPUT_TOKENS = 4000
 LLM_SERVER_PORTS = range(8100, 8110)  # Baton LLM 서버가 자동으로 고르는 번호(llm-server/server/__main__.py)
-LLM_SERVER_PORT_FILE = ROOT_DIR / "llm-server" / "data" / "port"
+# 같은 PC 의 LLM 서버가 남기는 번호 파일(실행 파일 하나로 켜면 자료 폴더의 llm-server/data — server_proc.DATA_DIR 와 같은 곳)
+LLM_SERVER_PORT_FILE = (HOME_DIR if FROZEN else ROOT_DIR) / "llm-server" / "data" / "port"
 
 
 def _error_body(resp: httpx.Response) -> tuple[str, str]:
-    """오류 응답에서 (메시지, 오류 코드). OpenAI 는 {"error": {...}}, Gemini 는 [{"error": {...}}] 목록으로 준다."""
+    """오류 응답에서 (메시지, 오류 코드). 보통 {"error": {...}}, 서버에 따라 [{"error": {...}}] 목록으로 준다."""
     try:
         body = resp.json()
     except ValueError:
@@ -42,9 +41,7 @@ def _raise_for(resp: httpx.Response, who: str) -> None:
         return
     detail, code = _error_body(resp)
     if resp.status_code == 401:
-        raise LLMError(f"{who} 인증 실패(API 키 확인). {detail}".strip())
-    if resp.status_code == 402 or code == "insufficient_quota":  # Gemini 선불 잔액 소진 · OpenAI 사용 한도 소진
-        raise LLMError(f"{who}: 크레딧(잔액)이 없습니다 — API 콘솔의 결제 화면에서 충전·결제 수단을 확인하세요. {detail}".strip())
+        raise LLMError(f"{who} 인증 실패(서버 키 확인 — 다른 PC 의 서버는 그 서버가 만든 키가 필요합니다). {detail}".strip())
     if resp.status_code == 404:
         raise LLMError(f"{who}: 모델 또는 주소를 찾을 수 없습니다. {detail}")
     if resp.status_code == 429:
@@ -61,32 +58,18 @@ _ping_lock = threading.Lock()
 
 class OpenAILLM(LLM):
     @property
-    def is_openai(self) -> bool:
-        return "api.openai.com" in self.profile.base_url
-
-    @property
-    def is_gemini(self) -> bool:
-        return "generativelanguage.googleapis.com" in self.profile.base_url
-
-    @property
     def who(self) -> str:
-        if self.is_openai:
-            return "OpenAI API"
-        if self.is_gemini:
-            return "Gemini API"
         return f"LLM 서버({self.profile.base_url})"
 
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self.profile.api_key}"} if self.profile.api_key else {}
 
     def status(self) -> dict:
-        # 직접 띄운 서버(kind server)는 다른 PC 에 있어도 오프라인 모드에서 쓴다(폐쇄망의 기관 GPU 서버). 연결은 ping 으로 확인한다.
-        if self.profile.kind == "server":
-            where = "이 PC" if not self.profile.external else "다른 PC"
-            return {"state": "ready", "message": f"{where}의 LLM 서버 {self.profile.base_url} (연결은 호출할 때 확인)"}
-        if get_settings().app.offline:
-            return {"state": "error", "message": "오프라인 모드에서는 외부 API 를 쓰지 않습니다."}
-        return key_status(self.profile)
+        # 직접 띄운 서버는 다른 PC 에 있어도 오프라인 모드에서 쓴다(폐쇄망의 기관 GPU 서버). 연결은 ping 으로 확인한다.
+        if not self.profile.base_url:
+            return {"state": "error", "message": "LLM 서버 주소(base_url)가 없습니다."}
+        where = "이 PC" if not self.profile.external else "다른 PC"
+        return {"state": "ready", "message": f"{where}의 LLM 서버 {self.profile.base_url} (연결은 호출할 때 확인)"}
 
     def list_models(self, timeout: float | httpx.Timeout = 5.0) -> list[dict]:
         """서버가 제공하는 모델 목록(GET /models). 내 PC LLM 서버는 적합성(fit)·용량 같은 덧붙인 정보도 준다."""
@@ -147,11 +130,7 @@ class OpenAILLM(LLM):
             "messages": ([{"role": "system", "content": sys_text}] if sys_text else [])
                         + [{"role": m["role"], "content": m["content"]} for m in messages],
         }
-        # OpenAI 추론 모델은 max_completion_tokens 를, 그 밖의 호환 서버는 max_tokens 를 받는다.
-        limit = max_tokens or self.profile.max_tokens
-        if self.profile.kind == "api":  # 상용 추론 모델은 생각까지 이 한도에 든다 — 쓴 만큼만 값을 내므로 넉넉히 준다
-            limit = max(limit, MIN_OUTPUT_TOKENS)
-        body["max_completion_tokens" if self.is_openai else "max_tokens"] = limit
+        body["max_tokens"] = max_tokens or self.profile.max_tokens
         if self.profile.reasoning_effort:
             body["reasoning_effort"] = self.profile.reasoning_effort
         if self.profile.temperature is not None:
@@ -186,7 +165,7 @@ class OpenAILLM(LLM):
                 raise LLMError("응답이 출력 한도에서 잘렸습니다.")
             data = check_shape(parse_json(text), schema)
         usage = payload.get("usage") or {}
-        details = usage.get("prompt_tokens_details") or {}  # 앞부분이 같으면 저절로 캐시에 맞는다(OpenAI · Gemini)
+        details = usage.get("prompt_tokens_details") or {}  # 앞부분이 같으면 저절로 캐시에 맞는다(vLLM 등 알려 주는 서버만)
         return LLMResponse(
             text=text, data=data, model=payload.get("model") or self.profile.model,
             input_tokens=usage.get("prompt_tokens"), output_tokens=usage.get("completion_tokens"),

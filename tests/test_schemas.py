@@ -1,10 +1,10 @@
-"""AI 에 주는 JSON 형식(스키마)은 Claude·OpenAI 의 structured outputs 가 받는 모양이어야 한다.
+"""AI 에 주는 JSON 형식(스키마)은 JSON 스키마로 답을 묶는 서버(structured outputs)가 받는 모양이어야 한다.
 
-객체마다 additionalProperties: false 가 없으면 Claude 는 400 으로 거절한다(문서 요약·자료 분류가 그렇게 늘 실패했었다).
+객체마다 additionalProperties: false 를 두고, required 는 properties 안의 이름만 쓴다(엄격한 서버는 400 으로 거절한다).
 """
 import pytest
 
-from app.handover import draft, factsheet, qa, review, summarize
+from app.handover import draft, qa, review, summarize
 from app.settings import get_settings
 
 
@@ -19,7 +19,7 @@ def _objects(node, path="$"):
             yield from _objects(v, f"{path}[{i}]")
 
 
-SCHEMAS = {"facts": factsheet.FACTS_SCHEMA, "qa": qa.QA_SCHEMA, "manual": qa.MANUAL_SCHEMA, "manual_local": qa.MANUAL_LOCAL_SCHEMA,
+SCHEMAS = {"qa": qa.QA_SCHEMA, "manual": qa.MANUAL_SCHEMA, "manual_local": qa.MANUAL_LOCAL_SCHEMA,
            "review": review.REVIEW_SCHEMA, "summary": summarize.SUMMARY_SCHEMA, "classify": summarize.CLASSIFY_SCHEMA}
 
 

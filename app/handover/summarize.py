@@ -31,7 +31,7 @@ SUMMARY_SCHEMA = {
         "actions": {"type": "array", "items": {"type": "string"}, "description": "후임자가 할 일(근거 번호 포함)"},
     },
     "required": ["one_line", "points", "actions"],
-    "additionalProperties": False,  # Claude·OpenAI 의 JSON 형식 응답(structured outputs)은 객체마다 이것을 요구한다
+    "additionalProperties": False,  # JSON 스키마로 답을 묶는 서버(structured outputs)는 객체마다 이것을 요구한다
 }
 
 SYSTEM_SUMMARY = """당신은 공공기관 업무 인수인계를 돕는 보조자입니다. 주어진 문서 하나를 후임자가 빨리 파악하도록 요약합니다.

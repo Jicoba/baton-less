@@ -217,15 +217,14 @@ ADDED_COLUMNS = [
     ("handover_revisions", "usage", "JSONB NOT NULL DEFAULT '{}'::jsonb"),
     ("document_files", "converted", "BYTEA"),
     ("llm_calls", "cached_tokens", "INTEGER NOT NULL DEFAULT 0"),
-    ("llm_calls", "cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"),
-    ("llm_calls", "cost_usd", "DOUBLE PRECISION"),
-    ("llm_calls", "from_cache", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("jobs", "meta", "JSONB NOT NULL DEFAULT '{}'::jsonb"),
     ("jobs", "hidden", "BOOLEAN NOT NULL DEFAULT FALSE"),
 ]
 ADDED_INDEXES = ["CREATE INDEX IF NOT EXISTS ix_projects_owner ON projects (owner)"]
 # 열 넓히기(integer → bigint): 2GB 가 넘는 파일(외장 디스크의 동영상 등)도 '제외' 목록에 크기를 남긴다.
 WIDENED_COLUMNS = [("documents", "size", "BIGINT")]
+# 더는 쓰지 않는 테이블: 예전 판이 외부 API 응답(가명처리된 글)을 담아 두던 곳 — 남겨 둘 까닭이 없어 지운다.
+DROPPED_TABLES = ["llm_cache"]
 
 
 def ensure_columns(engine) -> None:
@@ -239,6 +238,8 @@ def ensure_columns(engine) -> None:
                                      "WHERE table_name = :t AND column_name = :c"), {"t": table, "c": column}).scalar()
             if kind == "integer":
                 conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {ddl}"))
+        for table in DROPPED_TABLES:
+            conn.execute(text(f"DROP TABLE IF EXISTS {table}"))
 
 
 def db_info() -> dict:

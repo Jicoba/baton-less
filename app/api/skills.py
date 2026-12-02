@@ -96,7 +96,7 @@ class TryIn(BaseModel):
     text: str = ""            # 고쳐 쓰기를 해 볼 글
     task: str = "qa"          # draft | manual | qa | export
     query: str = ""           # 요청·질문(낱말로 규칙을 고른다)
-    size: str = "api"         # 규칙 글 길이: api(외부 API) · server(문맥이 긴 LLM 서버) · server_small · local(이 PC 작은 모델)
+    size: str = "server"      # 규칙 글 길이: server(문맥이 긴 LLM 서버) · server_small · local(이 PC 작은 모델)
     profile: str = ""         # 실제 프로필로 길이를 정할 때
 
 
@@ -106,7 +106,7 @@ def try_skills(body: TryIn):
     if body.task not in skills.TASKS:
         raise HTTPException(400, "기능을 고르세요.")
     used = skills.pick(body.task, body.query)
-    limit = skills.budget(body.profile) if body.profile else skills.BUDGETS.get(body.size, skills.BUDGETS["api"])
+    limit = skills.budget(body.profile) if body.profile else skills.BUDGETS.get(body.size, skills.BUDGETS["server"])
     return {"used": [s.out() for s in used], "prompt": skills.block(used, limit), "limit": limit,
             "fixed": skills.fix(body.text[:20000], used) if body.text else "",
             "model": llm.model_label(f"{body.profile}:{llm.model_name(body.profile)}") if body.profile else ""}

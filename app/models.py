@@ -158,7 +158,7 @@ class HandoverRevision(Base):
     author: Mapped[str] = mapped_column(String(100), default="")
     comment: Mapped[str] = mapped_column(Text, default="")
     content: Mapped[dict] = mapped_column(JSONB, default=dict)
-    usage: Mapped[dict] = mapped_column(JSONB, default=dict)  # AI 로 만든 버전: 호출 수·토큰·어림 사용료·걸린 초(버전 비교에 보인다)
+    usage: Mapped[dict] = mapped_column(JSONB, default=dict)  # AI 로 만든 버전: 호출 수·토큰·걸린 초(버전 비교에 보인다)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -263,7 +263,7 @@ class AppSetting(Base):
 
 
 class LLMCall(Base):
-    """AI(LLM) 호출 기록 — 관리자 화면 표시와 외부 API 시간당 한도에 쓴다. 보낸 글과 답은 저장하지 않는다."""
+    """AI(LLM) 호출 기록 — 관리자 화면 표시와 다른 PC 의 LLM 서버 시간당 한도에 쓴다. 보낸 글과 답은 저장하지 않는다."""
     __tablename__ = "llm_calls"
     id: Mapped[int] = mapped_column(primary_key=True)
     at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
@@ -278,24 +278,7 @@ class LLMCall(Base):
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     elapsed_ms: Mapped[int] = mapped_column(Integer, default=0)
     pii_replaced: Mapped[int] = mapped_column(Integer, default=0)  # 가명으로 바꿔 보낸 개인정보 수
-    cached_tokens: Mapped[int] = mapped_column(Integer, default=0)       # 입력 중 프롬프트 캐시에서 읽은 토큰
-    cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)  # 입력 중 프롬프트 캐시에 쓴 토큰
-    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)  # 어림 사용료(가격을 모르는 모델은 비움)
-    from_cache: Mapped[bool] = mapped_column(Boolean, default=False)      # 저장한 응답을 재사용(호출하지 않음)
-
-
-class LLMCache(Base):
-    """상용 API 응답 저장(app/llm/cache.py). 키는 가명처리한 요청의 해시, 글도 가명처리된 그대로 — 꺼낼 때 되돌린다."""
-    __tablename__ = "llm_cache"
-    key: Mapped[str] = mapped_column(String(64), primary_key=True)
-    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    profile: Mapped[str] = mapped_column(String(100), default="")
-    model: Mapped[str] = mapped_column(String(200), default="")
-    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)
-    text: Mapped[str] = mapped_column(Text, default="")
-    data: Mapped[dict | list | None] = mapped_column(JSONB, nullable=True)
-    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0)       # 입력 중 서버가 캐시에서 읽은 토큰(알려 주는 서버만)
 
 
 class Job(Base):

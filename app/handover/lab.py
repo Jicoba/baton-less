@@ -30,7 +30,7 @@ def device_of(profile: str) -> str:
     kind = prof.kind
     if kind == "local":
         return "GPU" if llm.get_llm(profile).on_gpu else "CPU"
-    return {"api": "외부 API", "server": "LLM 서버", "none": "규칙"}.get(kind, kind)
+    return {"server": "LLM 서버", "none": "규칙"}.get(kind, kind)
 
 
 def label_of(profile: str) -> str:
@@ -128,7 +128,6 @@ def run(db: Session, project: Project, feature: str, profiles: list[str], params
         ok_calls = [c for c in calls if c.get("ok")]
         in_tok = sum(c.get("input_tokens") or 0 for c in ok_calls)
         out_tok = sum(c.get("output_tokens") or 0 for c in ok_calls)
-        costs = [c["cost_usd"] for c in ok_calls if c.get("cost_usd") is not None]
         ai_ms = sum(c.get("elapsed_ms") or 0 for c in ok_calls)
         runs.append({
             "profile": prof, "label": label_of(prof), "device": device_of(prof),
@@ -137,7 +136,6 @@ def run(db: Session, project: Project, feature: str, profiles: list[str], params
                    "elapsed_ms": ai_ms, "tokens_per_s": round(out_tok / (ai_ms / 1000), 1) if ai_ms and out_tok else None,
                    "pii_replaced": sum(c.get("pii_replaced") or 0 for c in ok_calls),
                    "cached_tokens": sum(c.get("cached_tokens") or 0 for c in ok_calls),
-                   "cost_usd": round(sum(costs), 4) if costs else None,
                    "external": any(c.get("external") for c in ok_calls)},
             "calls": _trim_calls(calls),
         })

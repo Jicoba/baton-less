@@ -3,6 +3,8 @@
 llm-server\\run.bat 을 따로 누르지 않아도 되게, 앱이 같은 일을 뒤에서 한다:
   1. Ollama 가 꺼져 있으면 `ollama serve` 를 켠다(설치돼 있지 않으면 설치 안내를 돌려준다)
   2. llm-server 폴더에서 `uv run baton-llm` 을 창 없이 띄운다(처음에는 패키지를 받느라 1~2분) — 출력은 llm-server/data/server.log
+     실행 파일 하나(Baton-less.exe)로 켰으면 묶음 안의 서버를 `baton.exe llm-server` 로 띄우고, 쓰는 자료(.env · data)는
+     자료 폴더의 llm-server/ 에 둔다(LLM_SERVER_HOME — packaging/baton_entry.py).
 서버는 앱과 따로 도는 프로그램이라 앱을 꺼도 계속 돈다(끄기는 [서버 끄기] 또는 llm-server 의 `baton-llm stop`).
 켤 수 있는 것은 이 PC 에서 연 화면뿐이다(app/api/ai.py 가 can_change_settings 로 막는다).
 """
@@ -18,10 +20,11 @@ from pathlib import Path
 
 import httpx
 
-from ..settings import ROOT_DIR
+from ..settings import FROZEN, HOME_DIR, ROOT_DIR
 
-LLM_DIR = ROOT_DIR / "llm-server"
-DATA_DIR = LLM_DIR / "data"
+LLM_DIR = ROOT_DIR / "llm-server"                            # 서버 코드 · catalog.yaml · 상태 화면(실행 파일이면 묶음 안)
+SERVER_HOME = HOME_DIR / "llm-server" if FROZEN else LLM_DIR  # 서버의 .env · data/(실행 파일이면 자료 폴더 안)
+DATA_DIR = SERVER_HOME / "data"
 LOG_FILE = DATA_DIR / "server.log"
 PORTS = range(8100, 8110)
 OLLAMA_URL = "http://127.0.0.1:11434/api/version"
@@ -93,7 +96,7 @@ def status() -> dict:
     alive = p is not None and p.poll() is None
     out = {"available": LLM_DIR.is_dir(), "running": port is not None, "port": port,
            "starting": port is None and alive, "ollama": bool(_ollama()), "ollama_running": _ollama_running(),
-           "uv": bool(_uv()), "download": OLLAMA_DOWNLOAD}
+           "uv": FROZEN or bool(_uv()), "download": OLLAMA_DOWNLOAD}
     if port is None and p is not None and not alive:  # 켜다가 멈췄으면 까닭을 보인다
         out["error"] = f"서버가 켜지지 않았습니다(종료 코드 {p.returncode})."
         out["log"] = _log_tail()
@@ -112,8 +115,8 @@ def start() -> dict:
         p = _proc["p"]
         if p is not None and p.poll() is None:
             return status()  # 켜는 중
-        uv = _uv()
-        if not uv:
+        uv = None if FROZEN else _uv()
+        if not FROZEN and not uv:
             raise RuntimeError("실행 도구(uv)를 찾지 못했습니다. llm-server 폴더의 run.bat 으로 한 번 켜 주세요.")
         ollama = _ollama()
         if not ollama:
@@ -127,12 +130,17 @@ def start() -> dict:
         if not _ollama_running():
             subprocess.Popen([ollama, "serve"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, **_quiet())
-        if not (LLM_DIR / ".env").exists() and (LLM_DIR / ".env.example").exists():
-            shutil.copyfile(LLM_DIR / ".env.example", LLM_DIR / ".env")
         DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if not (SERVER_HOME / ".env").exists() and (LLM_DIR / ".env.example").exists():
+            shutil.copyfile(LLM_DIR / ".env.example", SERVER_HOME / ".env")
+        if FROZEN:  # 묶음 안의 서버(packaging/baton_entry.py 의 llm-server 명령) — 쓰는 자료는 자료 폴더에
+            env["LLM_SERVER_HOME"] = str(SERVER_HOME)
+            cmd = [sys.executable, "llm-server"]
+        else:
+            cmd = [uv, "run", "baton-llm"]
         log = open(LOG_FILE, "w", encoding="utf-8")  # noqa: SIM115 — 자식 프로세스가 계속 쓴다
         try:
-            _proc["p"] = subprocess.Popen([uv, "run", "baton-llm"], cwd=LLM_DIR, env=env, stdin=subprocess.DEVNULL,
+            _proc["p"] = subprocess.Popen(cmd, cwd=LLM_DIR, env=env, stdin=subprocess.DEVNULL,
                                           stdout=log, stderr=subprocess.STDOUT, **_quiet())
         finally:
             log.close()

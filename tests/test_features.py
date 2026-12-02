@@ -161,7 +161,7 @@ def test_embedding_catalog_and_switch(client):
     keys = {p["key"]: p for p in cat["profiles"]}
     assert {"e5-small", "e5-small-ko", "kosimcse", "kure-v1"} <= set(keys)
     assert keys["kure-v1"]["fit"] in ("ok", "tight", "no") and keys["kure-v1"]["info"]["korean"]
-    assert keys["openai-small"]["kind"] == "api"
+    assert "openai-small" not in keys and all(p["kind"] in ("local", "server", "none") for p in keys.values())  # 외부 상용 API 없음
     assert client.put("/api/admin/embedding", json={"key": "없는모델", "rebuild": False}).status_code == 400
     try:
         switched = client.put("/api/admin/embedding", json={"key": "e5-small", "rebuild": False}).json()

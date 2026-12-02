@@ -2,19 +2,17 @@
 import { api } from "./api.js";
 import { drawer, highlightTerms, html, icon, mount, raw, esc } from "./ui.js";
 
-// 연결 방식은 둘: 외부 LLM API(Claude · ChatGPT · Gemini) · LLM 서버(이 PC 바로 실행 · 이 PC/다른 PC 에서 켠 서버)
-export const KIND_LABEL = { api: "외부 LLM API", server: "LLM 서버", local: "LLM 서버", none: "AI 없이" };
+// 연결 방식: LLM 서버(이 PC 바로 실행 · 이 PC/다른 PC 에서 켠 서버). 외부 상용 AI API 는 쓰지 않는다
+export const KIND_LABEL = { server: "LLM 서버", local: "LLM 서버", none: "AI 없이" };
 
-// 고르는 목록은 모델이 도는 곳으로 묶는다 — 자료가 밖으로 나가는지 · 사용료가 드는지가 다르다
+// 고르는 목록은 모델이 도는 곳으로 묶는다 — 자료가 이 PC 밖으로 나가는지가 다르다
 export const PLACES = {
-  api: { tag: "외부 API", group: "외부 LLM API — 인터넷 · 사용료, 개인정보는 가명으로 바꿔 보냄" },
   pc: { tag: "이 PC", group: "이 PC 에서 도는 LLM — 자료가 밖으로 나가지 않음" },
   remote: { tag: "다른 PC", group: "다른 PC 의 LLM 서버 — 개인정보는 가명으로 바꿔 보냄" },
 };
-/** 모델이 도는 곳: api(외부 API) · pc(이 PC 바로 실행 · 이 PC LLM 서버) · remote(다른 PC LLM 서버) */
+/** 모델이 도는 곳: pc(이 PC 바로 실행 · 이 PC LLM 서버) · remote(다른 PC LLM 서버) */
 export function placeOf(o) {
   if (!o || o.kind === "none") return "";
-  if (o.kind === "api") return "api";
   return o.kind === "local" || /이 PC/.test(o.place || "") ? "pc" : "remote";
 }
 /** 도는 곳 표시(색 · 글자) */

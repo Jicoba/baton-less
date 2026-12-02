@@ -1,4 +1,5 @@
-"""설정: llm-server/.env(없으면 환경변수)와 catalog.yaml. 화면에서 고른 기본 모델은 data/state.json 에 둔다."""
+"""설정: llm-server/.env(없으면 환경변수)와 catalog.yaml. 화면에서 고른 기본 모델은 data/state.json 에 둔다.
+LLM_SERVER_HOME 을 정하면 .env · data/ 는 그 폴더에 둔다(Baton-less.exe 가 묶음 안의 서버를 켤 때 — 묶음 안은 읽기만)."""
 from __future__ import annotations
 
 import json
@@ -7,7 +8,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]  # catalog.yaml · web/
+HOME = Path(os.environ.get("LLM_SERVER_HOME") or ROOT)  # .env · data/
 
 
 def _load_dotenv(path: Path) -> None:
@@ -41,7 +43,7 @@ class Settings:
     allow_oversize: bool = False                 # 메모리 부족 판정 모델도 허용(권하지 않음)
     max_ctx: int = 32768                         # 카탈로그 문맥 길이 상한
     timeout_sec: float = 600.0
-    data_dir: Path = ROOT / "data"
+    data_dir: Path = HOME / "data"
     catalog_path: Path = ROOT / "catalog.yaml"
 
     @property
@@ -50,7 +52,7 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    _load_dotenv(ROOT / ".env")
+    _load_dotenv(HOME / ".env")
     env = os.environ.get
     keys = [k.strip() for k in env("LLM_SERVER_API_KEYS", "").split(",") if k.strip()]
     return Settings(
@@ -60,7 +62,7 @@ def load_settings() -> Settings:
         max_concurrent=max(1, int(env("MAX_CONCURRENT", "1"))), max_queue=max(0, int(env("MAX_QUEUE", "8"))),
         allow_partial=_bool("ALLOW_PARTIAL", True), allow_oversize=_bool("ALLOW_OVERSIZE", False),
         max_ctx=int(env("MAX_CTX", "32768")), timeout_sec=float(env("TIMEOUT_SEC", "600")),
-        data_dir=Path(env("LLM_SERVER_DATA", str(ROOT / "data"))), catalog_path=Path(env("CATALOG_PATH", str(ROOT / "catalog.yaml"))),
+        data_dir=Path(env("LLM_SERVER_DATA", str(HOME / "data"))), catalog_path=Path(env("CATALOG_PATH", str(ROOT / "catalog.yaml"))),
     )
 
 

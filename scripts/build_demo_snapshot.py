@@ -1,14 +1,14 @@
 """데모 스냅샷 만들기: 모의데이터를 처리(추출·청크·벡터)한 결과(demo/snapshot.json.gz)와, 고르면 AI 인수인계서 초안
 (demo/handover_ai.json.gz)을 저장한다.
 
-앱은 첫 실행 때 이 스냅샷을 불러와, 임베딩 모델·AI 모델·API 키가 없어도 데모 화면과 검색·AI 초안을 바로 보여 준다.
+앱은 첫 실행 때 이 스냅샷을 불러와, 임베딩 모델·AI 모델이 없어도 데모 화면과 검색·AI 초안을 바로 보여 준다.
 모의데이터나 추출·청크 규칙을 바꾸면 다시 만든다(AI 초안도 함께 — 자료의 SHA-256 이 다르면 앱이 쓰지 않는다).
 
 사용법:  uv run python scripts/build_demo_snapshot.py                      (활성 임베딩 프로필, 기본 e5-small)
         uv run python scripts/build_demo_snapshot.py --handover exaone3.5-2.4b   (+ 이 PC 모델로 AI 초안)
         LLM_DEVICE=cpu uv run python scripts/build_demo_snapshot.py --handover exaone3.5-2.4b   (일반 업무 PC 와 같은 CPU 기준 — 권장)
         EMBED_ACTIVE=bge-m3 uv run python scripts/build_demo_snapshot.py
-모의데이터는 합성 자료라 상용 API(--handover claude)로 만들어도 된다(실제 업무자료로는 하지 않는다).
+모의데이터는 합성 자료라 다른 PC 의 LLM 서버(--handover mypc)로 만들어도 된다(실제 업무자료로는 하지 않는다).
 """
 from __future__ import annotations
 

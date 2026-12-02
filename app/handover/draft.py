@@ -23,7 +23,7 @@ from ..embed import get_embedder
 from ..models import Chunk, Document, Project
 from ..search import search
 from ..settings import HandoverSectionCfg, get_settings
-from . import factsheet, plan
+from . import plan
 from .classify import KIND_LABELS, ensure_kinds
 from .dates import RECURRENCE_LABEL, display_of, find_dates
 from .dates import supports as date_supports
@@ -818,16 +818,12 @@ def merge_rules(ai: list[dict], rules: list[dict], sec: HandoverSectionCfg) -> l
 
 
 def output_tokens(sec: HandoverSectionCfg, profile_key: str | None = None) -> int | None:
-    """이 PC 모델의 섹션별 출력 토큰: 일정처럼 항목이 많은 섹션은 길게(잘리면 JSON 이 깨진다).
-    상용 API 는 None(프로필의 max_tokens) — 넉넉히 둔다."""
-    prof = get_settings().llm.profiles.get(profile_key or "")
-    if prof is not None and prof.provider != "local" and prof.kind != "server":
-        return None
-    return 3000 if sec.max_items > 15 else 1500  # 이 PC 모델·로컬 서버: 출력 몫만큼 근거를 더 읽는다
+    """섹션별 출력 토큰: 일정처럼 항목이 많은 섹션은 길게(잘리면 JSON 이 깨진다). 출력 몫만큼 근거를 덜 읽는다."""
+    return 3000 if sec.max_items > 15 else 1500
 
 
 def evidence_budget(profile_key: str, out: int = 1500) -> tuple[int, int]:
-    """(근거 글자 수, 근거 개수). 이 PC 모델·로컬 서버(내 PC LLM 서버·Ollama)는 문맥 길이(max_context)에 맞춰 줄인다
+    """(근거 글자 수, 근거 개수). 이 PC 모델·LLM 서버(Baton LLM 서버·Ollama)는 문맥 길이(max_context)에 맞춰 줄인다
     — 서버는 문맥을 넘는 입력의 앞부분(지시문)을 잘라 버리므로 미리 맞춘다."""
     s = get_settings()
     prof = s.llm.profiles.get(profile_key)
@@ -882,33 +878,8 @@ def uses_ai(sec: HandoverSectionCfg, profile: str | None) -> bool:
     return not (sec.cpu == "rules" and prof is not None and prof.provider == "local" and not llm.get_llm(profile).on_gpu)
 
 
-def _write_from_sheet(ctx: Context, sec: HandoverSectionCfg, profile: str, sheet: factsheet.FactSheet, rules: list[dict]) -> SectionResult:
-    """사실표를 읽고 섹션을 쓴다. 문장은 사실표가 아니라 원문 청크로 다시 대조한다(ai_items)."""
-    hints = rules[:30] if sec.builder == "schedule" else []
-    limit = output_tokens(sec, profile)
-    if limit:  # 사실이 많은 섹션은 항목도 많다 — 측정: LLM 서버에서 1500토큰이면 JSON 이 잘렸다
-        limit = max(limit, 3000)
-    try:
-        res = llm.generate(factsheet.write_prompt(sheet, sec, hints), system=skills.system(sheet.system(), "draft", profile)[0],
-                           schema=draft_schema(sec), profile=profile,
-                           task=f"초안·{sec.title}", project_id=ctx.project.id, max_tokens=limit)
-    except llm.LLMUnavailable as e:
-        return SectionResult(sec.key, sec.title, rules, notice=str(e))
-    except llm.LLMError as e:
-        log.warning("섹션 %s AI 작성 실패: %s", sec.key, e)
-        return SectionResult(sec.key, sec.title, rules, notice=f"AI 작성 실패로 규칙 결과를 씁니다: {e}")
-    data = res.data if isinstance(res.data, dict) else {}
-    items = ai_items(data, sheet.evidence, sec)
-    if not items:
-        missing = data.get("missing", "")
-        return SectionResult(sec.key, sec.title, rules,
-                             notice=f"AI 가 사실표에서 항목을 찾지 못했습니다{(': ' + missing) if missing else ''}. 규칙 결과를 보여 줍니다.")
-    return SectionResult(sec.key, sec.title, merge_rules(items, rules, sec), generated_by=f"{res.profile}:{res.model}", notice=res.notice)
-
-
-def build_section(ctx: Context, sec: HandoverSectionCfg, profile: str | None, sheet: factsheet.FactSheet | None = None) -> SectionResult:
-    """섹션 하나: 근거 고르기 → 규칙 항목 → (AI 를 쓰면) AI 항목. AI 가 실패하면 규칙 항목을 쓴다.
-    sheet 가 있으면 원문 대신 사실표로 쓴다. 경량 모델이 실패한 섹션은 원문을 바로 보내고, 쓸 사실이 없으면 플래그십을 부르지 않는다."""
+def build_section(ctx: Context, sec: HandoverSectionCfg, profile: str | None) -> SectionResult:
+    """섹션 하나: 근거 고르기 → 규칙 항목 → (AI 를 쓰면) AI 항목. AI 가 실패하면 규칙 항목을 쓴다."""
     use_ai = uses_ai(sec, profile)
     cfg = get_settings().handover
     # 규칙은 넉넉한 근거로 만들고, AI 에는 문맥에 맞게 고른 근거만 준다(규칙이 인용한 청크를 먼저 — 이 PC 모델은 근거를 4~5개만 읽는다)
@@ -916,11 +887,6 @@ def build_section(ctx: Context, sec: HandoverSectionCfg, profile: str | None, sh
     rules = rule_items(ctx, sec, evidence)
     if not use_ai:
         return SectionResult(sec.key, sec.title, rules)
-    part = sheet.sections.get(sec.key) if sheet else None
-    if part is not None and not part.failed:
-        if part.facts:
-            return _write_from_sheet(ctx, sec, profile, sheet, rules)
-        return SectionResult(sec.key, sec.title, rules, notice="경량 모델이 자료에서 이 항목의 사실을 찾지 못해 규칙 결과를 보여 줍니다.")
     chars, count = evidence_budget(profile, output_tokens(sec, profile) or 1500)
     system, _used = skills.system(SYSTEM_DRAFT_LINES if draft_format(sec, profile) == "lines" else SYSTEM_DRAFT, "draft", profile)
     if _used and profile_is_small(profile):  # 작성 규칙도 문맥을 쓴다 — 짧은 문맥이면 근거 몫에서 뺀다
@@ -1003,12 +969,8 @@ def make_context(db: Session, project: Project, info: dict) -> Context:
 
 
 def generate(db: Session, project: Project, info: dict, profile: str | None = None, keys: list[str] | None = None,
-             progress=None, fresh: bool = False) -> list[SectionResult]:
-    """초안을 만든다. profile: 쓸 LLM(None 이면 기능별 설정 — llm.task_key('draft'), 'none' 이면 규칙만). keys 를 주면 그 섹션만.
-    fresh: 같은 요청이어도 저장한 응답을 쓰지 않고 AI 를 새로 부른다."""
-    if fresh:
-        with llm.no_cache():
-            return generate(db, project, info, profile, keys, progress)
+             progress=None) -> list[SectionResult]:
+    """초안을 만든다. profile: 쓸 LLM(None 이면 기능별 설정 — llm.task_key('draft'), 'none' 이면 규칙만). keys 를 주면 그 섹션만."""
     progress = progress or (lambda p, m: None)
     profile = llm.task_key("draft") if profile is None else profile
     if profile != "none" and get_settings().llm.profiles.get(profile) is None:
@@ -1020,15 +982,9 @@ def generate(db: Session, project: Project, info: dict, profile: str | None = No
     # 섹션을 고르면 지금 꺼져 있어도 만든다(내용에 남아 있는 섹션만 다시 만들기)
     sections = [s for s in plan.all_sections(project) if s.key in keys] if keys else plan.resolve(db, project)
     keep_empty = {s.key for s in sections if s.core} | plan.explicitly_on(project) | set(keys or [])
-    kind = get_settings().llm.profiles[profile].kind if profile != "none" else "none"
     results: list[SectionResult | None] = [None] * len(sections)
     done = [0]
-    sheet = None
-    ai_sections = [s for s in sections if uses_ai(s, profile)]
-    if ai_sections and factsheet.enabled(profile):
-        progress(0.08, "경량 모델로 사실 뽑는 중")
-        sheet = factsheet.build(ctx, ai_sections, profile, info_text(info), progress)
-    start = 0.28 if sheet else 0.08
+    start = 0.08
 
     def run(i: int) -> None:
         sec = sections[i]
@@ -1037,7 +993,7 @@ def generate(db: Session, project: Project, info: dict, profile: str | None = No
         local = SessionLocal()
         try:
             sub = replace(ctx, db=local)
-            results[i] = build_section(sub, sec, profile, sheet)
+            results[i] = build_section(sub, sec, profile)
         finally:
             local.close()
         done[0] += 1
@@ -1045,16 +1001,8 @@ def generate(db: Session, project: Project, info: dict, profile: str | None = No
                  + (" — AI" if uses_ai(sec, profile) else ""))
 
     progress(start, f"초안 작성 중: {sections[0].title}" if sections else "초안 작성 중")
-    if kind == "api":  # 외부 API 는 섹션을 함께 보낸다(이 PC 모델은 한 번에 하나씩)
-        order = list(range(len(sections)))
-        if sheet and ai_sections:  # 캐시는 첫 응답이 시작돼야 읽힌다 — 첫 AI 섹션을 먼저 끝내야 나머지가 앞부분을 다시 쓰지 않고 읽는다
-            first = sections.index(ai_sections[0])
-            run(first)
-            order.remove(first)
-        llm.pool_map(run, order, 3)
-    else:
-        for i in range(len(sections)):
-            run(i)
+    for i in range(len(sections)):  # 이 PC 모델·LLM 서버는 한 번에 하나씩(서버가 동시 실행을 막는다)
+        run(i)
     out = [r for r in results if r is not None]
     dedupe_across(out, sections)
     out = [r for r in out if r.items or r.key in keep_empty]  # 추천으로 켠 섹션은 항목이 없으면 뺀다

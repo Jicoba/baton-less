@@ -1,6 +1,6 @@
 """작성 규칙(스킬): 기관의 문서 작성 규칙을 SKILL.md 한 장으로 적어 두면 AI 기능이 그 규칙대로 쓴다.
 
-SKILL.md 는 머리말(--- 사이, YAML) + 본문(마크다운)이다. 머리말의 name · description 은 Claude 스킬과 같고, 나머지는 이 앱의 덧붙임이다.
+SKILL.md 는 머리말(--- 사이, YAML) + 본문(마크다운)이다. 머리말의 name · description 은 널리 쓰는 에이전트 스킬 형식과 같고, 나머지는 이 앱의 덧붙임이다.
 
     ---
     name: 공문서 보고서 작성 규칙
@@ -41,7 +41,7 @@ USER_KEY, ENABLED_KEY = "skills.user", "skills.enabled"
 MAX_TEXT, MAX_USER = 20000, 30
 TASKS = {"draft": "인수인계서 초안", "manual": "업무매뉴얼", "qa": "질의응답·도우미", "export": "한글·마크다운 내려받기"}
 # AI 에게 줄 규칙 글의 길이 한도(글자). 작은 모델은 입력이 길면 지시를 놓치고 근거를 덜 읽는다
-BUDGETS = {"api": 3500, "server": 1800, "server_small": 900, "local": 600}
+BUDGETS = {"server": 1800, "server_small": 900, "local": 600}
 # 머리말에 'JSON' 같은 형식 이름을 넣지 않는다 — 작은 모델(EXAONE 2.4B)은 줄 글로 답할 자리에서도 그 말을 보고 JSON 으로 감쌌다(측정)
 HEAD = ("[작성 규칙] 아래 규칙은 글의 표현(끝맺음 · 표기 · 짜임)에만 씁니다. 답하는 형식과 근거 번호([E1]) 붙이기는 위 지시를 그대로 따르고, "
         "규칙을 지키려고 근거에 없는 내용을 더하지 않습니다.")
@@ -257,9 +257,7 @@ def budget(profile_key: str | None) -> int:
         return 0
     if prof.provider == "local":
         return BUDGETS["local"]
-    if prof.kind == "server":
-        return BUDGETS["server"] if prof.max_context >= 12000 else BUDGETS["server_small"]
-    return BUDGETS["api"]
+    return BUDGETS["server"] if prof.max_context >= 12000 else BUDGETS["server_small"]
 
 
 def block(skills: list[Skill], limit: int) -> str:
@@ -290,7 +288,7 @@ def block(skills: list[Skill], limit: int) -> str:
 
 
 def system(base: str, task: str, profile_key: str | None, query: str = "") -> tuple[str, list[Skill]]:
-    """시스템 지시에 이 기능의 작성 규칙을 덧붙인다. 규칙은 끝에 둔다 — 앞부분이 같아야 상용 API 의 프롬프트 캐시가 맞는다."""
+    """시스템 지시에 이 기능의 작성 규칙을 덧붙인다. 규칙은 끝에 둔다 — 앞부분이 같아야 서버·이 PC 모델의 앞부분 캐시가 맞는다."""
     skills = pick(task, query)
     extra = block(skills, budget(profile_key))
     return (f"{base}\n\n{extra}" if extra else base), skills

@@ -18,7 +18,7 @@ import secrets
 import socket
 import sys
 
-from .config import ROOT
+from .config import HOME
 
 
 def _is_loopback(host: str) -> bool:
@@ -29,7 +29,8 @@ def _is_loopback(host: str) -> bool:
 
 
 def new_key() -> str:
-    env = ROOT / ".env"
+    env = HOME / ".env"
+    env.parent.mkdir(parents=True, exist_ok=True)
     key = "bl-" + secrets.token_urlsafe(32)
     lines = env.read_text(encoding="utf-8-sig").splitlines() if env.exists() else []
     out, done = [], False

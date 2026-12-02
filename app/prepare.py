@@ -1,7 +1,8 @@
 """처음 실행 때 모델을 이 폴더 안에 미리 받아 둔다: 인터넷이 되는 PC 에서 run.bat 한 번이면 폴더째 옮겨도 인터넷 없이 켜지게.
+실행 파일 하나(Baton-less.exe)로 켰으면 그 옆의 자료 폴더(Baton-less-data)에 받는다 — 실행 파일과 그 폴더를 함께 옮기면 된다.
 
 뒤에서 받으므로 화면은 그동안에도 쓸 수 있다. 창을 닫으면 다음 실행 때 이어서 받고, 메모리·디스크가 모자라면 그 모델은 건너뛴다.
-run.bat · run.sh 로 켰을 때만 돈다(웹 체험판·컨테이너·시험에서는 돌지 않는다). 끄려면 .env 의 PREPARE_MODELS=false.
+run.bat · run.sh · Baton-less.exe 로 켰을 때만 돈다(웹 체험판·컨테이너·시험에서는 돌지 않는다). 끄려면 .env 의 PREPARE_MODELS=false.
 
 지금 어떻게 실행 중인지(run_status)도 여기서 만든다 — 검은 창과 [AI 설정] > 이 PC 진단이 같은 글을 보여 준다.
 """
@@ -18,7 +19,7 @@ from . import hf, llm, ocr
 from .embed import OnnxEmbedder, get_embedder
 from .embed_catalog import memory
 from .llm.local import LocalLLM, runtime_info
-from .settings import ROOT_DIR, get_settings
+from .settings import FROZEN, HOME_DIR, LAUNCHER, ROOT_DIR, get_settings
 
 log = logging.getLogger(__name__)
 
@@ -137,13 +138,17 @@ def run_items(items: list[Item], say: Callable[[str], None] = _say) -> None:
     missing = [it.label for it in items if it.required and it.state != "done"]
     if not missing and folder_ready():
         say("")
-        say("[준비 끝] 이제 이 폴더만으로 인터넷 없이 켜집니다.")
-        say("          인터넷이 없는 PC 로 옮기려면 이 창을 닫고 폴더째 복사한 뒤, 그 PC 에서 run.bat 을 누르세요.")
+        if FROZEN:
+            say(f"[준비 끝] 이제 {LAUNCHER} 와 옆의 {HOME_DIR.name} 폴더만으로 인터넷 없이 켜집니다.")
+            say(f"          인터넷이 없는 PC 로 옮기려면 이 창을 닫고 둘을 함께 복사한 뒤, 그 PC 에서 {LAUNCHER} 를 누르세요.")
+        else:
+            say("[준비 끝] 이제 이 폴더만으로 인터넷 없이 켜집니다.")
+            say("          인터넷이 없는 PC 로 옮기려면 이 창을 닫고 폴더째 복사한 뒤, 그 PC 에서 run.bat 을 누르세요.")
         say("")
 
 
 def start() -> None:
-    """뒤에서 받기 시작한다(run.bat · run.sh 로 켰을 때만 부른다)."""
+    """뒤에서 받기 시작한다(run.bat · run.sh · Baton-less.exe 로 켰을 때만 부른다)."""
     global _items, _thread
     s = get_settings()
     if s.app.offline or not s.app.prepare_models or (_thread and _thread.is_alive()):
@@ -164,30 +169,33 @@ def summary() -> dict:
 
 
 def folder_ready() -> bool:
-    """실행 도구·파이썬·패키지가 이 폴더 안에 있는가(run.bat 이 다 받으면 표시를 남긴다)."""
-    return (ROOT_DIR / "runtime" / "ready.txt").exists()
+    """실행 도구·파이썬·패키지가 이 폴더 안에 있는가(run.bat 이 다 받으면 표시를 남긴다). 실행 파일 하나면 늘 들어 있다."""
+    return FROZEN or (ROOT_DIR / "runtime" / "ready.txt").exists()
 
 
 def _internet(offline: bool) -> dict:
     why = os.environ.get("BATON_NET", "")
     if offline:
-        text = {"forced": "쓰지 않음 — run.bat offline 으로 켰습니다.",
-                "blocked": "연결되지 않음 — 그래서 오프라인으로 실행합니다. 외부 AI API 와 모델 내려받기만 쓰지 않고, 나머지 기능은 그대로입니다."
+        text = {"forced": f"쓰지 않음 — {LAUNCHER} offline 으로 켰습니다.",
+                "blocked": "연결되지 않음 — 그래서 오프라인으로 실행합니다. 모델 내려받기만 쓰지 않고, 나머지 기능은 그대로입니다."
                 }.get(why, "쓰지 않음 — 설정(OFFLINE=true)입니다.")
         return {"key": "internet", "label": "인터넷", "ok": why != "blocked", "text": text}
     if why == "partial":
-        return {"key": "internet", "label": "인터넷", "ok": True, "text": "일부만 연결됨 — 패키지 저장소는 막혀 있지만 외부 AI API 와 모델 내려받기는 됩니다."}
-    return {"key": "internet", "label": "인터넷", "ok": True, "text": "연결됨 — 외부 AI API 와 모델 내려받기를 쓸 수 있습니다."}
+        return {"key": "internet", "label": "인터넷", "ok": True, "text": "일부만 연결됨 — 패키지 저장소는 막혀 있지만 모델 내려받기는 됩니다."}
+    return {"key": "internet", "label": "인터넷", "ok": True, "text": "연결됨 — 모델 내려받기를 쓸 수 있습니다. 자료는 외부 AI 회사로 보내지 않습니다."}
 
 
 def _device() -> dict:
     rt = runtime_info()
     if rt["gpu"]:
         text, ok = "NVIDIA GPU — 이 PC 에서 돌리는 AI 모델이 CPU 보다 빠릅니다.", True
+    elif FROZEN:
+        text, ok = ("CPU — 실행 파일(Baton-less.exe)은 CPU 로 돕니다. GPU 가 있는 PC 는 [AI 설정 → LLM 서버]로 더 큰 모델을 "
+                    "GPU 에서 돌릴 수 있습니다."), True
     elif os.environ.get("BATON_GPU") == "failed":
         text, ok = "CPU — GPU 판 실행 도구를 준비하지 못했습니다. 기능은 같고, 이 PC 에서 돌리는 AI 만 더 오래 걸립니다.", False
     elif os.environ.get("BATON_DEVICE") == "cpu":
-        text, ok = "CPU — run.bat cpu 로 켰습니다.", True
+        text, ok = f"CPU — {LAUNCHER} cpu 로 켰습니다.", True
     else:
         text, ok = "CPU — NVIDIA GPU 가 없습니다. 기능은 같고, 이 PC 에서 돌리는 AI 만 더 오래 걸립니다.", True
     return {"key": "device", "label": "처리 장치", "ok": ok, "text": text}
@@ -213,15 +221,18 @@ def _ai() -> dict:
 def _folder(offline: bool) -> dict | None:
     if not folder_ready():
         return None  # uv run baton 으로 직접 켠 경우
+    label = "자료 폴더" if FROZEN else "이 폴더"
+    move = f"{LAUNCHER} 와 옆의 {HOME_DIR.name} 폴더를 함께 옮겨도" if FROZEN else "폴더째 옮겨도"
     need = [i.label for i in (_embed_item(), _ocr_item()) if i]
     if not need:
-        return {"key": "folder", "label": "이 폴더", "ok": True, "text": "실행에 필요한 것이 모두 들어 있습니다. 폴더째 옮겨도 인터넷 없이 켜집니다."}
+        where = f" 자료 폴더: {HOME_DIR}" if FROZEN else ""
+        return {"key": "folder", "label": label, "ok": True, "text": f"실행에 필요한 것이 모두 들어 있습니다. {move} 인터넷 없이 켜집니다.{where}"}
     if offline:
-        return {"key": "folder", "label": "이 폴더", "ok": False,
-                "text": f"{', '.join(need)} 이(가) 없습니다. 인터넷이 되는 PC 에서 run.bat 으로 [준비 끝]이 나올 때까지 켜 두었다가 다시 옮기세요."}
+        return {"key": "folder", "label": label, "ok": False,
+                "text": f"{', '.join(need)} 이(가) 없습니다. 인터넷이 되는 PC 에서 {LAUNCHER} 로 [준비 끝]이 나올 때까지 켜 두었다가 다시 옮기세요."}
     if not get_settings().app.prepare_models:
-        return {"key": "folder", "label": "이 폴더", "ok": True, "text": f"{', '.join(need)} 은(는) 처음 쓸 때 받습니다(PREPARE_MODELS=false)."}
-    return {"key": "folder", "label": "이 폴더", "ok": True, "text": f"{', '.join(need)} 등을 뒤에서 받습니다. 다 받으면 창에 [준비 끝]이 나옵니다."}
+        return {"key": "folder", "label": label, "ok": True, "text": f"{', '.join(need)} 은(는) 처음 쓸 때 받습니다(PREPARE_MODELS=false)."}
+    return {"key": "folder", "label": label, "ok": True, "text": f"{', '.join(need)} 등을 뒤에서 받습니다. 다 받으면 창에 [준비 끝]이 나옵니다."}
 
 
 def run_status() -> list[dict]:

@@ -80,11 +80,11 @@ def test_pick_and_prompt_block_by_model_size():
     assert skills.pick("export", "", [u]) == []
     small = skills.block([s], skills.BUDGETS["local"])
     assert len(small) <= skills.BUDGETS["local"] and small.startswith(skills.HEAD) and "예) " in small and "## 표" not in small
-    big = skills.block([s], skills.BUDGETS["api"])
+    big = skills.block([s], skills.BUDGETS["server"])
     assert "## 표" in big and s.description in big  # 큰 모델에는 본문 그대로
     assert skills.block([s], 0) == "" and skills.budget("none") == 0
-    assert skills.budget("claude") == skills.BUDGETS["api"] and skills.budget("gemma3-1b") == skills.BUDGETS["local"]
-    sys, used = skills.system("기본 지시", "qa", "claude", "보고서 초안")
+    assert skills.budget("mypc") == skills.BUDGETS["server"] and skills.budget("gemma3-1b") == skills.BUDGETS["local"]
+    sys, used = skills.system("기본 지시", "qa", "mypc", "보고서 초안")
     assert sys.startswith("기본 지시\n\n[작성 규칙]") and [x.slug for x in used] == ["report-style"]
     assert skills.system("기본 지시", "qa", "none", "보고서 초안")[0] == "기본 지시"  # AI 없음 — 지시에 붙일 것이 없다
 

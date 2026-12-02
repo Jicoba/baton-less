@@ -1,4 +1,4 @@
-// ④ 인수인계서: 초안 만들기(규칙 · LLM 서버 · 외부 LLM API) → 항목 검토·수정(출처 확인) → 승인 → 후임자에게 게시
+// ④ 인수인계서: 초안 만들기(규칙 · LLM 서버) → 항목 검토·수정(출처 확인) → 승인 → 후임자에게 게시
 //    → 버전 기록(비교·복원) → 내려받기(한글 HWPX · 마크다운). 섹션마다 AI 검토(출처 대조 제안),
 //    같은 망의 다른 PC 에서 새 버전을 저장하면 알려 준다(덮어쓰기는 서버가 base_version 으로 막는다).
 //    화면: 왼쪽 섹션 목록 + 오른쪽은 한 번에 하나(한눈에 보기 · 확인할 곳 · 섹션 하나) — 내용은 유형에 맞게(달력·표·명함·폴더).
@@ -873,7 +873,6 @@ export async function render(main, { project, refreshNav, query, saved, keepView
           <details><summary class="small">인계·인수 정보</summary>
             <div class="info-grid" style="margin-top:8px">${INFO.map(([k, l]) => html`<div class="field"><label>${l}</label><input class="input" data-ginfo="${k}" value="${info[k] || ""}" type="${k === "date" ? "date" : "text"}"></div>`)}</div></details>`}
         ${h.exists ? html`<label class="check small"><input type="checkbox" id="gen-keep" checked> 고치거나 확인한 항목은 그대로 두기</label>
-          <label class="check small" title="같은 자료·같은 AI 면 저장한 응답을 다시 써서 사용료가 들지 않습니다. 다른 결과를 받아 보려면 켜세요."><input type="checkbox" id="gen-fresh"> 상용 API 를 새로 부르기(사용료가 다시 듭니다)</label>
           <div class="notice small">지금 내용은 버전 기록에 남아 있어 언제든 복원할 수 있습니다. AI 를 고르면 자동 정리한 초안이 먼저 나오고, AI 가 다듬는 사이에도 검토할 수 있습니다.</div>` : ""}
         <div class="foot"><button type="button" class="btn" id="gen-cancel">취소</button><button class="btn primary">만들기</button></div>
       </form>`);
@@ -881,10 +880,9 @@ export async function render(main, { project, refreshNav, query, saved, keepView
         const v = $("#gen-ai", body).value || opts.tasks?.draft || opts.active;  // 비우면 기능별 AI(초안) → 지금 쓰는 AI
         const o = opts.options.find((x) => x.key === v);
         const txt = !picksAI($("#gen-ai", body).value, opts, "draft") || !o || o.kind === "none" ? "자료에서 찾은 문장·표·날짜·연락처를 그대로 정리합니다(몇 초 · AI 없이)."
-          : o.kind === "api" ? "외부 API 로는 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 답에서 되돌립니다. 섹션을 함께 보내 1분 안팎 걸립니다(사용료 발생)."
-            : o.kind === "local" ? "이 PC 에서 실행합니다(자료가 밖으로 나가지 않음). CPU 는 섹션마다 약 1분, GPU 는 10~20초 걸립니다. 처음이면 모델을 내려받습니다."
-              : o.external ? "다른 PC 의 LLM 서버로 보냅니다. 외부 API 처럼 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 답에서 되돌립니다(섹션마다 몇 초~십여 초)."
-                : "이 PC 의 LLM 서버(GPU)로 보냅니다. 자료가 이 PC 밖으로 나가지 않습니다(섹션마다 몇 초~십여 초).";
+          : o.kind === "local" ? "이 PC 에서 실행합니다(자료가 밖으로 나가지 않음). CPU 는 섹션마다 약 1분, GPU 는 10~20초 걸립니다. 처음이면 모델을 내려받습니다."
+            : o.external ? "다른 PC 의 LLM 서버로 보냅니다. 개인정보를 [인물1] 같은 가명으로 바꿔 보내고 답에서 되돌립니다(섹션마다 몇 초~십여 초)."
+              : "이 PC 의 LLM 서버(GPU)로 보냅니다. 자료가 이 PC 밖으로 나가지 않습니다(섹션마다 몇 초~십여 초).";
         $("#gen-ai-note", body).textContent = txt;
       };
       $("#gen-ai", body).onchange = note;
@@ -903,7 +901,7 @@ export async function render(main, { project, refreshNav, query, saved, keepView
         dirty = false;  // 앞에서 '버리고 다시 만들기'에 동의했다 — 끝나면 결과를 불러온다(그사이 고치면 다시 수정 상태가 된다)
         try {
           const r = await api.post(`/projects/${pid}/handover/generate`, { profile: $("#gen-ai", body).value || null,
-            sections: all ? [] : keys, info, author: reviewer(), keep_edits: $("#gen-keep", body)?.checked ?? true, fresh: $("#gen-fresh", body)?.checked ?? false });
+            sections: all ? [] : keys, info, author: reviewer(), keep_edits: $("#gen-keep", body)?.checked ?? true });
           follow(r.job);
         } catch (err) { toast(err.message, true); }
       };

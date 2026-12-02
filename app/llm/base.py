@@ -1,4 +1,4 @@
-"""LLM 공통 인터페이스. 모든 모델 어댑터(Claude · ChatGPT · 이 PC 모델)는 같은 generate() 를 제공한다.
+"""LLM 공통 인터페이스. 모든 모델 어댑터(LLM 서버 · 이 PC 모델)는 같은 generate() 를 제공한다.
 
 업무 코드는 어댑터를 직접 부르지 않고 app.llm.generate() 를 거친다(모델 선택·폴백·개인정보 가명처리·호출 기록).
 """
@@ -12,25 +12,6 @@ from ..settings import LLMProfile
 
 # 대화 메시지: {"role": "user" | "assistant", "content": "..."}
 Message = dict
-KEY_LABEL = {"ANTHROPIC_API_KEY": "Claude", "OPENAI_API_KEY": "ChatGPT", "GEMINI_API_KEY": "Gemini"}
-
-
-def key_status(profile: LLMProfile) -> dict:
-    """외부 API 프로필의 키 상태: 내 키 · 제공 키(app/keybox.py) · 없음."""
-    from .. import keybox
-
-    if not profile.api_key_env:
-        return {"state": "ready", "message": "API 키 없이 연결"}
-    if keybox.in_use(profile.api_key_env):
-        info = keybox.info()
-        if profile.api_key_env in info["no_credit"]:
-            usable = " · ".join(KEY_LABEL.get(n, n) for n in info["usable"]) or "없음"
-            return {"state": "error", "provided": True,
-                    "message": f"운영자 제공 키의 크레딧이 없어 지금은 쓸 수 없습니다 — 제공 키로는 {usable} 만 됩니다(내 API 키를 넣으면 이 API 도 씀)."}
-        return {"state": "ready", "message": f"제공 키 사용 중({info['until']} 까지)", "provided": True}
-    if profile.api_key:
-        return {"state": "ready", "message": "API 키 있음(연결은 호출할 때 확인)"}
-    return {"state": "error", "message": f"API 키가 없습니다 — 키를 넣거나 제공 키 코드(제공키_코드.txt)를 넣으세요({profile.api_key_env})."}
 
 
 class LLMError(Exception):
@@ -48,8 +29,7 @@ class LLMResponse:
     data: dict | list | None = None   # schema 를 주었을 때 해석한 JSON
     input_tokens: int | None = None
     output_tokens: int | None = None
-    cached_tokens: int = 0            # input_tokens 중 프롬프트 캐시에서 읽은 토큰(input_tokens 는 늘 입력 전체)
-    cache_write_tokens: int = 0       # input_tokens 중 프롬프트 캐시에 쓴 토큰
+    cached_tokens: int = 0            # input_tokens 중 서버가 캐시에서 읽은 토큰(input_tokens 는 늘 입력 전체)
     stop_reason: str | None = None
     elapsed_ms: int = 0
     extra: dict = field(default_factory=dict)
