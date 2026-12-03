@@ -41,7 +41,7 @@ class AIRequired(Exception):
 
     def __init__(self, feature: str, reason: str):
         label, _, alt = FEATURES.get(feature, (feature, feature, ""))
-        super().__init__(f"{label} 기능은 쓸 수 있는 AI 가 연결되어야 합니다 — {reason.rstrip('. ')}. [AI 설정]에서 AI 를 연결하세요."
+        super().__init__(f"{label} 기능은 쓸 수 있는 AI 가 연결되어야 합니다 — {reason.rstrip('. ')}. [설정 → AI]에서 AI 를 연결하세요."
                          + (f" {alt}" if alt else ""))
         self.feature = feature
         self.reason = reason

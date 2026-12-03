@@ -17,7 +17,7 @@ def extract_image(data: bytes, ocr: OcrReader | None) -> ExtractResult:
     from PIL import Image, ImageSequence
 
     if ocr is None:
-        raise NeedsOcr("그림 파일입니다. OCR 을 켜면 글자를 읽습니다(AI 설정 → 이 PC 진단).")
+        raise NeedsOcr("그림 파일입니다. OCR 을 켜면 글자를 읽습니다(설정 → 이 PC).")
     try:
         img = Image.open(io.BytesIO(data))
         frames = [f.copy() for f in islice(ImageSequence.Iterator(img), MAX_FRAMES)]

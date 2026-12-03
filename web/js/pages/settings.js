@@ -1,12 +1,17 @@
-// AI 설정: 쓸 AI 를 고른다 — AI 없이(규칙) · LLM 서버. 외부 상용 AI API 는 쓰지 않는다(자료는 이 PC 나 직접 띄운 서버에서만).
-//   LLM 서버는 모델이 도는 곳으로 다시 나눈다: 이 PC 바로 실행(설치 없이 ONNX, provider local) · 이 PC 에서 켠 LLM 서버 · 다른 PC 의 LLM 서버.
-//   맨 위에 AI 기능별로 지금 쓸 수 있는지(못 쓰면 이유)를 보여 주고, 서버 주소·키·모델을 넣으면 바로 다시 판정한다.
-//   LLM 서버가 다른 PC 면(주소가 127.0.0.1 이 아니면) 개인정보를 가명처리해 보낸다(config.yaml mypc.external: auto).
-//   그 아래 '이 PC 진단'은 CPU·메모리·GPU·디스크로 검색 모델·OCR·글쓰기 AI 를 권하고, OCR 엔진을 고르고 받는다(app/sysinfo.py).
+// 설정: 한곳에서 보고 바꾼다 — AI · LLM 서버 · 이 PC · 앱(탭, 주소 /settings?tab=…).
+//   AI: 쓸 AI 를 고른다 — AI 없이(규칙) · LLM 서버. 외부 상용 AI API 는 쓰지 않는다(자료는 이 PC 나 직접 띄운 서버에서만).
+//     LLM 서버는 모델이 도는 곳으로 다시 나눈다: 이 PC 바로 실행(설치 없이 ONNX, provider local) · 이 PC 에서 켠 LLM 서버 · 다른 PC 의 LLM 서버.
+//     맨 위에 AI 기능별로 지금 쓸 수 있는지(못 쓰면 이유)를 보여 주고, 서버 주소·키·모델을 넣으면 바로 다시 판정한다.
+//     LLM 서버가 다른 PC 면(주소가 127.0.0.1 이 아니면) 개인정보를 가명처리해 보낸다(config.yaml mypc.external: auto).
+//   LLM 서버: 이 PC 의 서버를 켜고 모델을 받고·불러오고·시험한다(settings_server.js).
+//   이 PC: CPU·메모리·GPU·디스크로 검색 모델·OCR·글쓰기 AI 를 권하고, OCR 엔진을 고르고 받는다(app/sysinfo.py).
+//   앱: 실행 상태 · 같은 망 공유 · 자료 폴더 · 화면(settings_app.js).
 import { api, waitJob } from "../api.js";
 import { PLACES, aiChanged, byPlace, placeChip, placeOf } from "../ai.js";
-import { $, $$, fmtNum, html, icon, mount, progressBar, toast } from "../ui.js";
-import { go } from "../nav.js";
+import { $, $$, fmtNum, html, icon, mount, pageChip, progressBar, toast } from "../ui.js";
+import { go, setUrl } from "../nav.js";
+import { renderApp } from "./settings_app.js";
+import { renderServer } from "./settings_server.js";
 
 const MODES = [
   ["none", "off", "AI 없이", "규칙 기능만 씁니다. 모델·인터넷이 없어도 규칙 초안·검색·달력·개인정보는 그대로 동작하고, AI 기능은 '제한'으로 막습니다."],
@@ -21,8 +26,46 @@ const WHERE = [
 const FIT = { gpu: ["ok", "GPU 전부"], partial: ["warn", "일부 CPU"], no: ["fail", "메모리 부족"], unknown: ["muted", "알 수 없음"] };
 const mb = (n) => (n >= 1000 ? `${(n / 1024).toFixed(1)}GB` : `${fmtNum(n)}MB`);
 const SAME_PC_URL = "http://127.0.0.1:8100/v1";
+const TABS = [["ai", "AI"], ["server", "LLM 서버"], ["pc", "이 PC"], ["app", "앱"]];
 
-export async function render(main) {
+export async function render(main, ctx = {}) {
+  const query = ctx.query || new URLSearchParams(location.search);
+  let tab = TABS.some(([k]) => k === query.get("tab")) ? query.get("tab") : "ai";
+  if (ctx.saved?.tab && !query.get("tab")) tab = ctx.saved.tab;
+  ctx.keepView?.(() => ({ tab }));
+  mount(main, html`
+    <div class="page-head"><div>${pageChip("settings")}<h1>설정</h1>
+      <p class="sub">쓸 AI 와 이 PC 의 LLM 서버, PC 사양·OCR, 앱의 실행 상태·같은 망 공유·자료 폴더를 한곳에서 보고 바꿉니다.</p></div></div>
+    <nav class="tabbar" id="set-tabs" role="tablist">${TABS.map(([k, l]) => html`<button role="tab" data-tab="${k}" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}">${l}</button>`)}</nav>
+    <div id="set-body"></div>`);
+  let cleanup = null;
+  let seq = 0;
+  const views = { ai: (box) => renderAI(box, "ai", show), pc: (box) => renderAI(box, "pc", show), server: (box) => renderServer(box), app: (box) => renderApp(box) };
+
+  async function show(next) {
+    const my = ++seq;
+    tab = next;
+    setUrl(next === "ai" ? "/settings" : `/settings?tab=${next}`);
+    $$("#set-tabs button").forEach((b) => { b.classList.toggle("on", b.dataset.tab === next); b.setAttribute("aria-selected", b.dataset.tab === next); });
+    if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
+    const box = $("#set-body");
+    mount(box, html`<div class="loading">불러오는 중…</div>`);
+    try {
+      const done = (await views[next](box)) || null;
+      if (my !== seq) { try { done?.(); } catch { /* 무시 */ } return; }
+      cleanup = done;
+    } catch (err) {
+      if (my === seq) mount(box, html`<div class="notice fail">${err.message}</div>`);
+    }
+  }
+
+  $$("#set-tabs button").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+  await show(tab);
+  return () => { seq++; if (cleanup) cleanup(); };
+}
+
+// AI 탭(which = "ai")과 이 PC 탭(which = "pc") — 같은 설정 상태(/settings/ai)를 읽는다
+async function renderAI(main, which, show) {
   let st = await api.get("/settings/ai");
   let mode = kindOf(st.active);
   let stopped = false;
@@ -53,6 +96,11 @@ export async function render(main) {
   }
 
   function draw() {
+    if (which === "pc") {
+      mount(main, html`<div id="diag">${diagCard()}</div>`);
+      bindDiag();
+      return;
+    }
     const cur = st.profiles.find((p) => p.active);
     const caps = st.capabilities;
     const feats = Object.entries(caps.features);
@@ -78,7 +126,6 @@ export async function render(main) {
       </section>
       ${st.can_edit ? "" : html`<div class="notice warn" style="margin-bottom:20px">
         이 서버에서는 AI 와 서버 키를 바꿀 수 없습니다(서버 PC 의 브라우저에서 바꿉니다). 화면마다 'AI 고르기'에서 준비된 모델을 골라 쓰세요.</div>`}
-      <div id="diag">${diagCard()}</div>
       <h2 class="section-title">연결 방식</h2>
       <p class="small muted" style="margin:-8px 0 14px">방식을 누르면 아래에 고를 수 있는 모델이 나옵니다. 모델의 [이 AI 쓰기]를 눌러야 실제로 바뀌고, 그때 맨 아래 기능별 AI 도 모두 그 AI 를 따르게 맞춥니다(기능마다 다른 AI 를 쓰려면 바꾼 뒤 기능별 AI 에서 고릅니다).</p>
       <div class="mode-grid">${MODES.map(([k, ic, title, desc]) => html`
@@ -90,7 +137,6 @@ export async function render(main) {
       ${tasksCard()}
       <p class="tiny faint" style="margin-top:20px">설정 파일로 정하려면 <code>.env</code> 의 <code>LLM_ACTIVE</code>(none · LLM 서버: mypc · local-server · 이 PC 바로 실행: gemma3-1b · exaone3.5-2.4b)를 고칩니다.</p>`);
     bind();
-    bindDiag();
   }
 
   // 이 PC 진단: 사양 → 권장 구성(검색 모델 · OCR · 글쓰기 AI), OCR 엔진 고르기·받기·지우기, 받아 둔 모델 용량
@@ -234,7 +280,7 @@ export async function render(main) {
     if (!proc) return html`<div class="notice small" id="power-box">이 PC 의 LLM 서버 상태를 확인하는 중…</div>`;
     const off = !st.can_edit;
     if (proc.running) return html`<div class="notice small row" id="power-box"><span class="flag ok">서버 켜짐 · 포트 ${proc.port}</span>
-      <a href="http://127.0.0.1:${proc.port}" target="_blank" rel="noopener noreferrer">서버 상태 화면(모델 받기) ↗</a><span class="spacer"></span>
+      <button class="btn ghost sm" data-goto="server">모델 받기·관리 →</button><span class="spacer"></span>
       <button class="btn ghost sm" id="srv-stop" ${off ? "disabled" : ""}>서버 끄기</button></div>`;
     if (proc.starting) return html`<div class="notice small" id="power-box"><span class="flag ready">서버 켜는 중… ${proc.elapsed || 0}초</span>
       <span class="tiny muted">처음에는 필요한 패키지를 받느라 1~2분 걸립니다.</span>${proc.log ? html`<pre class="tiny faint" style="white-space:pre-wrap;margin:6px 0 0">${proc.log}</pre>` : ""}</div>`;
@@ -306,7 +352,7 @@ export async function render(main) {
           <button class="btn sm" id="srv-models">서버 모델 불러오기</button><button class="btn ghost sm" data-test="${p.key}" ${p.available ? "" : "disabled"}>연결 시험</button></div>
         ${remote?.error ? html`<div class="notice fail small">${remote.error}</div>` : ""}` : ""}
         ${models.length ? html`<div><div class="small" style="font-weight:600;margin-bottom:8px">서버가 제공하는 모델 — 눌러서 고르기
-          <span class="tiny muted">(서버 PC 에 받아 두었고 그 PC 사양으로 돌 수 있는 모델만 보입니다. 다른 모델은 <a href="${statusUrl}" target="_blank" rel="noopener noreferrer">서버 상태 화면 ↗</a>에서 [받기])</span></div>
+          <span class="tiny muted">(서버 PC 에 받아 두었고 그 PC 사양으로 돌 수 있는 모델만 보입니다. 다른 모델은 ${here ? html`<a href="/settings?tab=server">[LLM 서버] 탭</a>` : html`<a href="${statusUrl}" target="_blank" rel="noopener noreferrer">서버 상태 화면 ↗</a>`}에서 [받기])</span></div>
           <div class="server-models">${models.map((m) => html`<div class="server-model ${m.id === p.model ? "on" : ""}" data-model="${m.id}" role="radio" aria-checked="${m.id === p.model}" tabindex="0">
             <input type="radio" ${m.id === p.model ? "checked" : ""} tabindex="-1" aria-hidden="true">
             <div style="min-width:0"><div class="nm">${m.label || m.id} ${m.gov ? html`<span class="badge dark">공통기반</span>` : ""} ${m.default ? html`<span class="badge outline">서버 기본</span>` : ""}</div>
@@ -471,6 +517,7 @@ export async function render(main) {
       row.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
     });
     bindPower();
+    $$("[data-goto]").forEach((b) => (b.onclick = () => show(b.dataset.goto)));
     const lab = $("#lab-link");
     if (lab) lab.onclick = async (e) => {
       e.preventDefault();
@@ -482,9 +529,9 @@ export async function render(main) {
     };
   }
 
-  if (mode === "server" && sub !== "builtin") await loadRemote();
+  if (which === "ai" && mode === "server" && sub !== "builtin") await loadRemote();
   draw();
-  loadDiag();
-  loadProc();
+  if (which === "pc") loadDiag();
+  else loadProc();
   return () => { stopped = true; };
 }

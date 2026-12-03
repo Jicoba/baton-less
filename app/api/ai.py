@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -135,16 +136,65 @@ def server_process():
     return server_proc.status()
 
 
+class PowerIn(BaseModel):
+    lan: bool = False  # 다른 PC 도 이 서버를 쓰게(서버가 API 키를 만들어 둔다)
+
+
 @router.post("/settings/ai/server/{action}")
-def server_power(action: str, request: Request):
+def server_power(action: str, request: Request, body: PowerIn | None = None):
     """[서버 켜기]·[서버 끄기]: 이 PC 에서 연 화면만(다른 PC·터널에서는 이 PC 의 프로그램을 띄우지 않는다)."""
     if action not in ("start", "stop"):
         raise HTTPException(404, "start · stop 만 있습니다.")
     if not same_pc(request):
         raise HTTPException(403, "LLM 서버는 이 PC 에서 연 화면에서만 켜고 끕니다.")
     try:
-        return server_proc.start() if action == "start" else server_proc.stop()
+        return server_proc.start(lan=bool(body and body.lan)) if action == "start" else server_proc.stop()
     except (RuntimeError, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
+# ───────────────────────── 설정 → LLM 서버(이 PC 의 서버 관리) ─────────────────────────
+
+@router.get("/settings/llm-server")
+def llm_server(request: Request):
+    """이 PC 의 LLM 서버: 켜짐·Ollama 유무 + (켜져 있으면) 서버가 알려 주는 GPU·모델·연결 주소·최근 요청.
+    서버 상태 화면(http://127.0.0.1:8100)을 따로 열지 않고 앱 안에서 보고 고치게. 다른 PC 용 키는 이 PC 화면(또는 관리자)에만 보인다."""
+    out = server_proc.status()
+    if out["running"]:
+        try:
+            out["admin"] = server_proc.admin("GET", "/admin/state")
+        except RuntimeError as e:
+            out["admin_error"] = str(e)
+    out["key"] = server_proc.api_key() if can_change_settings(request) else ""
+    out["can_edit"] = same_pc(request)
+    out["frozen"] = FROZEN
+    return out
+
+
+class ServerModelIn(BaseModel):
+    model: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(default="", max_length=2000)
+
+
+# 화면의 단추 → 서버 관리 API(메서드 · 주소 · 기다릴 시간). 불러오기·시험은 모델을 GPU 에 올리느라 오래 걸릴 수 있다.
+SERVER_ACTIONS = {"pull": ("POST", "/admin/pull", 30), "load": ("POST", "/admin/load", 600), "unload": ("POST", "/admin/unload", 60),
+                  "default": ("POST", "/admin/default", 15), "test": ("POST", "/admin/test", 600), "delete": ("DELETE", "/admin/models/", 60)}
+
+
+@router.post("/settings/llm-server/{action}")
+def llm_server_action(action: str, body: ServerModelIn, request: Request):
+    """모델 받기 · 불러오기 · 내리기 · 서버 기본 모델 · 지우기 · 시험 — 이 PC 에서 연 화면만."""
+    if action not in SERVER_ACTIONS:
+        raise HTTPException(404, f"{' · '.join(SERVER_ACTIONS)} 만 있습니다.")
+    if not same_pc(request):
+        raise HTTPException(403, "LLM 서버의 모델은 이 PC 에서 연 화면에서만 바꿉니다.")
+    method, path, wait = SERVER_ACTIONS[action]
+    payload = {"model": body.model} | ({"prompt": body.prompt} if action == "test" and body.prompt else {})
+    try:
+        if action == "delete":
+            return server_proc.admin(method, path + quote(body.model, safe=""), timeout=wait)
+        return server_proc.admin(method, path, payload, timeout=wait)
+    except RuntimeError as e:
         raise HTTPException(400, str(e))
 
 

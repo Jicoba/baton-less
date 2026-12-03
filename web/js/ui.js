@@ -73,6 +73,7 @@ const PAGE_TYPES = {
   handover: ["book", "전임자", 2], questions: ["inbox", "전임자", 2],
   home: ["home", "후임자", 3], calendar: ["calendar", "후임자", 3], qa: ["chat", "후임자", 3], manual: ["guide", "후임자", 3],
   lab: ["lab", "도구", 6], versions: ["versions", "도구", 6], skills: ["pen", "도구", 6], admin: ["cpu", "운영", 6],
+  settings: ["gear", "설정", 6],
 };
 export function pageChip(key) {
   const [ic, label, tone] = PAGE_TYPES[key] || ["doc", "", 1];
@@ -104,12 +105,21 @@ export function splitPath(relPath) {
 }
 
 let toastTimer;
-export function toast(msg, isError = false) {
+/** 아래쪽 알림. action({ label, run })을 주면 단추 하나를 붙이고 조금 더 오래 보인다(예: 저장한 파일 → 폴더에서 보기). */
+export function toast(msg, isError = false, action = null) {
   const el = $("#toast");
   el.textContent = msg;
-  el.className = `toast show${isError ? " error" : ""}`;
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "toast-act";
+    b.textContent = action.label;
+    b.onclick = () => { el.className = "toast"; action.run(); };
+    el.append(b);
+  }
+  el.className = `toast show${isError ? " error" : ""}${action ? " act" : ""}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.className = "toast"), isError ? 5000 : 2600);
+  toastTimer = setTimeout(() => (el.className = "toast"), action ? 7000 : isError ? 5000 : 2600);
 }
 
 /** 모달을 띄운다. build(body, close) 안에서 내용을 채운다. */
@@ -189,6 +199,8 @@ const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
   spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
+  gear: '<circle cx="12" cy="12" r="2.6"/><path d="M10.6 3h2.8l.5 2.3 1.6.7 2-1.3 2 2-1.3 2 .7 1.6 2.3.5v2.8l-2.3.5-.7 1.6 1.3 2-2 2-2-1.3-1.6.7-.5 2.3h-2.8l-.5-2.3-1.6-.7-2 1.3-2-2 1.3-2-.7-1.6L3 13.4v-2.8l2.3-.5.7-1.6-1.3-2 2-2 2 1.3 1.6-.7z"/>',
+  window: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
   check: '<path d="m5 12 5 5 9-10"/>',
   versions: '<rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/><path d="M6 9h2M6 13h2M16 9h2M16 13h2"/>',
   folder: '<path d="M4 6h6l2 2.5h8V19H4z"/>',

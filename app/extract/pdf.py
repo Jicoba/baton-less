@@ -97,7 +97,7 @@ def extract_pdf(data: bytes, ocr: Callable | None = None) -> ExtractResult:
     segments.sort(key=lambda s: s.loc.get("page", 0))
     if empty_pages and sum(len(s.text.strip()) for s in segments) < SCAN_MIN_CHARS:
         if ocr is None:
-            raise NeedsOcr("텍스트가 없는 PDF입니다(스캔 이미지로 추정). OCR 을 켜면 읽을 수 있습니다(AI 설정 → 이 PC 진단).")
+            raise NeedsOcr("텍스트가 없는 PDF입니다(스캔 이미지로 추정). OCR 을 켜면 읽을 수 있습니다(설정 → 이 PC).")
         raise ExtractError("스캔 PDF 에서 글자를 읽지 못했습니다.")
     meta["page_count"] = page_count
     return ExtractResult(segments=segments, meta=meta, warnings=warnings)

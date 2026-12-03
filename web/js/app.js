@@ -2,6 +2,7 @@
 import { api } from "./api.js";
 import { capabilities } from "./ai.js";
 import { initAssistant } from "./assistant.js";
+import { initDesktop } from "./desktop.js";
 import { startWatching } from "./jobs.js";
 import { NAV_EVENT, arriving, go, leaving, restoreScroll, setUrl } from "./nav.js";
 import { renderRail } from "./rail.js";
@@ -91,7 +92,7 @@ const GROUPS = [
   ["도구", [["/brain", "Brain", "brain"], ["/versions", "버전 비교", "versions"], ["/lab", "기능 시험실", "lab"], ["/skills", "작성 규칙", "skills"]]],
 ];
 const ICON = { projects: "folder", brain: "graph", documents: "doc", search: "search", pii: "shield", handover: "book", questions: "inbox", home: "home",
-  calendar: "calendar", qa: "chat", manual: "guide", versions: "versions", lab: "lab", skills: "pen", settings: "spark", admin: "cpu" };
+  calendar: "calendar", qa: "chat", manual: "guide", versions: "versions", lab: "lab", skills: "pen", settings: "gear", admin: "cpu" };
 // 자체 오른쪽 영역이나 넓은 작업 면이 필요한 화면에는 정보 패널을 두지 않는다
 const NO_RAIL = new Set(["search", "handover", "calendar", "lab", "brain", "versions"]);
 
@@ -125,12 +126,12 @@ function renderNav(path) {
           return sideLink(`/p/${p.id}${href}`, name, k, key === k, extra);
         })}</div>`)}` : ""}`);
   mount($("#side-util"), html`
-    ${sideLink("/settings", "AI 설정", "settings", key === "settings")}
+    ${sideLink("/settings", "설정", "settings", key === "settings")}
     <a class="side-link" href="/guide" target="_blank" rel="noopener" title="사용 안내">${icon("guide")}<span class="t">사용 안내</span></a>`);
 
   const here = p && GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
   // 브라우저 탭·방문 기록에서 화면을 구분할 수 있게: '화면 · 프로젝트 · Baton-less'
-  const page = here ? here[1] : { projects: "프로젝트", brain: "Brain", settings: "AI 설정", admin: "관리자" }[key];
+  const page = here ? here[1] : { projects: "프로젝트", brain: "Brain", settings: "설정", admin: "관리자" }[key];
   document.title = [page, p?.name, "Baton-less"].filter(Boolean).join(" · ");
   mount($("#crumb"), p
     ? html`<a href="/p/${p.id}" title="${p.name}">${p.name}</a>${page ? html`<span class="sep">›</span><b>${page}</b>` : ""}`
@@ -189,8 +190,8 @@ async function renderStatus() {
     const otherText = others.map((t) => `${t.label}: ${t.name}`).join("\n");
     // 검색 모델(임베딩)은 준비되면 숨기고, 받는 중·없음·오류처럼 사람이 알아야 할 때만 보인다
     mount($("#topbar-status"), html`
-      ${s.offline ? html`<a class="pill-dark" href="/settings" title="인터넷 없이 실행 중입니다 — 모델 내려받기를 쓰지 않습니다. 이 PC 의 모델·같은 망의 LLM 서버는 씁니다."><span class="dot warn"></span>오프라인</a>` : ""}
-      ${s.prepare && s.prepare.running ? html`<a class="pill-dark" href="/settings" title="이 폴더만으로 인터넷 없이 켜지도록 모델을 뒤에서 받고 있습니다. 화면은 그대로 쓰면 됩니다."><span class="dot info"></span>모델 받는 중${s.prepare.label ? ` · ${s.prepare.label} ${Math.round((s.prepare.progress || 0) * 100)}%` : ""}</a>` : ""}
+      ${s.offline ? html`<a class="pill-dark" href="/settings?tab=app" title="인터넷 없이 실행 중입니다 — 모델 내려받기를 쓰지 않습니다. 이 PC 의 모델·같은 망의 LLM 서버는 씁니다."><span class="dot warn"></span>오프라인</a>` : ""}
+      ${s.prepare && s.prepare.running ? html`<a class="pill-dark" href="/settings?tab=app" title="이 폴더만으로 인터넷 없이 켜지도록 모델을 뒤에서 받고 있습니다. 화면은 그대로 쓰면 됩니다."><span class="dot info"></span>모델 받는 중${s.prepare.label ? ` · ${s.prepare.label} ${Math.round((s.prepare.progress || 0) * 100)}%` : ""}</a>` : ""}
       ${st.state === "ready" ? "" : html`<span class="pill-dark" title="임베딩 ${s.embedding.active} — ${st.message}"><span class="dot ${cls}"></span>검색 모델 · ${text}</span>`}
       <a class="pill-dark" href="/settings" title="AI 기능: ${caps.all ? "모두 사용 가능" : `제한 — ${caps.blocked.join(", ")}`}${others.length ? `\n기능별로 다른 AI:\n${otherText}` : ""}"><span class="dot ${aiCls}"></span><span class="pill-t">${aiText}</span></a>
       ${others.length ? html`<a class="pill-dark sub" href="/settings" title="기능별로 다른 AI:\n${otherText}">${icon("spark")}<span class="pill-t">${others.length === 1 ? `${others[0].label} · ${others[0].name}` : `기능별 다른 AI ${others.length}개`}</span></a>` : ""}`);
@@ -310,6 +311,7 @@ async function gate() {
 }
 
 async function start() {
+  initDesktop();  // 앱 창(Baton-less.exe)이면 제목 줄 밝기·닫기 확인·내려받기 알림을 잇는다
   $("#menu-btn").onclick = () => {
     const open = $("#side").classList.toggle("open");
     $("#side-back").classList.toggle("open", open);

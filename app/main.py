@@ -8,7 +8,7 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -24,7 +24,7 @@ log = logging.getLogger("baton")
 WEB_DIR = ROOT_DIR / "web"
 STARTED = time.time()
 STOP_HEADER = "X-Baton-Stop"  # 끄기 열쇠(baton serve 가 data/stop.token 에 써 둔 값 — 이 PC 에서 그 파일을 읽을 수 있어야 끈다)
-OPEN_PATHS = ("/api/health", "/api/session", "/api/shutdown")  # 접근 코드 없이 부르는 곳
+OPEN_PATHS = ("/api/health", "/api/session", "/api/session/desktop", "/api/shutdown")  # 접근 코드 없이 부르는 곳
 ADMIN_PREFIX = "/api/admin/"  # 관리자 화면: 읽기까지 관리자 코드가 필요하다
 # AI 설정: 바꾸는 요청(POST·PUT·PATCH·DELETE)은 관리자이거나 이 PC 에서 직접 연 브라우저만(app/auth.py).
 # 모델 선택·서버 키·모델 내려받기처럼 서버 전체에 영향을 주는 일.
@@ -163,6 +163,20 @@ def session_login(body: SessionIn, request: Request):
     if code:
         resp.set_cookie(auth.COOKIE, auth.token(code), httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14,
                         secure=request.url.scheme == "https")
+    return resp
+
+
+@app.get("/api/session/desktop", include_in_schema=False)
+def desktop_login(request: Request, key: str = "", next: str = "/"):
+    """앱 창(Baton-less.exe)의 첫 주소: 실행기가 만든 끄기 열쇠가 맞으면 접근 코드 없이 들여보낸다(같은 망에 열어 코드가 생겨도
+    이 PC 주인은 코드를 묻지 않게). 열쇠는 실행기와 이 서버만 안다(켤 때마다 새로 만든다). 이 PC 에서 온 요청만."""
+    token = getattr(request.app.state, "stop_token", "")
+    target = next if next.startswith("/") and not next.startswith("//") else "/"
+    resp = RedirectResponse(target, status_code=303)
+    resp.headers["Cache-Control"] = "no-store"
+    code = get_settings().app.access_code
+    if code and token and auth.same_pc(request) and hmac.compare_digest(key.encode(), token.encode()):  # 한글이 든 값도(문자열 비교는 ASCII 만)
+        resp.set_cookie(auth.COOKIE, auth.token(code), httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14)
     return resp
 
 

@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # 실행 파일 하나(Baton-less.exe, packaging/)로 묶여 도는가 — 묶음 안은 읽기 전용이라 쓰는 자료는 HOME_DIR 에 둔다
 FROZEN = bool(getattr(sys, "frozen", False))
+# 앱 창(Baton-less.exe 의 WebView2 창)이 띄운 서버인가 — 브라우저를 열지 않고, 창을 닫으면 실행기가 끈다(packaging/desktop/)
+DESKTOP = os.environ.get("BATON_DESKTOP") == "1"
 
 
 def _resource_root() -> Path:

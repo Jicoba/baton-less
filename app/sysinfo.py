@@ -1,7 +1,7 @@
 """이 PC 진단: CPU·메모리·GPU·디스크를 보고 검색 모델·OCR·AI 연결을 권한다.
 
 저장소에는 모델이 없고, run.bat 으로 처음 켜면 기본 모델을 이 폴더에 받는다(app/prepare.py). 나머지는 이 진단을 보고
-사용자가 고를 때 받는다. 화면: [AI 설정 → 이 PC 진단].
+사용자가 고를 때 받는다. 화면: [설정 → 이 PC].
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from .llm.local import runtime_info
 from .settings import get_settings
 
 TIERS = {
-    "basic": ("기본 PC", "GPU 없음 · 메모리 8GB 안팎 — 규칙 기능과 작은 모델만 이 PC 에서, 글쓰기 AI 는 외부 API 로"),
+    "basic": ("기본 PC", "GPU 없음 · 메모리 8GB 안팎 — 규칙 기능과 작은 모델만 이 PC 에서, 큰 글쓰기 AI 는 다른 PC 의 LLM 서버로"),
     "standard": ("표준 PC", "GPU 없음 · 메모리 16GB 이상 — 이 PC 에서 작은 LLM 도 돌릴 수 있지만 느림"),
     "gpu": ("고성능 PC", "NVIDIA GPU(8GB 이상) — 이 PC 의 LLM 서버로 7~12B 모델을 원문 그대로 돌릴 수 있음"),
 }

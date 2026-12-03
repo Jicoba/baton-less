@@ -565,7 +565,7 @@ def check_ocr(db: Session) -> CheckResult:
 
     st = ocr.status()
     if st["engine"] == "off":
-        return CheckResult("skip", "OCR 이 꺼져 있습니다(AI 설정 → 이 PC 진단 · config.yaml ingest.ocr).")
+        return CheckResult("skip", "OCR 이 꺼져 있습니다(설정 → 이 PC · config.yaml ingest.ocr).")
     if not st["ready"]:
         return CheckResult("warn", f"OCR 모델이 아직 없습니다 — 처음 필요할 때 받습니다({st['engines'][st['engine']]['download_mb']}MB).")
     scan = next(MOCK_DIR.rglob("*스캔*.pdf"), None)

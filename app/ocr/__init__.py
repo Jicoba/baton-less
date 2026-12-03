@@ -1,7 +1,7 @@
 """스캔 PDF·사진의 글자 읽기(OCR) — PP-OCRv5(검출 + 한국어 인식)를 ONNX Runtime 으로 이 PC 에서 돌린다.
 
 임베딩과 같은 실행기(onnxruntime)를 쓰고 OpenCV 없이 numpy·Pillow 로 앞뒤 처리를 한다(engine.py).
-엔진(화면 [AI 설정 → 이 PC 진단] > config.yaml ingest.ocr · .env OCR_ENGINE):
+엔진(화면 [설정 → 이 PC] > config.yaml ingest.ocr · .env OCR_ENGINE):
   auto      fast 와 같고, 모델이 없으면 처음 필요할 때 받는다(약 18MB)
   fast      모바일 검출(5MB) + 한국어 인식(13MB) — GPU 없는 8GB PC 기본
   accurate  서버 검출(88MB) + 한국어 인식 — 작은 글씨·복잡한 배치에 강함. GPU·16GB 이상 권장(GPU 판 런타임이면 CUDA)
@@ -145,7 +145,7 @@ def get_engine(name: str | None = None) -> OcrEngine:
     """엔진을 불러온다(모델이 없으면 받는다 — 오프라인이면 OcrUnavailable)."""
     name = name or engine_name()
     if name == "off":
-        raise OcrUnavailable("OCR 이 꺼져 있습니다(AI 설정 → 이 PC 진단에서 켭니다).")
+        raise OcrUnavailable("OCR 이 꺼져 있습니다(설정 → 이 PC 에서 켭니다).")
     with _load_lock:
         if name in _engines:
             return _engines[name]

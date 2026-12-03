@@ -5,20 +5,24 @@ GPU 가 없는 일반 업무용 PC 에서 동작하고, AI 없이도 기본 기�
 
 ## 시작하기
 
-### 실행 파일 하나로(Windows)
+### 실행 파일 하나로(Windows) — 앱 창
 
-저장소를 받지 않아도 **`Baton-less.exe` 파일 하나**만 있으면 됩니다(약 105MB — 파이썬·패키지·내장 DB·화면·데모가 모두 들어 있음).
+저장소를 받지 않아도 **`Baton-less.exe` 파일 하나**만 있으면 됩니다(약 110MB — 파이썬·패키지·내장 DB·화면·데모가 모두 들어 있음).
+브라우저를 쓰지 않고 **Baton-less 앱 창**으로 열립니다.
 
 1. **두기** — 받은 `Baton-less.exe` 를 바탕 화면이나 문서 폴더처럼 짧은 위치에 둡니다(압축 파일 안에서 바로 실행하지 않습니다).
-2. **켜기** — **더블클릭**합니다. 파란 보안 창이 뜨면 **[추가 정보 → 실행]**. 처음 한 번은 옆에 `Baton-less-data` 폴더를 만들고 프로그램 파일을 풉니다(1분쯤, 다음부터는 몇 초).
-3. **보기** — 준비되면 브라우저가 저절로 열립니다. 첫 화면의 **[데모 인수인계서 보기]** 부터 보세요.
-4. **끄기** — 검은 창을 닫습니다(X). 올린 자료는 남습니다.
+2. **켜기** — **더블클릭**합니다. 파란 보안 창이 뜨면 **[추가 정보 → 실행]**. 처음 한 번은 시작 화면에 '처음 실행을 준비하고 있습니다'가 나오고, 옆에 `Baton-less-data` 폴더를 만듭니다(다음부터는 바로 켜집니다).
+3. **보기** — 준비되면 Baton-less 창이 열립니다. 첫 화면의 **[데모 인수인계서 보기]** 부터 보세요.
+4. **끄기** — 창을 닫습니다(X). 진행 중인 작업이 있으면 먼저 묻고, 앱과 내장 DB 를 함께 정상 종료합니다. 올린 자료는 남습니다.
 
-- 자료(내장 DB · 모델 · 설정 `.env`)는 실행 파일 옆 **`Baton-less-data`** 폴더에 생깁니다. **실행 파일과 이 폴더를 함께 옮기면** 다른 PC 에서도 그대로 켜지고, 이 폴더를 지우면 처음 상태가 됩니다.
-  실행 파일 옆에 쓸 수 없거나 경로가 아주 길면 `%LOCALAPPDATA%\Baton-less` 를 씁니다(창에 위치가 나옵니다).
+- **설정은 왼쪽 아래 [설정] 한곳**에 있습니다: **AI**(쓸 AI · 기능별 AI) · **LLM 서버**(이 PC 의 서버 켜기·끄기 · 모델 받기·불러오기·시험 · 다른 PC 에 열기) · **이 PC**(사양 진단 · OCR) · **앱**(실행 상태 · 같은 망 공유 · 자료 폴더 열기 · 화면 밝기).
+- 자료(내장 DB · 모델 · 설정 `.env` · 실행 기록)는 실행 파일 옆 **`Baton-less-data`** 폴더에 생깁니다. **실행 파일과 이 폴더를 함께 옮기면** 다른 PC 에서도 그대로 켜지고, 이 폴더를 지우면 처음 상태가 됩니다.
+  실행 파일 옆에 쓸 수 없거나 경로가 아주 길면 `%LOCALAPPDATA%\Baton-less` 를 씁니다([설정 → 앱]에 위치가 나옵니다).
 - 검색 · 글자 읽기(OCR) · 이 PC AI 모델은 처음 켤 때 뒤에서 받습니다(아래 표). 인터넷이 없으면 그 기능만 빼고 켜집니다.
-- 실행 파일은 CPU 판입니다. GPU 가 있는 PC 는 **AI 설정 → LLM 서버 → 이 PC** 의 [서버 켜기]로 큰 모델을 GPU 에서 돌립니다(Ollama 필요 — 실행 파일 안의 LLM 서버를 씀).
-- 명령 창에서는 `run.bat` 과 같은 옵션을 씁니다: `Baton-less.exe lan`(같은 망 공유) · `offline` · `--port 8010` · `status` · `stop`.
+- 실행 파일은 CPU 판입니다. GPU 가 있는 PC 는 **설정 → LLM 서버** 의 [서버 켜기]로 큰 모델을 GPU 에서 돌립니다(Ollama 필요 — 모델 받기·불러오기도 그 화면에서).
+- 앱 창은 Windows 의 Microsoft Edge WebView2 로 그립니다(Windows 11 에 들어 있고, Windows 10 은 Edge 와 함께 설치됨). 없는 PC 에서는 기본 브라우저로 열고 작은 창을 띄웁니다.
+- 실행 파일을 또 누르면 열려 있는 창을 앞으로 가져옵니다. 켜지지 않으면 시작 화면의 [기록 열기](`Baton-less-data\data\logs\app.log`)로 까닭을 봅니다.
+- 옵션(바로 가기의 대상 뒤에 붙임): `lan`(같은 망 공유 — [설정 → 앱]에서도 켬) · `offline` · `--port 8010`. 명령 창 명령: `status` · `stop` · `serve`(창 없이 서버만 켜고 브라우저로).
 - 실행 파일 만들기(배포 담당자): [아래](#실행-파일-만들기).
 
 ### 저장소에서 실행(run.bat)
@@ -54,7 +58,7 @@ GPU 가 없는 일반 업무용 PC 에서 동작하고, AI 없이도 기본 기�
 
 > 옮기는 폴더에는 **올린 자료(`data/`)와 설정(`.env`)도 함께** 들어 있습니다. 다른 사람에게 나눠 줄 때는 전산 담당자가 `run.bat bundle` 로 개인 자료를 뺀 ZIP 을 만듭니다.
 
-실행 파일 하나로 쓰면 같은 방법으로 **`Baton-less.exe` 와 옆의 `Baton-less-data` 폴더를 함께** 옮깁니다(인터넷이 되는 PC 에서 창에 `[준비 끝]` 이 나온 뒤).
+실행 파일 하나로 쓰면 같은 방법으로 **`Baton-less.exe` 와 옆의 `Baton-less-data` 폴더를 함께** 옮깁니다(인터넷이 되는 PC 에서 왼쪽 아래 '모델 받는 중'이 사라진 뒤).
 다른 사람에게는 `Baton-less.exe` 만 주면 됩니다(자료 폴더는 개인 자료라 주지 않습니다).
 
 ### 올린 자료는 어디에 저장되나요
@@ -64,11 +68,11 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 
 ### 내 작업을 다른 PC 에서 이어 하기
 
-1. **`stop.bat` 으로 끕니다**(실행 파일이면 명령 창에서 `Baton-less.exe stop`). 창만 닫으면 내장 DB 가 뒤에 남아 있을 수 있습니다.
+1. **`stop.bat` 으로 끕니다**(실행 파일이면 앱 창을 닫으면 됩니다). `run.bat` 의 창만 닫으면 내장 DB 가 뒤에 남아 있을 수 있습니다.
 2. **폴더째** 복사합니다(실행 파일이면 `Baton-less.exe` 와 `Baton-less-data` 폴더를 함께).
 3. 그 PC 에서 `run.bat`(또는 `Baton-less.exe`)을 누릅니다.
 
-프로젝트 · 원본 · 작성 중인 인수인계서와 버전 기록 · 질의응답 · 질문함 · AI 설정이 모두 그대로 이어집니다.
+프로젝트 · 원본 · 작성 중인 인수인계서와 버전 기록 · 질의응답 · 질문함 · 설정이 모두 그대로 이어집니다.
 
 - 받는 PC 에서 **이미 쓰던 폴더와는 합쳐지지 않습니다.** 프로젝트를 더하려면 [옮기기 파일](#후임자에게-넘기는-법)을 씁니다. Windows 와 macOS·Linux 사이를 옮길 때도 옮기기 파일을 씁니다.
 - 복사한 뒤에는 두 폴더가 서로 맞춰지지 않습니다. 한쪽에서만 이어서 작업합니다.
@@ -76,13 +80,13 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 
 ### 지금 어떻게 실행 중인지
 
-켜지면 창에 현재 상태와 까닭이 나옵니다. 같은 내용을 화면 **AI 설정 → 이 PC 진단** 에서도 볼 수 있습니다.
+켜지면 창에 현재 상태와 까닭이 나옵니다. 같은 내용을 화면 **설정 → 앱**(또는 **이 PC**)에서도 볼 수 있습니다.
 
 ```
   ── 지금 실행 상태 ──
   · 인터넷: 연결되지 않음 — 그래서 오프라인으로 실행합니다. 외부 AI API 와 모델 내려받기만 쓰지 않고, 나머지 기능은 그대로입니다.
   · 처리 장치: CPU — NVIDIA GPU 가 없습니다. 기능은 같고, 이 PC 에서 돌리는 AI 만 더 오래 걸립니다.
-  · 글쓰기 AI: 고르지 않음 — 초안·검색·달력·개인정보 찾기는 AI 없이 되고, AI 기능만 잠겨 있습니다. 화면 [AI 설정]에서 고릅니다.
+  · 글쓰기 AI: 고르지 않음 — 초안·검색·달력·개인정보 찾기는 AI 없이 되고, AI 기능만 잠겨 있습니다. 화면 [설정 → AI]에서 고릅니다.
   · 이 폴더: 실행에 필요한 것이 모두 들어 있습니다. 폴더째 옮겨도 인터넷 없이 켜집니다.
 ```
 
@@ -131,8 +135,8 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 | 첫 화면에서 접근 코드를 물음 | 운영자가 코드를 정한 경우입니다. 운영자에게 받은 코드를 넣습니다 |
 | '이미 켜져 있습니다' | 브라우저만 다시 엽니다. 끄려면 `stop.bat` |
 | 브라우저가 열리지 않음 | 창에 나온 주소(예: http://127.0.0.1:8000)를 Chrome·Edge 주소창에 넣습니다 |
-| 창을 닫은 뒤 바로 켜지지 않음 | 다시 `run.bat` 을 누르고 1분쯤 기다립니다(내장 DB 복구) |
-| 화면 위에 'AI 연결 안 됨' | 정상입니다. 규칙 기능(초안·검색·달력·개인정보·내려받기)은 그대로 됩니다. AI 를 쓰려면 **AI 설정** |
+| 창을 닫은 뒤 바로 켜지지 않음 | 다시 `run.bat`(또는 `Baton-less.exe`)을 누르고 조금 기다립니다(내장 DB 복구) |
+| 화면 위에 'AI 연결 안 됨' | 정상입니다. 규칙 기능(초안·검색·달력·개인정보·내려받기)은 그대로 됩니다. AI 를 쓰려면 **설정 → AI** |
 | 처음 상태로 되돌리기 | 앱을 끄고 폴더의 `data/pg` 를 지웁니다(다음에 켜면 데모부터 다시) |
 
 ## 후임자에게 넘기는 법
@@ -150,12 +154,12 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 
 ## AI 설정
 
-왼쪽 메뉴 **AI 설정**에서 연결 방식을 고릅니다(초안·질의응답·매뉴얼 화면에서도 그때그때 따로 고를 수 있음). 맨 위에 AI 기능 6개를 지금 쓸 수 있는지(못 쓰면 이유)가 보입니다.
+왼쪽 아래 **설정 → AI** 에서 연결 방식을 고릅니다(초안·질의응답·매뉴얼 화면에서도 그때그때 따로 고를 수 있음). 맨 위에 AI 기능 6개를 지금 쓸 수 있는지(못 쓰면 이유)가 보입니다.
 
 1. **AI 없이** — 모델·인터넷 없이 규칙 기능(규칙 초안·검색·달력·개인정보·내려받기)이 동작. AI 기능은 '제한'으로 막힘(버튼 🔒, 화면 위 'AI 연결 안 됨' 띠, API 409)
 2. **LLM 서버** — 오픈모델을 직접 돌려 씁니다(외부 AI 회사로 자료를 보내지 않음). 모델이 도는 곳을 고릅니다:
    - **이 PC · 바로 실행** — Gemma 3 1B · EXAONE 3.5 2.4B 를 앱이 직접 실행(설치 없음, 처음 실행 때 미리 받아 둠)
-   - **이 PC · LLM 서버** — [`llm-server/`](llm-server/README.md)(Ollama 위의 OpenAI 호환 API)를 **[서버 켜기]** 로 켜고(앱이 Ollama 와 서버를 창 없이 띄움, 앱을 꺼도 서버는 남음 — [서버 끄기]로 끔. `llm-server\run.bat` 을 더블클릭해도 같음, Ollama 는 먼저 설치) **[서버 모델 불러오기]** 로 더 큰 모델을 고름(EXAONE 3.5 7.8B · Gemma 4 12B · GPT-OSS 20B · Llama 3.1 8B · Solar · HyperCLOVA X SEED · Qwen 3.5 — GPU 메모리별로 맞는 모델은 [LLM 서버 안내](llm-server/README.md#gpu-메모리별-모델), 상태 화면이 PC 마다 판정)
+   - **이 PC · LLM 서버** — [`llm-server/`](llm-server/README.md)(Ollama 위의 OpenAI 호환 API)를 **설정 → LLM 서버** 의 **[서버 켜기]** 로 켜고(앱이 Ollama 와 서버를 창 없이 띄움, 앱을 꺼도 서버는 남음 — [서버 끄기]로 끔. `llm-server\run.bat` 을 더블클릭해도 같음, Ollama 는 먼저 설치) 같은 화면에서 모델을 **[받기] · [불러오기] · [기본으로] · 시험**하고 **[Baton-less 에서 이 서버 쓰기]** 한 번으로 연결. 고를 수 있는 더 큰 모델(EXAONE 3.5 7.8B · Gemma 4 12B · GPT-OSS 20B · Llama 3.1 8B · Solar · HyperCLOVA X SEED · Qwen 3.5 — GPU 메모리별로 맞는 모델은 [LLM 서버 안내](llm-server/README.md#gpu-메모리별-모델), 화면이 PC 마다 판정)
    - **다른 PC · LLM 서버** — 서버 PC 의 주소와 키를 넣음(키는 `.env` 에만 저장되고 화면에는 끝 4자리만 보임). 자료가 이 PC 밖으로 나가므로 개인정보를 가명처리해 보냄
 
 외부 상용 AI API(ChatGPT · Gemini · Claude 등)에는 연결하지 않습니다.
@@ -166,9 +170,9 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 
 | 연결 방식 · 도는 곳 | 언제 | 어떻게 | 개인정보 |
 |---|---|---|---|
-| LLM 서버 · 이 PC 바로 실행 | GPU 없는 PC 도(작은 모델) | AI 설정 → LLM 서버 → **[이 PC · 바로 실행]** 에서 모델의 [이 AI 쓰기] | 원문 그대로(이 PC 밖으로 안 나감) |
-| LLM 서버 · 이 PC LLM 서버 | GPU·RAM 이 넉넉한 PC | `llm-server` 폴더의 `run.bat` 을 더블클릭해 **따로** 켜고, AI 설정 → LLM 서버 → **[이 PC · LLM 서버]**(키 필요 없음) | 원문 그대로(이 PC 밖으로 안 나감) |
-| LLM 서버 · 다른 PC LLM 서버 | 이 PC 사양이 모자랄 때 | 서버 PC 에서 `llm-server\run.bat lan`(키를 만들고 주소를 보여 줌) → 이 PC 의 AI 설정 → LLM 서버 → **[다른 PC · LLM 서버]** 에 주소·키. 같은 망 밖이면 터널 주소 | 가명처리해 보냄(`[인물1]` 등, 답에서 되돌림) |
+| LLM 서버 · 이 PC 바로 실행 | GPU 없는 PC 도(작은 모델) | 설정 → AI → LLM 서버 → **[이 PC · 바로 실행]** 에서 모델의 [이 AI 쓰기] | 원문 그대로(이 PC 밖으로 안 나감) |
+| LLM 서버 · 이 PC LLM 서버 | GPU·RAM 이 넉넉한 PC | **설정 → LLM 서버** 에서 [서버 켜기] · 모델 받기 → [Baton-less 에서 이 서버 쓰기](키 필요 없음). `llm-server\run.bat` 으로 따로 켜도 됨 | 원문 그대로(이 PC 밖으로 안 나감) |
+| LLM 서버 · 다른 PC LLM 서버 | 이 PC 사양이 모자랄 때 | 서버 PC 의 **설정 → LLM 서버 → [다른 PC 에도 열기]**(또는 `llm-server\run.bat lan` — 키를 만들고 주소를 보여 줌) → 이 PC 의 설정 → AI → LLM 서버 → **[다른 PC · LLM 서버]** 에 주소·키. 같은 망 밖이면 터널 주소 | 가명처리해 보냄(`[인물1]` 등, 답에서 되돌림) |
 
 다른 PC LLM 서버의 가명처리는 서버 주소로 정합니다(`config.yaml` 의 `mypc.external: auto` — 주소가 127.0.0.1·localhost 가 아니면 가명처리).
 기관이 운영하는 내부망 서버라 필요 없으면 `.env` 에 `BATON_LLM_EXTERNAL=false`. LLM 서버가 다른 PC 에 있어도 `OFFLINE=true`(폐쇄망)에서 그대로 씁니다.
@@ -180,7 +184,7 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 
 ## 화면
 
-화면은 **왼쪽 사이드바 · 가운데 작업 면 · 오른쪽 인수인계 현황**으로 나뉩니다. 사이드바 맨 위는 **프로젝트 · Brain**, 맨 아래는 **AI 설정 · 사용 안내**, 프로젝트를 열면 그 사이에 모든 화면이 묶음별로 보입니다 —
+화면은 **왼쪽 사이드바 · 가운데 작업 면 · 오른쪽 인수인계 현황**으로 나뉩니다. 사이드바 맨 위는 **프로젝트 · Brain**, 맨 아래는 **설정 · 사용 안내**, 프로젝트를 열면 그 사이에 모든 화면이 묶음별로 보입니다 —
 **준비**(자료 · 검색 · 개인정보) │ **전임자**(인수인계서 · 질문함) │ **후임자**(후임자 홈 · 업무 달력 · 질의응답 · 업무매뉴얼) │ **도구**(Brain · 버전 비교 · 기능 시험실).
 오른쪽 패널은 지금 단계와 다음 할 일을 보여 줍니다(넓은 화면, 위쪽 단추로 접기). 좁은 화면(태블릿·휴대폰)에서는 위쪽 **☰** 를 누르면 사이드바가 열립니다. 화면은 어두운(차콜) 테마로 열리고, 위쪽 해 모양 단추로 밝은 화면으로 바꿉니다(브라우저가 기억합니다).
 브라우저의 **뒤로·앞으로**를 누르면 보던 화면이 **보던 자리(스크롤)와 보던 상태**(인수인계서 섹션·거르기, 달력의 달, 탭 등)로 돌아옵니다. 메뉴로 새로 열면 처음 상태입니다.
@@ -202,7 +206,7 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 | 도구 › 작성 규칙 | 작성 규칙(SKILL.md) 목록 — 기본 규칙(공문서 보고서 작성 규칙) · 올린 규칙, 켜고 끄기 · 보기·고치기 · [SKILL.md 올리기] · [새 규칙 쓰기] · SKILL.md 받기. **시험해 보기**: 기능 · 모델 크기(LLM 서버 · 이 PC 작은 모델) · 요청을 고르면 AI 를 부르지 않고 쓰일 규칙 · AI 에게 줄 규칙 글 · 고쳐 쓴 글을 보임 → [질의응답에서 물어보기] |
 | 도구 › 기능 시험실 | 초안 섹션 · 초안 AI 검토 · 질의응답 · 업무매뉴얼을 **하나씩**, 고른 모델 여러 개(AI 없이 · 이 PC CPU/GPU · LLM 서버 · Ollama·vLLM 직접 연결)로 같은 입력에 돌려 결과 · 시간 · 토큰 · 초당 토큰 · 장치 · 보낸 글을 나란히. 데모는 정답셋으로 채점. 저장된 인수인계서·질문 기록은 바꾸지 않음 |
 | 도우미(오른쪽 아래 둥근 단추) | 모든 화면에 떠 있는 단추(도는 작업 수 · 새로 끝난 결과 점). **작업 현황**: 뒤에서 도는 작업(자료 처리·초안·매뉴얼·질의응답·요약·검토·모델 받기)의 진행률과 최근에 끝난 작업 → [결과 보기]로 그 화면으로. 끝나면 단추 위에 알림. 끝난 작업은 ✕ · [목록 비우기]로 목록에서 지움(결과는 그 화면에 남음, 30일 지난 작업 기록은 켤 때 정리). **묻고 답하기**: 지금 프로젝트 자료로 답함(질의응답과 같은 기록·근거 칩, 최근 7일 · 날짜 줄, [대화 비우기]는 도우미에서만 감추고 기록은 질의응답에 남음) · '매뉴얼 만들어 줘'처럼 맡기면 확인 카드(후임자 상황 · 쓸 AI)를 먼저 보이고 [만들기]로 시작. 섹션 고르기 같은 세부는 그 화면에서 |
-| AI 설정 | **이 PC 진단**(지금 실행 상태 · CPU·메모리·GPU·디스크 → 검색 모델·OCR·글쓰기 AI 권장, OCR 엔진 고르기·받기·지우기, 받아 둔 모델 용량) · AI 기능별 사용 가능 여부 · 연결 방식(AI 없이 · LLM 서버 — 이 PC 바로 실행 · 이 PC/다른 PC 서버) · 서버 주소·키와 서버 모델 고르기(적합성 표시) · **기능별 AI** · 모델 내려받기 · 연결 시험 |
+| 설정 | 탭 넷 — **AI**: AI 기능별 사용 가능 여부 · 연결 방식(AI 없이 · LLM 서버 — 이 PC 바로 실행 · 이 PC/다른 PC 서버) · 서버 주소·키와 서버 모델 고르기(적합성 표시) · **기능별 AI** · 모델 내려받기 · 연결 시험 / **LLM 서버**: 이 PC 의 서버 켜기·끄기 · GPU·메모리 · 이 PC 에 맞는 모델 받기·불러오기·내리기·기본으로·지우기 · 시험 · 연결 정보(다른 PC 에 열기 · 주소 · 서버 키) · 최근 요청 / **이 PC**: 지금 실행 상태 · CPU·메모리·GPU·디스크 → 검색 모델·OCR·글쓰기 AI 권장, OCR 엔진 고르기·받기·지우기, 받아 둔 모델 용량 / **앱**: 버전 · 실행 방식 · 실행 상태 · 같은 망 공유(주소 · 접근 코드) · 자료 폴더·기록 열기 · 화면 밝기 |
 
 ## 품질·속도 (GPU 없이 CPU 만으로)
 
@@ -240,7 +244,7 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 임시파일(`~$`), 산출물 폴더(`outputs` 등), 지원하지 않는 형식(동영상 등)은 '제외'로 표시하고 내용을 보내지 않습니다. 암호가 걸린 문서는 사유를 표시합니다.
 
 **OCR** — 스캔 PDF·그림의 글자를 PaddlePaddle 공식 PP-OCRv5 ONNX(Apache-2.0)로 이 PC 에서 읽습니다(임베딩과 같은 ONNX Runtime, OpenCV 없음).
-엔진은 **AI 설정 → 이 PC 진단** 또는 `.env` 의 `OCR_ENGINE`: `auto`(기본) · `fast`(CPU, 18MB) · `accurate`(서버 검출 모델 101MB, GPU·16GB 권장) · `off`.
+엔진은 **설정 → 이 PC** 또는 `.env` 의 `OCR_ENGINE`: `auto`(기본) · `fast`(CPU, 18MB) · `accurate`(서버 검출 모델 101MB, GPU·16GB 권장) · `off`.
 모의 스캔 공문 1쪽: 빠름 0.3초 · 정확 1.5초(6코어 CPU 참고값), 띄어쓰기를 빼면 글자 97% 일치. 인식한 글은 출처에 `(OCR)` 표시가 붙습니다. 숫자·이름은 원문과 대조하세요.
 
 ## 고급 실행 (전산 담당자용)
@@ -255,7 +259,7 @@ PC 의 원래 파일은 바뀌지 않습니다. 올린 뒤에는 원래 파일�
 | `run.sh` | macOS · Linux 실행. 내용은 `run.bat` 과 같습니다(`sh run.sh`) |
 | `stop.bat` | 끄기. 창을 닫는 것과 같습니다 |
 | `llm-server\run.bat` | 더 큰 AI 모델을 돌리는 LLM 서버(선택, Ollama 필요). 설명: [llm-server/README.md](llm-server/README.md) |
-| `Baton-less.exe` | 실행 파일 하나로 실행(저장소 없이). `lan` · `cpu` · `online` · `offline` · `--port` 옵션과 `status` · `stop` · `reset` 명령은 `run.bat` · `uv run baton` 과 같고, `Baton-less.exe llm-server [lan]` 은 그 안의 LLM 서버를 켬. 만드는 법: [실행 파일 만들기](#실행-파일-만들기) |
+| `Baton-less.exe` | 실행 파일 하나로 실행(저장소 없이, 앱 창). `lan` · `cpu` · `online` · `offline` · `--port` 옵션과 `status` · `stop` · `reset` 명령은 `run.bat` · `uv run baton` 과 같고, `serve` 는 창 없이 서버만(브라우저로), `llm-server [lan]` 은 그 안의 LLM 서버를 켬. 명령은 창 프로그램이라 명령 창이 기다리지 않으므로 `start /wait Baton-less.exe status` 처럼 씀. 만드는 법: [실행 파일 만들기](#실행-파일-만들기) |
 
 | 명령 창에서 | 하는 일 |
 |---|---|
@@ -286,12 +290,12 @@ uv run baton            # uv 가 있을 때. 끝내려면 Ctrl + C
 
 ### 실행 파일 만들기
 
-Windows 에서 **`uv run python scripts/build_exe.py`** → `dist/Baton-less.exe`(약 2분). `--check` 를 붙이면 만든 뒤 임시 자료 폴더로 켜서 응답까지 확인하고 끕니다.
+Windows 에서 **`uv run python scripts/build_exe.py`** → `dist/Baton-less.exe`(약 3분). `--check` 를 붙이면 만든 뒤 임시 자료 폴더로 앱 창을 켜서 응답·명령을 확인하고, 창을 닫아 정상 종료까지 봅니다.
 
-- 필요한 것: uv · git · Windows 에 들어 있는 .NET Framework 4(`csc.exe`). 묶는 파일은 git 에 올린 것만 씁니다(`packaging/baton.spec`).
-- 구성: PyInstaller 로 앱을 폴더 하나로 묶고(`packaging/baton.spec`, 진입점 `packaging/baton_entry.py`), 작은 실행기(`packaging/launcher/Launcher.cs`)
-  끝에 그 묶음을 ZIP 으로 붙입니다. 실행기는 처음 켤 때 자료 폴더의 `app\<판>\` 에 한 번 풀고 그 안의 `baton.exe` 를 같은 창에서 켭니다.
-  판(앱 판 + 내용 해시)이 바뀌면 새로 풀고 예전 판은 지웁니다. PyInstaller 는 만들 때만 씁니다(프로젝트 의존성 아님).
+- 필요한 것: uv · git · Windows 에 들어 있는 .NET Framework 4(`csc.exe`) · 처음 한 번 인터넷(NuGet 의 WebView2 SDK, 판·해시 고정). 묶는 파일은 git 에 올린 것만 씁니다(`packaging/baton.spec`).
+- 구성: PyInstaller 로 앱 서버를 폴더 하나로 묶고(`packaging/baton.spec`, 진입점 `packaging/baton_entry.py`), 앱 창 실행기(`packaging/desktop/` — C# WinForms + WebView2)
+  끝에 그 묶음을 ZIP 으로 붙입니다. 실행기는 처음 켤 때 자료 폴더의 `app\<판>\` 에 한 번 풀고(제자리에 풀어 다 풀었다는 표시를 마지막에 남김 — 백신 검사로 폴더 이름 바꾸기가 막히지 않게),
+  그 안의 `baton.exe` 를 창 없이 켠 뒤 준비되면 앱 창을 엽니다. 창을 닫으면 서버를 정상 종료합니다. 판(앱 판 + 내용 해시)이 바뀌면 새로 풀고 예전 판은 지웁니다. PyInstaller 는 만들 때만 씁니다(프로젝트 의존성 아님).
 - 모델(검색 · OCR · 이 PC AI)과 GPU 판 런타임은 넣지 않습니다 — 처음 켤 때 자료 폴더로 받습니다.
 - 서명하지 않은 실행 파일이라 처음 실행 때 Windows 의 보안 창(SmartScreen)이 뜹니다. 기관에 배포할 때는 기관 인증서로 서명하면 뜨지 않습니다.
 
@@ -306,12 +310,12 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 
 ### 같은 망에서 함께 쓰기
 
-한 PC 에서 **`run.bat lan`** 으로 켜면 창에 `http://내부IP:8000` 주소와 **접근 코드**가 뜹니다(코드가 없으면 만들어 `.env` 에 적음 — 코드를 알려 준 사람만 들어옵니다).
+한 PC 에서 **`run.bat lan`** 으로 켜면(실행 파일이면 **설정 → 앱 → 같은 망 공유**를 켜고 [지금 다시 시작]) 창(설정 → 앱)에 `http://내부IP:8000` 주소와 **접근 코드**가 뜹니다(코드가 없으면 만들어 `.env` 에 적음 — 코드를 알려 준 사람만 들어옵니다).
 같은 망의 다른 PC 는 브라우저로 그 주소에 들어와 **자료 올리기 · 인수인계서 검토·저장 · 전임자 질문함 질문·답 · 질의응답**을 함께 씁니다
 (자료·버전·질문은 실행한 PC 의 DB 하나에 모임 — 다른 PC 에 설치할 것 없음).
 
 - 처음 한 번 Windows 방화벽 창이 뜨면 **개인 네트워크 허용**(안 뜨면 그 포트의 인바운드 허용)
-- 코드는 `.env` 의 `APP_ACCESS_CODE` 에서 바꿉니다. AI 설정(모델·서버 키)은 서버 PC 의 브라우저에서 바꿉니다
+- 코드는 `.env` 의 `APP_ACCESS_CODE` 에서 바꿉니다. AI 설정(모델·서버 키)은 서버 PC 의 화면에서 바꿉니다
 - 둘이 같은 버전을 고쳐도 덮어쓰지 않습니다: 먼저 저장한 사람이 새 버전을 남기면, 다른 사람 화면에 **'다른 곳에서 새 버전 vN'** 알림이 뜨고
   그 사람이 저장하려 하면 다시 불러오라고 묻습니다. 누가 고쳤는지는 버전 기록의 검토자 이름으로 남습니다(계정 로그인은 없음)
 - 이 PC 모델(AI)은 실행한 PC 의 CPU·GPU 로 돕니다. AI 작업(초안·검토·매뉴얼·시험)은 프로젝트마다 한 번에 하나씩 돌아갑니다
@@ -324,19 +328,20 @@ docker compose down              # 끝내기(자료까지 지우려면 -v)
 
 | `.env` 항목 | 설명 |
 |---|---|
-| `LLM_ACTIVE` | 쓸 AI: `none`(기본) · `mypc` · `gemma3-1b` · `exaone3.5-2.4b` · `local-server`. 화면 [AI 설정]이 우선 |
-| `BATON_LLM_URL` · `BATON_LLM_API_KEY` · `BATON_LLM_MODEL` | LLM 서버(`llm-server/`) 주소(`…/v1`) · 키 · 모델(화면 [AI 설정 → LLM 서버]에서 넣어도 여기에 저장) |
-| `LLM_TASK_DRAFT` · `LLM_TASK_REVIEW` · `LLM_TASK_QA` · `LLM_TASK_MANUAL` · `LLM_TASK_SUMMARY` · `LLM_TASK_CLASSIFY` | 기능별 AI(비우면 `LLM_ACTIVE`). 화면 [AI 설정 → 기능별 AI]가 우선 |
+| `LLM_ACTIVE` | 쓸 AI: `none`(기본) · `mypc` · `gemma3-1b` · `exaone3.5-2.4b` · `local-server`. 화면 [설정 → AI]가 우선 |
+| `BATON_LLM_URL` · `BATON_LLM_API_KEY` · `BATON_LLM_MODEL` | LLM 서버(`llm-server/`) 주소(`…/v1`) · 키 · 모델(화면 [설정 → AI → LLM 서버]에서 넣어도 여기에 저장) |
+| `LLM_TASK_DRAFT` · `LLM_TASK_REVIEW` · `LLM_TASK_QA` · `LLM_TASK_MANUAL` · `LLM_TASK_SUMMARY` · `LLM_TASK_CLASSIFY` | 기능별 AI(비우면 `LLM_ACTIVE`). 화면 [설정 → AI → 기능별 AI]가 우선 |
 | `PREPARE_MODELS` | `false` 면 처음 실행 때 모델을 미리 받지 않음(처음 쓸 때 받음) |
 | `HWP_CONVERT` | HWP → HWPX 변환: `builtin`(내장, 기본) · `hancom`(한컴오피스 설치 Windows, 서식 포함) · `auto` · `off` |
 | `LLM_DEVICE` | 이 PC 모델 장치: `auto`(GPU 판으로 실행하면 CUDA) · `cpu` |
-| `OCR_ENGINE` | 스캔 PDF·그림 OCR: `auto`(기본) · `fast` · `accurate` · `off`. 화면 [AI 설정 → 이 PC 진단]이 우선 |
+| `OCR_ENGINE` | 스캔 PDF·그림 OCR: `auto`(기본) · `fast` · `accurate` · `off`. 화면 [설정 → 이 PC]가 우선 |
 | `EMBED_ACTIVE` | 임베딩 모델(`e5-small` 기본 · `e5-small-ko` · `kure-v1` · `bge-m3` · …). 화면에서 고른 값이 우선 |
 | `RERANK` | 검색 순위 다시 매기기(`auto` 기본 · `off`). 모델은 처음 쓸 때 뒤에서 받음(폐쇄망: `data/models/rerank/` 에 `model_int8.onnx` · `tokenizer.json`) |
 | `OFFLINE` | `true` 면 외부 통신 차단(모델 내려받기 안 함). `run.bat` 은 인터넷이 안 되면 저절로 켬 |
 | `DATABASE_URL` | 비우면 내장 PostgreSQL. 외부 DB 는 pgvector 필요 |
 | `MAX_FILE_MB` · `MAX_UPLOAD_MB` · `MAX_FILES` · `MAX_PROJECT_MB` · `MAX_PROJECTS` | 처리 한도(실행하는 PC·서버 사양에 맞게). `MAX_PROJECT_MB` 는 프로젝트 하나에 저장할 원본 총량(기본 2048, 웹 체험판 권장 200) |
 | `APP_ACCESS_CODE` | 일반 사용자 코드: 정하면 운영자가 알려 준 사람만 들어옵니다(비우면 코드 없이 — 한 PC 에서 혼자 쓸 때) |
+| `APP_HOST` | `0.0.0.0` 이면 같은 망 공유(화면 [설정 → 앱]의 같은 망 공유가 여기에 저장, 다시 켜면 적용) |
 | `APP_NOTICE` · `LLM_CALLS_PER_HOUR` | 공개 서버용: 화면 안내 · 다른 PC 의 LLM 서버로 보내는 시간당 상한 |
 | `ISOLATE_PROJECTS` · `PROJECT_TTL_DAYS` | 공개 서버용: 브라우저마다 작업공간을 나눔(기본 auto — 접속 코드가 있으면 켬, `run.bat lan` 은 끔, 데모는 사본) · 보관 기간(일) |
 | `LOAD_DEMO` | 첫 실행 때 데모 프로젝트 불러오기(기본 true) |
@@ -369,17 +374,17 @@ baton-less/
 │  ├─ export.py          구조 보존 마크다운 · HWPX 만들기(python-hwpx)
 │  ├─ hf.py              Hugging Face 모델 파일 내려받기(임베딩·LLM 공통, 커밋 고정, 이어 받기)
 │  ├─ sysinfo.py         이 PC 진단 · envfile.py 화면에서 넣은 서버 키·설정을 .env 에 저장
-│  ├─ api/               HTTP API: projects · search · pii · handover · lab · ai · llm · admin · skills
+│  ├─ api/               HTTP API: projects · search · pii · handover · lab · ai(AI · LLM 서버 관리) · system(앱 설정) · llm · admin · skills
 │  ├─ roadmap.py         운영자용 자가 점검 · catalog.py 기능 지도와 기술 스택
 │  ├─ workspace.py       웹 체험판 브라우저별 작업공간(공개 서버에서만)
 │  ├─ jobs.py            백그라운드 작업(스레드 · 진행률을 DB 에) — 화면을 떠나도 계속, GET /api/jobs 로 작업 현황
 │  └─ demo.py · db.py · models.py · settings.py · state.py · main.py · __main__.py(baton 명령)
-├─ web/                  화면(빌드 없는 HTML·JS·CSS, 외부 CDN 없음): app.js(주소 → 화면) · nav.js(뒤로·앞으로 상태) · jobs.js(작업 현황) · assistant.js(도우미) · pages/
+├─ web/                  화면(빌드 없는 HTML·JS·CSS, 외부 CDN 없음): app.js(주소 → 화면) · nav.js(뒤로·앞으로 상태) · jobs.js(작업 현황) · assistant.js(도우미) · desktop.js(앱 창 연결) · pages/
 ├─ llm-server/           LLM 서버(독립 프로젝트): Ollama 위 OpenAI 호환 API · API 키 · PC 사양 맞춤 카탈로그 · 상태 화면
 ├─ demo/                 합성 모의데이터 폴더 · 미리 만든 색인(snapshot.json.gz) · 미리 만든 AI 초안(handover_ai.json.gz)
 ├─ deploy/               웹 배포: Cloud Run(cloudrun.sh) · 서버 한 대 HTTPS(compose.web.yml + Caddyfile)
 ├─ docs/                 구조와 설계 · 공개 서버 배포
-├─ packaging/            실행 파일 하나(Baton-less.exe): baton.spec(PyInstaller) · baton_entry.py(진입점) · launcher/Launcher.cs(실행기)
+├─ packaging/            실행 파일 하나(Baton-less.exe): baton.spec(PyInstaller) · baton_entry.py(앱 서버 진입점) · desktop/(앱 창 실행기 — C# WebView2: 시작 화면 · 묶음 풀기 · 서버 켜고 끄기 · 창)
 ├─ scripts/              실행 보조 · 실행 파일 만들기(build_exe.py) · 모의데이터 생성 · 데모 스냅샷 생성 · 임베딩·인수인계서 품질과 속도 측정
 ├─ tests/                추출 · 개인정보 · 검색 · 인수인계서 · LLM · 전체 흐름(API) 테스트
 ├─ config.yaml · .env.example · pyproject.toml · uv.lock · LICENSE · NOTICE
@@ -431,7 +436,8 @@ DATA_DIR=<임시 폴더> MODELS_DIR=data/models LLM_DEVICE=cpu uv run python scr
 | psycopg 3 | LGPL-3.0(수정 없이 패키지로 불러 씀) |
 | Python 실행 환경(실행 파일에 들어 있음) | PSF License |
 | Visual C++ 런타임(실행 파일에 들어 있음) | Microsoft 재배포 허용 파일 |
-| PyInstaller 부트로더(실행 파일의 시작 부분) | GPL-2.0 + 부트로더 예외(결과물의 라이선스는 제약 없음) |
+| PyInstaller 부트로더(실행 파일 안의 baton.exe) | GPL-2.0 + 부트로더 예외(결과물의 라이선스는 제약 없음) |
+| Microsoft Edge WebView2 SDK(실행 파일의 앱 창 구성 요소) | BSD 형(Microsoft, 재배포 허용 — 전문은 묶음의 `shell\WebView2-LICENSE.txt`) |
 | certifi · tqdm | MPL-2.0(수정 없이 패키지로 불러 씀) |
 
 GPL·AGPL 구성요소(PyMuPDF · pyhwp 등)는 쓰지 않습니다.

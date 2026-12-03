@@ -1,4 +1,4 @@
-"""화면 [AI 설정]에서 넣은 서버 키(다른 PC 의 LLM 서버 키)와 설정을 .env 에 저장한다(키는 .env 에만 둔다 — 저장소·DB 에 남기지 않는다).
+"""화면 [설정]에서 넣은 서버 키(다른 PC 의 LLM 서버 키)와 설정을 .env 에 저장한다(키는 .env 에만 둔다 — 저장소·DB 에 남기지 않는다).
 
 저장하면 바로 이 프로세스의 환경변수에도 넣어, 앱을 다시 켜지 않아도 그 키로 호출한다.
 화면에는 키 값을 돌려주지 않고 '설정됨 · 끝 4자리'만 보여 준다.
@@ -33,8 +33,8 @@ def masked(name: str) -> str:
     return f"설정됨 · …{v[-4:]}" if len(v) >= 8 else ("설정됨" if v else "")
 
 
-# 키가 아닌데 화면에서 바꿀 수 있는 설정(내 PC LLM 서버 주소·모델 · 접근 코드 · 관리자 코드). 값 형식은 화면 API 에서 따로 검사한다.
-SETTING_NAMES = {"BATON_LLM_URL", "BATON_LLM_MODEL", "APP_ACCESS_CODE", "APP_ADMIN_CODE"}
+# 키가 아닌데 화면에서 바꿀 수 있는 설정(내 PC LLM 서버 주소·모델 · 접근 코드 · 관리자 코드 · 같은 망 공유). 값 형식은 화면 API 에서 따로 검사한다.
+SETTING_NAMES = {"BATON_LLM_URL", "BATON_LLM_MODEL", "APP_ACCESS_CODE", "APP_ADMIN_CODE", "APP_HOST"}
 
 
 def set_value(name: str, value: str) -> None:

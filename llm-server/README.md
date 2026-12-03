@@ -35,14 +35,14 @@ GPU 가 있는 PC 나 기관 GPU 서버에 **오픈모델**을 올려 두고, �
 1. **Ollama 설치**: <https://ollama.com/download> (Windows: `winget install Ollama.Ollama`).
    시스템 드라이브 여유가 적으면 먼저 모델 저장 위치를 다른 드라이브로 옮깁니다: `setx OLLAMA_MODELS <드라이브>:\ollama\models` 후 Ollama 를 다시 켭니다.
 2. 이 폴더의 **`run.bat` 더블클릭**(macOS·Linux: `sh run.sh`) → 파이썬·패키지를 준비하고 서버를 켭니다(맨 위 폴더의 `run.bat` 을 한 번 실행했다면 인터넷 없이 켜집니다) → <http://127.0.0.1:8100>
-   - 실행 파일 하나(`Baton-less.exe`)로 쓰면 이 서버도 그 안에 들어 있습니다: 화면 **AI 설정 → LLM 서버 → 이 PC** 의 [서버 켜기], 또는 명령 창에서 `Baton-less.exe llm-server`(다른 PC 에 열기: `Baton-less.exe llm-server lan`). 키·상태는 `Baton-less-data\llm-server\` 에 남습니다.
+   - 실행 파일 하나(`Baton-less.exe`)로 쓰면 이 서버도 그 안에 들어 있습니다: 화면 **설정 → LLM 서버** 의 [서버 켜기](모델 받기 · 불러오기 · 기본 모델 · 시험 · 다른 PC 에 열기도 그 화면에서), 또는 명령 창에서 `Baton-less.exe llm-server`(다른 PC 에 열기: `Baton-less.exe llm-server lan`). 키·상태는 `Baton-less-data\llm-server\` 에 남습니다.
 3. 상태 화면에서 모델 **[받기]**. 또는 `ollama pull exaone3.5:7.8b`
    - 받은 모델은 `OLLAMA_MODELS` 폴더에 남아 다음부터는 받지 않습니다(인터넷 없이도 씀). 지우려면 상태 화면 [지우기].
    - **[불러오기]는 꼭 하지 않아도 됩니다.** 요청이 오면 Ollama 가 알아서 불러옵니다(첫 요청만 몇~수십 초 더 걸림). 미리 불러 두면 첫 응답이 빠르고,
      30분(`catalog.yaml` 의 `keep_alive`) 동안 쓰지 않으면 메모리에서 내립니다.
    - 여러 모델을 함께 불러 둘 수 있습니다(GPU 메모리에 다 들어가면). 넘치면 Ollama 가 오래 안 쓴 모델을 내리고 바꿔 올립니다.
      답을 만드는 일은 `MAX_CONCURRENT`(기본 1) 개씩 차례로 합니다.
-4. Baton-less 화면 **AI 설정 → LLM 서버**에서 고릅니다.
+4. Baton-less 화면 **설정 → LLM 서버** 의 [Baton-less 에서 이 서버 쓰기], 또는 **설정 → AI → LLM 서버**에서 고릅니다.
    - 같은 PC: **[이 PC · LLM 서버]**(`http://127.0.0.1:8100/v1`, 키 없이)
    - 다른 PC 가 이 PC 를 서버로 쓸 때: 이 PC 에서 **이 폴더의 `run.bat lan`** → 창에 나온 주소(`http://내부IP:8100/v1`)와 키를 그 PC 의 **[다른 PC · LLM 서버]** 에.
      그 PC 의 Baton-less 는 개인정보를 가명처리해 보냅니다.

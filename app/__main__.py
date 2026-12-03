@@ -64,7 +64,7 @@ def serve(args) -> None:
         print(f"\n  [안내] 포트 {wanted} 은(는) 다른 프로그램{_who_uses(wanted)}이 쓰고 있어 {port} 번으로 켭니다.", flush=True)
     if args.open:  # 더블클릭: 기술 기록 대신 사람이 읽을 안내만
         logging.getLogger().setLevel(logging.WARNING)
-        print(f"  켜는 중입니다 → {url}\n  이 창을 닫지 말고 기다려 주세요(처음에는 1분쯤, 다음부터는 몇 초).\n", flush=True)
+        print(f"  켜는 중입니다 → {url}\n  이 창을 닫지 말고 기다려 주세요(처음 켤 때는 조금 더 걸립니다).\n", flush=True)
     else:
         print(f"\n  Baton-less 실행 중 → {url}  (끝내려면 이 창에서 Ctrl+C, 다른 창에서 {CLI} stop)\n", flush=True)
     if host in ("0.0.0.0", "::"):
@@ -86,7 +86,8 @@ def serve(args) -> None:
     _stop_db_on_window_close(s)
     _no_quick_edit()
     app.state.server = server  # /api/shutdown(baton stop)이 정상 종료를 요청할 때 쓴다
-    app.state.stop_token = secrets.token_urlsafe(24)
+    # 앱 창(Baton-less.exe)으로 켜면 실행기가 열쇠를 만들어 넘긴다 — 창을 닫을 때 끄고, 창의 첫 주소(/api/session/desktop)에 쓴다
+    app.state.stop_token = os.environ.pop("BATON_STOP_TOKEN", "") or secrets.token_urlsafe(24)
     token_file = _token_file(port)
     try:
         token_file.parent.mkdir(parents=True, exist_ok=True)
@@ -428,21 +429,26 @@ def _print_lan(port: int, s) -> None:
 
 
 def _open_when_ready(url: str) -> None:
-    """서버가 응답하면 기본 브라우저로 연다(실행 파일 run.bat · run.sh 가 쓴다)."""
+    """서버가 응답하면 기본 브라우저로 연다(run.bat · run.sh 가 쓴다). 앱 창(Baton-less.exe)으로 켰으면 창이 열므로 브라우저는 열지 않는다."""
     import threading
     import time
     import webbrowser
 
     import httpx
 
+    from .settings import DESKTOP
+
     def wait():
         for _ in range(240):
             try:
                 if httpx.get(f"{url}/api/health", timeout=2, trust_env=False).status_code == 200:
-                    print(f"\n  준비됐습니다 → {url}\n"
-                          "  브라우저가 안 열리면 위 주소를 Chrome·Edge 주소창에 넣으세요.\n"
-                          "  이 창은 쓰는 동안 켜 두고, 다 쓰면 그냥 닫으세요(X). 자료는 남아 있습니다.\n", flush=True)
-                    if not os.environ.get("BATON_NO_BROWSER"):  # 실행 파일 시험(scripts/build_exe.py --check)은 브라우저를 열지 않는다
+                    if DESKTOP:
+                        print(f"  준비됐습니다 → {url} (앱 창)", flush=True)
+                    else:
+                        print(f"\n  준비됐습니다 → {url}\n"
+                              "  브라우저가 안 열리면 위 주소를 Chrome·Edge 주소창에 넣으세요.\n"
+                              "  이 창은 쓰는 동안 켜 두고, 다 쓰면 그냥 닫으세요(X). 자료는 남아 있습니다.\n", flush=True)
+                    if not DESKTOP and not os.environ.get("BATON_NO_BROWSER"):  # 실행 파일 시험(scripts/build_exe.py --check)은 브라우저를 열지 않는다
                         webbrowser.open(url)
                     _after_ready()
                     return

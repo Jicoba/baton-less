@@ -442,4 +442,4 @@ def generate(prompt: str | None = None, *, messages: list[Message] | None = None
         box.extend({"task": task, "profile": a["profile"], "ok": False, "error": a["error"]} for a in attempts)
     if attempts:
         raise LLMError("AI 호출에 실패했습니다 — " + "; ".join(f"{a['profile']}: {a['error']}" for a in attempts))
-    raise LLMUnavailable("AI 미사용 설정입니다(화면 [AI 설정] 또는 .env 의 LLM_ACTIVE 에서 모델을 고르세요).")
+    raise LLMUnavailable("AI 미사용 설정입니다(화면 [설정 → AI] 또는 .env 의 LLM_ACTIVE 에서 모델을 고르세요).")

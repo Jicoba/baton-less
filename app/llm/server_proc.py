@@ -1,4 +1,4 @@
-"""이 PC 의 LLM 서버(llm-server/) 켜고 끄기 — 화면 [AI 설정 → LLM 서버 → 이 PC]의 [서버 켜기]·[끄기].
+"""이 PC 의 LLM 서버(llm-server/) 켜고 끄기 — 화면 [설정 → LLM 서버]의 [서버 켜기]·[끄기]와 모델 관리.
 
 llm-server\\run.bat 을 따로 누르지 않아도 되게, 앱이 같은 일을 뒤에서 한다:
   1. Ollama 가 꺼져 있으면 `ollama serve` 를 켠다(설치돼 있지 않으면 설치 안내를 돌려준다)
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import httpx
 
-from ..settings import FROZEN, HOME_DIR, ROOT_DIR
+from ..settings import DESKTOP, FROZEN, HOME_DIR, ROOT_DIR
 
 LLM_DIR = ROOT_DIR / "llm-server"                            # 서버 코드 · catalog.yaml · 상태 화면(실행 파일이면 묶음 안)
 SERVER_HOME = HOME_DIR / "llm-server" if FROZEN else LLM_DIR  # 서버의 .env · data/(실행 파일이면 자료 폴더 안)
@@ -35,9 +35,13 @@ _proc: dict = {"p": None, "started": 0.0}
 
 
 def _quiet() -> dict:
-    """창 없이 · 앱과 따로(앱을 꺼도 서버는 남는다)."""
+    """창 없이 · 앱과 따로(앱을 꺼도 서버는 남는다). 앱 창(Baton-less.exe)은 창을 닫을 때 그 안의 프로세스를 함께 끝내는
+    작업 개체로 앱을 감싸므로, 서버·Ollama 는 거기서 빠져나와야 남는다(실행기가 빠져나가기를 허락해 둠 — packaging/desktop/Native.cs)."""
     if sys.platform == "win32":
-        return {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        if DESKTOP:
+            flags |= subprocess.CREATE_BREAKAWAY_FROM_JOB
+        return {"creationflags": flags}
     return {"start_new_session": True}
 
 
@@ -61,7 +65,7 @@ def _ollama() -> str | None:
 
 def _ollama_running() -> bool:
     try:
-        return httpx.get(OLLAMA_URL, timeout=1.5).status_code == 200
+        return httpx.get(OLLAMA_URL, timeout=1.5, trust_env=False).status_code == 200  # 기관 프록시를 거치지 않게(127.0.0.1)
     except httpx.HTTPError:
         return False
 
@@ -75,7 +79,7 @@ def _port() -> int | None:
         candidates = [PORTS[0]]
     for port in candidates:
         try:
-            if httpx.get(f"http://127.0.0.1:{port}/health", timeout=httpx.Timeout(1.5, connect=0.5)).status_code == 200:
+            if httpx.get(f"http://127.0.0.1:{port}/health", timeout=httpx.Timeout(1.5, connect=0.5), trust_env=False).status_code == 200:
                 return port
         except httpx.HTTPError:
             continue
@@ -106,7 +110,8 @@ def status() -> dict:
     return out
 
 
-def start() -> dict:
+def start(lan: bool = False) -> dict:
+    """lan: 다른 PC 도 이 서버를 쓰게(0.0.0.0) — 서버가 API 키가 없으면 만들어 .env 에 남긴다(baton-llm lan)."""
     with _lock:
         if not LLM_DIR.is_dir():
             raise RuntimeError("llm-server 폴더가 없습니다.")
@@ -138,6 +143,8 @@ def start() -> dict:
             cmd = [sys.executable, "llm-server"]
         else:
             cmd = [uv, "run", "baton-llm"]
+        if lan:
+            cmd.append("lan")
         log = open(LOG_FILE, "w", encoding="utf-8")  # noqa: SIM115 — 자식 프로세스가 계속 쓴다
         try:
             _proc["p"] = subprocess.Popen(cmd, cwd=LLM_DIR, env=env, stdin=subprocess.DEVNULL,
@@ -146,6 +153,39 @@ def start() -> dict:
             log.close()
         _proc["started"] = time.monotonic()
         return status()
+
+
+def admin(method: str, path: str, body: dict | None = None, timeout: float = 15.0) -> dict:
+    """켜져 있는 이 PC 의 LLM 서버 관리 API(/admin/...)를 대신 부른다 — 화면 [설정 → LLM 서버]가 서버 상태 화면을 따로 열지 않고
+    모델 받기·불러오기·기본 모델·시험을 하게. 서버는 이 PC(127.0.0.1)에서 온 관리 요청을 키 없이 받는다."""
+    port = _port()
+    if port is None:
+        raise RuntimeError("LLM 서버가 꺼져 있습니다. 먼저 [서버 켜기]를 누르세요.")
+    try:
+        r = httpx.request(method, f"http://127.0.0.1:{port}{path}", json=body, timeout=timeout, trust_env=False)
+    except httpx.HTTPError as e:
+        raise RuntimeError(f"LLM 서버에 닿지 못했습니다: {e}") from e
+    if r.status_code >= 400:
+        try:
+            detail = r.json().get("detail")
+        except ValueError:
+            detail = r.text[:200]
+        raise RuntimeError(str(detail or f"LLM 서버 오류({r.status_code})"))
+    return r.json()
+
+
+def api_key() -> str:
+    """다른 PC 가 이 서버를 쓸 때 넣는 키(서버 .env 의 LLM_SERVER_API_KEYS 첫 값). 없으면 빈 글."""
+    try:
+        text = (SERVER_HOME / ".env").read_text(encoding="utf-8-sig")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        name, _, value = line.partition("=")
+        if name.strip() == "LLM_SERVER_API_KEYS":
+            keys = [k.strip() for k in value.split(",") if k.strip()]
+            return keys[0] if keys else ""
+    return ""
 
 
 def stop() -> dict:
@@ -158,7 +198,7 @@ def stop() -> dict:
     except OSError as e:
         raise RuntimeError("이 앱이 켠 서버가 아니라 끌 열쇠가 없습니다 — 서버 창에서 Ctrl+C 로 끄세요.") from e
     try:
-        httpx.post(f"http://127.0.0.1:{port}/shutdown", headers={"x-baton-stop": token}, timeout=5)
+        httpx.post(f"http://127.0.0.1:{port}/shutdown", headers={"x-baton-stop": token}, timeout=5, trust_env=False)
     except httpx.HTTPError:
         pass
     for _ in range(20):

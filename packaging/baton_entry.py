@@ -1,14 +1,15 @@
-"""실행 파일 하나(Baton-less.exe)의 진입점 — PyInstaller 로 묶은 baton.exe 가 이것을 돈다(packaging/baton.spec).
+"""실행 파일 하나(Baton-less.exe)의 앱 서버 진입점 — PyInstaller 로 묶은 baton.exe 가 이것을 돈다(packaging/baton.spec).
 
-Baton-less.exe(실행기, packaging/launcher/Launcher.cs)가 묶음을 자료 폴더에 풀고 그 안의 baton.exe 를 같은 창에서 켠다.
-인자 없이(더블클릭) 켜면 run.bat 과 같은 흐름: 인터넷을 확인하고 → 앱을 켜고 → 준비되면 브라우저를 연다.
+Baton-less.exe(앱 창 실행기, packaging/desktop/)가 묶음을 자료 폴더에 풀고 이 baton.exe 를 창 없이 켠 뒤(BATON_DESKTOP=1),
+준비되면 앱 창(WebView2)에 화면을 띄운다. 브라우저는 열지 않고, 창을 닫으면 실행기가 끈다. 인터넷 확인은 run.bat 과 같다.
 
-  Baton-less.exe                         켜기(준비되면 브라우저가 열림)
-  Baton-less.exe lan                     같은 망의 다른 PC 도 들어오게(접근 코드를 만들어 줌)
+  Baton-less.exe                         켜기(앱 창)
+  Baton-less.exe lan                     같은 망의 다른 PC 도 들어오게(접근 코드를 만들어 줌 — 화면 [설정 → 앱]에서도 켬)
   Baton-less.exe offline · online        인터넷을 쓰지 않음 · 인터넷 확인을 건너뜀
   Baton-less.exe --port 8010             포트를 정해서
-  Baton-less.exe status · stop · reset   켜져 있는지 · 끄기 · 처음 상태로(app/__main__.py 의 명령과 같음)
-  Baton-less.exe llm-server [lan]        묶음 안의 LLM 서버(화면 [AI 설정 → LLM 서버]의 [서버 켜기]가 씀, Ollama 필요)
+  Baton-less.exe status · stop · reset   켜져 있는지 · 끄기 · 처음 상태로(app/__main__.py 의 명령과 같음 — 명령 창에 붙어 돈다)
+  Baton-less.exe serve                   창 없이 서버만 켜고 기본 브라우저로 연다(서버 PC 용)
+  Baton-less.exe llm-server [lan]        묶음 안의 LLM 서버(화면 [설정 → LLM 서버]의 [서버 켜기]가 씀, Ollama 필요)
 
 쓰는 자료(.env · data/ · llm-server/)는 BATON_HOME(실행기가 정함 — 실행 파일 옆 Baton-less-data)에 둔다(app/settings.py).
 """
@@ -63,6 +64,7 @@ def serve_plan(argv: list[str]) -> tuple[list[str], dict[str, str], bool]:
         low = a.lower()
         if low == "lan":
             out += ["--host", "0.0.0.0"]
+            env["BATON_LAN"] = "1"  # 화면 [설정 → 앱]이 '켤 때 lan 으로 켬'을 알 수 있게
         elif low == "cpu":
             env.update(LLM_DEVICE="cpu", BATON_DEVICE="cpu")
         elif low == "offline":

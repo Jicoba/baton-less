@@ -4,7 +4,7 @@
 뒤에서 받으므로 화면은 그동안에도 쓸 수 있다. 창을 닫으면 다음 실행 때 이어서 받고, 메모리·디스크가 모자라면 그 모델은 건너뛴다.
 run.bat · run.sh · Baton-less.exe 로 켰을 때만 돈다(웹 체험판·컨테이너·시험에서는 돌지 않는다). 끄려면 .env 의 PREPARE_MODELS=false.
 
-지금 어떻게 실행 중인지(run_status)도 여기서 만든다 — 검은 창과 [AI 설정] > 이 PC 진단이 같은 글을 보여 준다.
+지금 어떻게 실행 중인지(run_status)도 여기서 만든다 — 검은 창과 화면 [설정 → 이 PC · 앱]이 같은 글을 보여 준다.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from . import hf, llm, ocr
 from .embed import OnnxEmbedder, get_embedder
 from .embed_catalog import memory
 from .llm.local import LocalLLM, runtime_info
-from .settings import FROZEN, HOME_DIR, LAUNCHER, ROOT_DIR, get_settings
+from .settings import DESKTOP, FROZEN, HOME_DIR, LAUNCHER, ROOT_DIR, get_settings
 
 log = logging.getLogger(__name__)
 
@@ -190,7 +190,7 @@ def _device() -> dict:
     if rt["gpu"]:
         text, ok = "NVIDIA GPU — 이 PC 에서 돌리는 AI 모델이 CPU 보다 빠릅니다.", True
     elif FROZEN:
-        text, ok = ("CPU — 실행 파일(Baton-less.exe)은 CPU 로 돕니다. GPU 가 있는 PC 는 [AI 설정 → LLM 서버]로 더 큰 모델을 "
+        text, ok = ("CPU — 실행 파일(Baton-less.exe)은 CPU 로 돕니다. GPU 가 있는 PC 는 [설정 → LLM 서버]로 더 큰 모델을 "
                     "GPU 에서 돌릴 수 있습니다."), True
     elif os.environ.get("BATON_GPU") == "failed":
         text, ok = "CPU — GPU 판 실행 도구를 준비하지 못했습니다. 기능은 같고, 이 PC 에서 돌리는 AI 만 더 오래 걸립니다.", False
@@ -210,12 +210,12 @@ def _ai() -> dict:
                  if p.provider == "local" and llm.get_llm(k).is_downloaded()]
         have = f" 이 PC 에 받아 둔 모델({', '.join(ready)})은 고르면 바로 쓸 수 있습니다." if ready else ""
         return {"key": "ai", "label": "글쓰기 AI", "ok": True,
-                "text": f"고르지 않음 — 초안·검색·달력·개인정보 찾기는 AI 없이 되고, AI 기능만 잠겨 있습니다. 화면 [AI 설정]에서 고릅니다.{have}"}
+                "text": f"고르지 않음 — 초안·검색·달력·개인정보 찾기는 AI 없이 되고, AI 기능만 잠겨 있습니다. 화면 [설정 → AI]에서 고릅니다.{have}"}
     st = model_state(key)
     name = llm.model_label(f"{key}:{llm.model_name(key)}")
     if st.available:
         return {"key": "ai", "label": "글쓰기 AI", "ok": True, "text": f"{name} 사용 중."}
-    return {"key": "ai", "label": "글쓰기 AI", "ok": False, "text": f"{name} 을(를) 쓸 수 없음 — {st.reason}. 화면 [AI 설정]에서 확인하세요."}
+    return {"key": "ai", "label": "글쓰기 AI", "ok": False, "text": f"{name} 을(를) 쓸 수 없음 — {st.reason}. 화면 [설정 → AI]에서 확인하세요."}
 
 
 def _folder(offline: bool) -> dict | None:
@@ -229,10 +229,15 @@ def _folder(offline: bool) -> dict | None:
         return {"key": "folder", "label": label, "ok": True, "text": f"실행에 필요한 것이 모두 들어 있습니다. {move} 인터넷 없이 켜집니다.{where}"}
     if offline:
         return {"key": "folder", "label": label, "ok": False,
-                "text": f"{', '.join(need)} 이(가) 없습니다. 인터넷이 되는 PC 에서 {LAUNCHER} 로 [준비 끝]이 나올 때까지 켜 두었다가 다시 옮기세요."}
+                "text": f"{', '.join(need)} 이(가) 없습니다. 인터넷이 되는 PC 에서 {LAUNCHER} 로 {_DONE} 켜 두었다가 다시 옮기세요."}
     if not get_settings().app.prepare_models:
         return {"key": "folder", "label": label, "ok": True, "text": f"{', '.join(need)} 은(는) 처음 쓸 때 받습니다(PREPARE_MODELS=false)."}
-    return {"key": "folder", "label": label, "ok": True, "text": f"{', '.join(need)} 등을 뒤에서 받습니다. 다 받으면 창에 [준비 끝]이 나옵니다."}
+    done = "다 받을 때까지 왼쪽 아래에 '모델 받는 중'이 보입니다." if DESKTOP else "다 받으면 창에 [준비 끝]이 나옵니다."
+    return {"key": "folder", "label": label, "ok": True, "text": f"{', '.join(need)} 등을 뒤에서 받습니다. {done}"}
+
+
+# 모델을 다 받을 때까지(앱 창에는 검은 창이 없어 왼쪽 아래 표시로 안다)
+_DONE = "왼쪽 아래의 '모델 받는 중'이 사라질 때까지" if DESKTOP else "[준비 끝]이 나올 때까지"
 
 
 def run_status() -> list[dict]:

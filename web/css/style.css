@@ -561,6 +561,9 @@ pre.md { white-space: pre-wrap; word-break: break-word; font-family: var(--mono)
   border-radius: var(--r-pill); font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 70; max-width: calc(100vw - 32px); }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast.error { background: var(--fail); }
+.toast.act { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
+.toast-act { border: 0; border-radius: var(--r-pill); padding: 4px 12px; background: rgba(255, 255, 255, .18); color: #fff; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.toast-act:hover { background: rgba(255, 255, 255, .28); }
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .compare .col { border-radius: var(--r-md); padding: 12px 14px; max-height: 60vh; overflow: auto; font-size: 14px; background: var(--pearl); }
 .compare .col h3 { margin-bottom: 8px; font-size: 13px; color: var(--ink-60); }
@@ -816,6 +819,26 @@ button.ev-more { cursor: pointer; }
 .provider.active { box-shadow: inset 0 0 0 2px var(--primary-focus); }
 .provider .ph { display: flex; align-items: center; gap: 10px; }
 .provider .mark-ico { width: 36px; height: 36px; border-radius: var(--r-sm); background: var(--solid); color: #fff; display: grid; place-items: center; font: 600 15px var(--display); flex: none; }
+/* 설정 → LLM 서버: 모델 줄(이름·크기 | 적합성·단추). 좁으면 단추가 아래로 내려간다 */
+.srv-list { display: grid; gap: 8px; }
+.srv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 14px; border-radius: var(--r-md); background: var(--pearl); }
+.srv-row.off { opacity: .62; }
+.srv-main { flex: 1 1 280px; min-width: 0; display: grid; gap: 3px; }
+.srv-main .nm { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.srv-side { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.srv-side .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.srv-prog { height: 5px; border-radius: 3px; background: var(--fill-2); overflow: hidden; margin-top: 4px; }
+.srv-prog i { display: block; height: 100%; background: var(--accent); }
+.tiny.err, .small.err { color: var(--fail); }
+/* 설정 → 앱 */
+.app-rows { display: grid; gap: 2px; }
+.app-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 0; border-bottom: 1px solid var(--divider); }
+.app-row:last-child { border-bottom: 0; }
+.app-row .k { flex: 0 0 120px; color: var(--ink-60); font-size: 13.5px; }
+.app-row .v { flex: 1 1 260px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.app-row .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.switch-row { display: flex; align-items: flex-start; gap: 12px; }
+.switch-row input[type="checkbox"] { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--primary); flex: none; }
 .server-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 8px; }
 .server-model { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); background: var(--pearl);
   cursor: pointer; box-shadow: inset 0 0 0 1px var(--divider); }

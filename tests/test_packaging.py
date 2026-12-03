@@ -62,8 +62,32 @@ def test_spec_bundles_files_the_app_reads():
 
 
 def test_launcher_and_build_agree():
-    """실행기(C#)와 만들기 스크립트가 같은 판 표시 파일 이름을 쓴다."""
-    cs = (ROOT_DIR / "packaging" / "launcher" / "Launcher.cs").read_text(encoding="utf-8")
+    """앱 창 실행기(C#)와 만들기 스크립트가 같은 판 표시 파일 · 창 구성 요소 파일 이름을 쓰고, 실행기가 넘기는 명령이 진입점과 같다."""
+    desktop = ROOT_DIR / "packaging" / "desktop"
+    bundle = (desktop / "Bundle.cs").read_text(encoding="utf-8")
     build = (ROOT_DIR / "scripts" / "build_exe.py").read_text(encoding="utf-8")
-    assert 'BuildEntry = "baton-build.txt"' in cs and 'BUILD_ENTRY = "baton-build.txt"' in build
-    assert '"Baton-less-data"' in cs and 'Path.Combine(dir, "baton.exe")' in cs
+    assert 'BuildEntry = "baton-build.txt"' in bundle and 'BUILD_ENTRY = "baton-build.txt"' in build
+    assert '"Baton-less-data"' in bundle and 'Path.Combine(dir, "baton.exe")' in bundle
+    assert ".tmp" not in bundle.split("static string Prepare")[1].split("static bool Ready")[0]  # 제자리에 푼다(이름 바꾸기 없음 — 백신이 막음)
+    shell = (desktop / "Shell.cs").read_text(encoding="utf-8")
+    assert '"shell"' in shell and '"WebView2Loader.dll"' in shell and "shell" in build
+    for name in ("Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll"):
+        assert f'"{name}"' in build
+    cli = (desktop / "Cli.cs").read_text(encoding="utf-8")
+    for cmd in [*_entry().APP_COMMANDS, "llm-server", "serve"]:
+        assert f'"{cmd}"' in cli, f"packaging/desktop/Cli.cs 의 Commands 에 더하세요: {cmd}"
+    server = (desktop / "Server.cs").read_text(encoding="utf-8")
+    for env in ("BATON_HOME", "BATON_DESKTOP", "BATON_STOP_TOKEN"):
+        assert f'"{env}"' in server
+
+
+def test_desktop_sources_are_csharp5():
+    """Windows 에 들어 있는 csc.exe 는 C# 5 까지만 읽는다 — 새 문법이 섞이면 만들기가 실패한다."""
+    for f in (ROOT_DIR / "packaging" / "desktop").glob("*.cs"):
+        code = f.read_text(encoding="utf-8")
+        assert '$"' not in code, f"{f.name}: 문자열 보간($\"…\")은 C# 6 — 문자열을 + 로 잇는다"
+        code = re.sub(r'@?"(?:[^"\\\n]|\\.)*"', '""', code)  # 글자 안의 기호는 빼고 본다
+        code = re.sub(r"//[^\n]*", "", code)
+        for pattern, what in ((r"\?\.", "?. 연산자"), (r"\?\[", "?[ 연산자"), (r"\bnameof\(", "nameof")):
+            hits = [line.strip() for line in code.splitlines() if re.search(pattern, line)]
+            assert not hits, f"{f.name}: C# 5 에 없는 {what}: {hits[:2]}"
