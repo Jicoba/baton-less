@@ -2,6 +2,7 @@
 import { api, waitJob } from "../api.js";
 import { aiLock, capabilities } from "../ai.js";
 import { packageDialog } from "../handoff.js";
+import { featurePreview } from "../explain.js";
 import { jobTitle } from "../jobs.js";
 import { openPreview } from "../preview.js";
 import { $, $$, fmtBadge, fmtBytes, fmtNum, html, icon, modal, mount, progressBar, splitPath, stackBar, statusBadge, toast, pageChip, docIcon, toneOf } from "../ui.js";
@@ -50,9 +51,9 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
         <p class="sub">업무 폴더를 통째로 올리면 하위 파일(한글·PDF·엑셀·워드·ODT·PPTX·텍스트·메일·그림)의 내용을 읽고, 개인정보를 찾고, 검색을 준비합니다.</p>
       </div>
       <div class="actions">
-        <button class="btn" id="move-pkg" title="원본·인수인계서(버전 기록)·질의응답·질문함을 한 파일(.baton.zip)로 — 후임자 PC 의 [전임자에게 받은 파일 열기]로 엽니다">다른 PC 로 옮기기</button>
-        <a class="btn" href="/api/projects/${pid}/markdown?deid=true" title="표·제목을 살린 글 파일(.md, 개인정보 가림) — 다른 AI 도구에 넣거나 읽기 좋게">개인정보 가린 글 묶음(ZIP)</a>
-        <button class="btn" id="reprocess" title="모든 문서를 처음부터 다시 추출합니다">전체 다시 처리</button>
+        <button class="btn" id="move-pkg" title="원본·인수인계서(버전 기록)·질의응답·질문함을 한 파일(.baton.zip)로 — 후임자 PC 의 [전임자에게 받은 파일 열기]로 엽니다" data-result="담을 것을 고르는 창이 열리고, 확인하면 .baton.zip 한 파일을 내려받습니다">다른 PC 로 옮기기</button>
+        <a class="btn" href="/api/projects/${pid}/markdown?deid=true" title="표·제목을 살린 글 파일(.md, 개인정보 가림) — 다른 AI 도구에 넣거나 읽기 좋게" data-result="문서마다 개인정보를 가린 .md 파일이 든 ZIP 을 바로 내려받습니다">개인정보 가린 글 묶음(ZIP)</a>
+        <button class="btn" id="reprocess" title="모든 문서를 처음부터 다시 추출합니다" data-result="추출 · 분류 · 개인정보 찾기 · 검색 준비를 새로 합니다(원본은 그대로)">전체 다시 처리</button>
         <button class="btn danger" id="delete-project">프로젝트 삭제</button>
       </div>
     </div>
@@ -66,8 +67,8 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
         <div class="tiny faint" style="margin-top:2px">지원하는 형식만 보내고 나머지는 목록에만 남깁니다 · 내용 읽기·개인정보 찾기·검색 준비는 이 PC 에서 AI 없이 합니다(AI 는 초안·질의응답에서 누를 때만)</div>
         <div class="tiny faint" id="limits" style="margin-top:4px"></div>
         <div class="row">
-          <button class="btn primary" id="pick-folder">폴더 선택</button>
-          <button class="btn" id="pick-files">파일 선택(ZIP 포함)</button>
+          <button class="btn primary" id="pick-folder" data-result="고른 폴더의 파일 수 · 형식 · 제외할 파일 요약이 먼저 나오고, [올리고 처리 시작]을 눌러야 올라갑니다">폴더 선택</button>
+          <button class="btn" id="pick-files" data-result="고른 파일(ZIP 은 풀어서)의 요약이 먼저 나옵니다">파일 선택(ZIP 포함)</button>
           <button class="btn ghost" id="pick-docsys" title="기관 문서관리시스템 API 에서 기록물을 골라 가져옵니다(연계 구조 — 모의 시스템)">문서시스템에서 가져오기</button>
         </div>
         <input type="file" id="folder-input" webkitdirectory directory multiple hidden>
@@ -81,7 +82,7 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
         <h2>문서</h2>
         <div class="tabs" id="doc-tabs"></div>
         <div class="tabs" id="doc-view" role="group" aria-label="보기 방식"></div>
-        <div class="right"><button class="btn sm" id="classify-ai" title="규칙 분류가 '미분류'이거나 확신이 낮은 문서만 AI 가 다시 판정합니다(사람이 정한 분류는 그대로)">${icon("spark")}AI 로 분류 보정</button>
+        <div class="right"><button class="btn sm" id="classify-ai" title="규칙 분류가 '미분류'이거나 확신이 낮은 문서만 AI 가 다시 판정합니다(사람이 정한 분류는 그대로)" data-result="문서 카드의 성격 표시(공식문서 · 개인메모 · 참고자료 · 메일)가 고쳐집니다">${icon("spark")}AI 로 분류 보정</button>
           <input class="input" id="doc-filter" placeholder="파일 이름으로 거르기" style="width:220px"></div>
       </div>
       <div id="classify-note"></div>
@@ -371,7 +372,9 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
     $$("#doc-tabs button").forEach((b) => (b.onclick = () => { filter = b.dataset.tab; renderTable(); }));
     const q = ($("#doc-filter")?.value || "").trim().toLowerCase();
     const rows = docs.filter((d) => (filter === "all" || d.status === filter) && (!q || d.rel_path.toLowerCase().includes(q)));
-    if (!docs.length) return mount($("#doc-table"), html`<div class="empty">아직 올린 자료가 없습니다. 위에서 업무 폴더를 올리세요.</div>`);
+    if (!docs.length) return mount($("#doc-table"), html`<div class="empty-fx"><div class="lead-in"><div class="big">아직 올린 자료가 없습니다</div>
+      <p>위에서 업무 폴더를 고르거나 끌어다 놓으세요. 올리면 이렇게 문서마다 형식과 성격이 붙고, 개인정보 찾기와 검색 준비가 이 PC 에서 이어집니다.</p></div>
+      ${featurePreview("documents")}</div>`);
     const viewNow = docView();
     mount($("#doc-view"), html`<button class="${viewNow === "cards" ? "on" : ""}" data-view="cards">카드</button><button class="${viewNow === "table" ? "on" : ""}" data-view="table">표</button>`);
     $$("#doc-view button").forEach((b) => (b.onclick = () => {

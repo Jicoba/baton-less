@@ -50,13 +50,13 @@ export async function render(main, { project, refreshNav, saved, keepView }) {
           <h1>후임자 홈</h1>
           <p class="sub">오늘(${h.today}) 기준으로 게시된 인수인계서에서 할 일을 모았습니다. ${h.has_date ? `인계일은 ${h.start} 입니다.` : "인계일은 아직 적혀 있지 않습니다."} 카드나 출처를 누르면 원문이 보입니다.</p>
           <a class="tiny" href="/p/${pid}/handover">전임자이신가요? 인수인계서 고치기 →</a></div>
-        <div class="actions"><a class="btn" href="/api/projects/${pid}/calendar.ics" title="Outlook·구글·네이버 달력으로 가져오기">${icon("calendar")}내 달력에 넣기</a>
-          <a class="btn" href="/api/projects/${pid}/handover/contacts.xlsx">연락망(엑셀)</a>
+        <div class="actions"><a class="btn" href="/api/projects/${pid}/calendar.ics" title="Outlook·구글·네이버 달력으로 가져오기" data-result="일정이 든 .ics 파일을 내려받습니다 — 열면 내 달력에 일정이 들어갑니다">${icon("calendar")}내 달력에 넣기</a>
+          <a class="btn" href="/api/projects/${pid}/handover/contacts.xlsx" data-result="관계자 이름 · 역할 · 연락처가 정리된 엑셀 파일을 내려받습니다">연락망(엑셀)</a>
           <a class="btn" href="/p/${pid}/qa">질의응답</a><a class="btn" href="/p/${pid}/manual">업무매뉴얼</a></div>
       </div>
       ${previewNotice({ ...project, handover: h.published ? { published_version: 1 } : project.handover })}
       ${acks?.acknowledged ? html`<div class="next-step"><div><b>인수 확인을 마쳤습니다</b><span class="muted"> — ${acks.acknowledged_by} · ${acks.acknowledged_at}. 이제 완료 보고를 올리세요.</span></div>
-        <a class="btn primary" href="/api/projects/${pid}/handover/report?format=hwpx">완료 보고 내려받기(한글)</a></div>` : ""}
+        <a class="btn primary" href="/api/projects/${pid}/handover/report?format=hwpx" data-result="섹션별 인수 확인 결과가 든 완료 보고 한글 파일(.hwpx)을 내려받습니다">완료 보고 내려받기(한글)</a></div>` : ""}
       <div class="stats su-tabs" id="su-tabs" role="group" aria-label="후임자 홈 보기">
         ${tiles.map(([k, label, n, unit, detail]) => html`<button type="button" class="stat su-tab ${tab === k ? "on" : ""}" data-tab="${k}" aria-pressed="${tab === k ? "true" : "false"}">
           <span class="label">${label}</span><span class="value">${n}<small>${unit}</small></span><span class="detail">${detail}</span></button>`)}

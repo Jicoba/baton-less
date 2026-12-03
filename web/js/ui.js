@@ -108,7 +108,14 @@ let toastTimer;
 /** 아래쪽 알림. action({ label, run })을 주면 단추 하나를 붙이고 조금 더 오래 보인다(예: 저장한 파일 → 폴더에서 보기). */
 export function toast(msg, isError = false, action = null) {
   const el = $("#toast");
-  el.textContent = msg;
+  const ico = document.createElement("span");
+  ico.className = "toast-ico";
+  ico.setAttribute("aria-hidden", "true");
+  ico.innerHTML = isError ? "!" : icon("check").__html;
+  const text = document.createElement("span");
+  text.className = "toast-msg";
+  text.textContent = msg;
+  el.replaceChildren(ico, text);
   if (action) {
     const b = document.createElement("button");
     b.type = "button";
@@ -117,9 +124,42 @@ export function toast(msg, isError = false, action = null) {
     b.onclick = () => { el.className = "toast"; action.run(); };
     el.append(b);
   }
+  const ms = action ? 7000 : isError ? 5000 : 2600;
+  el.style.setProperty("--toast-ms", `${ms}ms`);
+  el.className = "toast";
+  void el.offsetWidth;  // 잇달아 띄워도 나타나는 움직임·남은 시간 줄을 처음부터
   el.className = `toast show${isError ? " error" : ""}${action ? " act" : ""}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.className = "toast"), action ? 7000 : isError ? 5000 : 2600);
+  toastTimer = setTimeout(() => (el.className = "toast"), ms);
+}
+
+/** 숫자 올라가기: root 안의 숫자 칸(통계 값 등)을 0 에서 그 값까지 짧게 센다. 글은 끝나면 원래대로 */
+const COUNTED = new WeakSet();
+const COUNT_SEL = ".stat .value, .num-big, .project-card .facts b, .ho-metric b, .rail-bento b, .cal-tile .n, .su-tab b, [data-count]";
+export function countUp(root) {
+  if (!root?.querySelectorAll || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const els = [...(root.matches?.(COUNT_SEL) ? [root] : []), ...root.querySelectorAll(COUNT_SEL)];
+  for (const el of els) {
+    if (COUNTED.has(el)) continue;
+    COUNTED.add(el);
+    const node = [...el.childNodes].find((n) => n.nodeType === 3 && /\d/.test(n.nodeValue));
+    const m = node?.nodeValue.match(/^(\s*)(\d{1,3}(?:,\d{3})+|\d+)(\s*)$/);
+    if (!m) continue;
+    const target = Number(m[2].replace(/,/g, ""));
+    if (target < 2 || target > 1e9) continue;
+    const comma = m[2].includes(",") || target >= 1000;
+    const fmt = (v) => `${m[1]}${comma ? v.toLocaleString("ko-KR") : v}${m[3]}`;
+    const t0 = performance.now();
+    const dur = Math.min(900, 420 + Math.log10(target) * 160);
+    const step = (now) => {
+      if (!node.isConnected) return;
+      const p = Math.min(1, (now - t0) / dur);
+      node.nodeValue = fmt(Math.round(target * (1 - (1 - p) ** 3)));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    node.nodeValue = fmt(0);
+    requestAnimationFrame(step);
+  }
 }
 
 /** 모달을 띄운다. build(body, close) 안에서 내용을 채운다. */
@@ -221,7 +261,7 @@ export function ring(pct, { size = 44, stroke = 5, label = "", ok = false } = {}
   return raw(`<span class="ring${ok || v >= 1 ? " ok" : ""}" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" aria-hidden="true">
     <circle class="track" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}"/>
     <circle class="val" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}" stroke-linecap="round"
-      stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - v)).toFixed(1)}"/></svg>${label ? `<span class="lbl">${esc(label)}</span>` : ""}</span>`);
+      stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - v)).toFixed(1)}" style="--c:${c.toFixed(1)}"/></svg>${label ? `<span class="lbl">${esc(label)}</span>` : ""}</span>`);
 }
 
 /** 분포 막대: parts = [{label, value, cls}] → 막대 + 범례 */

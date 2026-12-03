@@ -2,6 +2,7 @@
 import { api, waitJob } from "../api.js";
 import { aiLock, aiOptions, aiSelect, bindAiSelect, capabilities, previewNotice, shortLoc, showSource } from "../ai.js";
 import { docStyleDialog } from "../docstyle.js";
+import { featurePreview } from "../explain.js";
 import * as jobs from "../jobs.js";
 import { setUrl } from "../nav.js";
 import { $, $$, fmtDate, html, icon, mount, pageChip, progressBar, ring, toast } from "../ui.js";
@@ -46,7 +47,7 @@ export async function render(main, { project, query, saved, keepView }) {
             <select class="select input" id="m-level">${LEVELS.map(([k, l]) => html`<option value="${k}" ${manual?.level === k ? "selected" : ""}>${l}</option>`)}</select></div>
           <div class="field"><label for="m-note">덧붙일 말(선택)</label><input class="input" id="m-note" maxlength="300" placeholder="예: 예산 업무는 처음, 위탁 계약 경험 있음"></div>
           <div class="field"><label for="m-ai">쓸 AI</label>${aiSelect("m-ai", opts, "", "manual")}</div>
-          <div class="row"><button class="btn primary" id="m-make-btn">매뉴얼 만들기</button></div>
+          <div class="row"><button class="btn primary" id="m-make-btn" data-result="첫 주 할 일 · 달별 할 일 · 꼭 챙길 점으로 나뉜 매뉴얼 새 버전이 만들어집니다(뒤에서 진행)">매뉴얼 만들기</button></div>
         </form>
         <div id="m-job"></div>
       </div>
@@ -115,7 +116,8 @@ export async function render(main, { project, query, saved, keepView }) {
   function draw() {
     drawActions();
     const box = $("#m-out");
-    if (!manual) return mount(box, html`<div class="card empty">후임자 상황을 고르고 [매뉴얼 만들기]를 누르세요. 인수인계서 초안이 먼저 있어야 합니다.</div>`);
+    if (!manual) return mount(box, html`<div class="card empty empty-fx"><div class="lead-in"><div class="big">아직 만든 매뉴얼이 없습니다</div>
+      <p>위에서 후임자 상황을 고르고 [매뉴얼 만들기]를 누르세요. 인수인계서 초안이 먼저 있어야 합니다. 만들면 이렇게 할 일이 시기별로 나뉩니다.</p></div>${featurePreview("manual")}</div>`);
     const m = manual;
     const tasks = m.monthly.reduce((n, mo) => n + mo.tasks.length, 0);
     const tabs = [["week", "첫 주에 할 일", m.first_week.length], ["month", "달마다 할 일", tasks], ["faq", "꼭 챙길 점", m.faq.length]];

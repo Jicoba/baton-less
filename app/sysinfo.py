@@ -31,7 +31,8 @@ def gpu() -> dict | None:
         info = None
         try:
             out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-                                 capture_output=True, text=True, timeout=4, check=True).stdout.strip().splitlines()
+                                 capture_output=True, text=True, timeout=4, check=True,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip().splitlines()
             if out:
                 name, mem = (x.strip() for x in out[0].rsplit(",", 1))
                 info = {"name": name, "vram_gb": round(int(float(mem)) / 1024, 1), "count": len(out)}

@@ -130,3 +130,21 @@ def test_llm_server_breaks_away_from_the_desktop_job(monkeypatch):
     assert server_proc._quiet()["creationflags"] & subprocess.CREATE_BREAKAWAY_FROM_JOB
     monkeypatch.setattr(server_proc, "DESKTOP", False)  # 개발 실행(uv run baton)은 다른 작업 개체 안일 수 있어 빠져나가기를 청하지 않는다
     assert not server_proc._quiet()["creationflags"] & subprocess.CREATE_BREAKAWAY_FROM_JOB
+
+
+def test_llm_server_keeps_a_hidden_console(tmp_path):
+    """콘솔이 없는(DETACHED) 서버가 nvidia-smi 같은 콘솔 프로그램을 부르면 그때마다 새 콘솔 창이 깜빡인다.
+    창 없는 콘솔(CREATE_NO_WINDOW)을 주면 그 아래 프로그램이 물려받아 창이 생기지 않는다 — 손자 프로세스로 잰다."""
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("Windows 콘솔")
+    flags = server_proc._quiet()["creationflags"]
+    assert flags & subprocess.CREATE_NO_WINDOW and not flags & subprocess.DETACHED_PROCESS
+    grand = "import ctypes; print(ctypes.windll.kernel32.GetConsoleWindow())"
+    child = ("import subprocess, sys; r = subprocess.run([sys.executable, '-c', %r], capture_output=True, text=True);"
+             "open(sys.argv[1], 'w').write(r.stdout)") % grand
+    out = tmp_path / "hwnd.txt"
+    subprocess.run([sys.executable, "-c", child, str(out)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=60, **server_proc._quiet())
+    assert out.read_text().strip() == "0"  # 손자에게 콘솔 창이 없다

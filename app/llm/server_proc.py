@@ -36,9 +36,11 @@ _proc: dict = {"p": None, "started": 0.0}
 
 def _quiet() -> dict:
     """창 없이 · 앱과 따로(앱을 꺼도 서버는 남는다). 앱 창(Baton-less.exe)은 창을 닫을 때 그 안의 프로세스를 함께 끝내는
-    작업 개체로 앱을 감싸므로, 서버·Ollama 는 거기서 빠져나와야 남는다(실행기가 빠져나가기를 허락해 둠 — packaging/desktop/Native.cs)."""
+    작업 개체로 앱을 감싸므로, 서버·Ollama 는 거기서 빠져나와야 남는다(실행기가 빠져나가기를 허락해 둠 — packaging/desktop/Native.cs).
+    DETACHED_PROCESS(콘솔 없음)는 쓰지 않는다: 콘솔이 없는 서버가 nvidia-smi · Ollama 실행기 같은 콘솔 프로그램을 부르면
+    부를 때마다 새 콘솔 창이 떴다 사라진다. CREATE_NO_WINDOW 는 창 없는 콘솔을 따로 만들어 그 아래 프로그램이 물려받는다."""
     if sys.platform == "win32":
-        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
         if DESKTOP:
             flags |= subprocess.CREATE_BREAKAWAY_FROM_JOB
         return {"creationflags": flags}

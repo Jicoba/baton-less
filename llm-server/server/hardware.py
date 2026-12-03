@@ -50,7 +50,8 @@ def _nvidia() -> list[GPU]:
         return []
     try:
         out = subprocess.run([exe, "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=5, check=True).stdout
+                             capture_output=True, text=True, timeout=5, check=True,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout  # 창 없이 켠 서버에서 콘솔 창이 깜빡이지 않게
     except (OSError, subprocess.SubprocessError):
         return []
     gpus = []

@@ -31,6 +31,7 @@
           <input id="top-q" type="search" placeholder="이 프로젝트 자료 찾기" aria-label="이 프로젝트 자료 찾기" autocomplete="off">
         </form>
         <div class="top-actions">
+          <button class="top-help hidden" id="explain-btn" aria-expanded="false" aria-haspopup="dialog" aria-label="이 화면 안내">화면 안내</button>
           <button class="top-btn" id="rail-btn" aria-label="인수인계 현황 패널 열고 닫기" title="인수인계 현황 패널"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M15 5v14"/></svg></button>
           <button class="top-btn" id="theme-btn" aria-label="화면 밝기 바꾸기" title="밝게·어둡게"></button>
         </div>
@@ -39,7 +40,10 @@
       <div id="notice-banner" class="notice-banner hidden" role="note"></div>
       <div class="work-body" id="work-body">
         <main class="main" id="main" tabindex="-1">
-          <div class="loading">불러오는 중…</div>
+          <div class="skel-page" role="status"><span class="sr-only">불러오는 중…</span>
+            <div class="skel w20"></div><div class="skel h28 w45"></div><div class="skel w70"></div>
+            <div class="skel-grid"><div class="skel tall"></div><div class="skel tall"></div><div class="skel tall"></div></div>
+          </div>
         </main>
         <aside class="rail hidden" id="rail" aria-label="인수인계 현황"></aside>
       </div>

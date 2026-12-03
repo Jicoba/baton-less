@@ -6,6 +6,7 @@
 import { api, waitJob } from "../api.js";
 import { aiOptions, aiSelect, bindAiSelect, capabilities, picksAI, reviewer, setReviewer, showSource, sourceChips } from "../ai.js";
 import { docStyleDialog, docStyleLine } from "../docstyle.js";
+import { featurePreview } from "../explain.js";
 import { handoffDialog, packageDialog } from "../handoff.js";
 import * as jobs from "../jobs.js";
 import { setUrl } from "../nav.js";
@@ -78,12 +79,12 @@ export async function render(main, { project, refreshNav, query, saved, keepView
           ${h.exists ? "" : html`<p class="sub">자료에 근거한 초안을 만들고, 전임자가 항목마다 출처를 확인·수정한 뒤 승인해 후임자에게 게시합니다.</p>`}
         </div>
         <div class="actions">
-          <button class="btn" id="plan" title="이 업무에 맞는 섹션을 고르거나 직접 더합니다">섹션 구성</button>
-          <button class="btn" id="doc-style" title="한글 파일의 글꼴·크기·앞 기호(□ - *) — 기관 양식을 올려 맞출 수 있습니다">한글 서식</button>
+          <button class="btn" id="plan" title="이 업무에 맞는 섹션을 고르거나 직접 더합니다" data-result="자료에서 찾은 단서로 추천한 섹션 목록이 열리고, 켜고 끄거나 직접 더할 수 있습니다">섹션 구성</button>
+          <button class="btn" id="doc-style" title="한글 파일의 글꼴·크기·앞 기호(□ - *) — 기관 양식을 올려 맞출 수 있습니다" data-result="서식 목록과 종이 견본이 열려 내려받을 한글 파일 모양을 미리 봅니다">한글 서식</button>
           ${h.exists ? html`
-            <button class="btn" id="history">버전 기록 ${h.revisions.length}</button>
-            <button class="btn" id="downloads" title="인수인계서(한글·마크다운) · 업무 달력 · 연락망 · 완료 보고 · 옮기기 파일">내려받기</button>` : ""}
-          <button class="btn primary" id="generate">${h.exists ? "다시 만들기" : "초안 만들기"}</button>
+            <button class="btn" id="history" data-result="만들고 고친 버전 목록이 열리고, 버전끼리 비교하거나 되돌릴 수 있습니다">버전 기록 ${h.revisions.length}</button>
+            <button class="btn" id="downloads" title="인수인계서(한글·마크다운) · 업무 달력 · 연락망 · 완료 보고 · 옮기기 파일" data-result="받을 파일을 고르는 창이 열립니다 — 한글(HWPX) 인수인계서, 달력(ICS), 연락망(엑셀) 등">내려받기</button>` : ""}
+          <button class="btn primary" id="generate" data-result="${h.exists ? "지금 자료로 새 버전 초안을 만듭니다 — 이전 버전은 버전 기록에 그대로 남습니다" : "섹션마다 항목이 정리되고 모든 항목에 출처가 붙은 초안이 나옵니다(뒤에서 진행되니 다른 화면을 써도 됩니다)"}">${h.exists ? "다시 만들기" : "초안 만들기"}</button>
         </div>
       </div>
       <div id="job"></div>
@@ -105,11 +106,14 @@ export async function render(main, { project, refreshNav, query, saved, keepView
   }
 
   function emptyCard() {
-    return html`<div class="card empty" style="padding:40px 20px">
-      <div style="font-size:16px;font-weight:700;margin-bottom:6px">아직 인수인계서 초안이 없습니다</div>
-      <div class="muted small" style="margin-bottom:14px">표준 서식(사무 인계·인수서)에 이 자료에 맞는 업무별 섹션을 더해 정리합니다.<br>
-        AI 없이도 바로 만들 수 있습니다(자료의 문장·날짜·연락처를 그대로 정리). AI 를 연결하면 문장을 다듬습니다.</div>
-      <button class="btn primary" id="generate2">초안 만들기</button></div>`;
+    return html`<div class="card empty empty-fx">
+      <div class="lead-in">
+        <div class="big">아직 인수인계서 초안이 없습니다</div>
+        <p>표준 서식(사무 인계·인수서)에 이 자료에 맞는 업무별 섹션을 더해 정리합니다.
+          AI 없이도 바로 만들 수 있고(자료의 문장·날짜·연락처를 그대로 정리), AI 를 연결하면 문장을 다듬습니다.</p>
+        <div class="row"><button class="btn primary lg" id="generate2" data-result="섹션마다 항목이 정리되고 모든 항목에 출처가 붙은 초안이 나옵니다">초안 만들기</button></div>
+      </div>
+      ${featurePreview("handover")}</div>`;
   }
 
   // 확인할 곳: 아직 확인하지 않은 표시(개인메모 근거 말고)가 있거나, 출처 원문이 바뀐 항목
@@ -143,8 +147,8 @@ export async function render(main, { project, refreshNav, query, saved, keepView
         <div class="row ho-hero-act">
           <label class="small muted" for="reviewer">검토자</label>
           <input class="input" id="reviewer" value="${reviewer()}" placeholder="이름" style="width:104px;height:34px">
-          ${h.status === "approved" ? html`<button class="btn primary" data-action="publish">후임자에게 게시</button>` : ""}
-          ${["draft", "in_review"].includes(h.status) ? html`<button class="btn primary" data-action="approve" title="저장한 내용을 전임자가 확인했다고 표시">승인</button>` : ""}
+          ${h.status === "approved" ? html`<button class="btn primary" data-action="publish" data-result="후임자 홈 · 달력 · 질의응답에 이 버전이 보입니다(알림은 가지 않으니 넘기는 방법을 안내합니다)">후임자에게 게시</button>` : ""}
+          ${["draft", "in_review"].includes(h.status) ? html`<button class="btn primary" data-action="approve" title="저장한 내용을 전임자가 확인했다고 표시" data-result="상태가 '승인'으로 바뀌고 [후임자에게 게시] 단추가 나타납니다">승인</button>` : ""}
           ${["approved", "published", "acknowledged"].includes(h.status) ? html`<button class="btn" data-action="reopen">검토 다시 열기</button>` : ""}
         </div>
       </div>

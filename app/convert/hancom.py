@@ -15,6 +15,8 @@ from pathlib import Path
 
 from . import ConvertError
 
+_NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW — 창 없이 켠 앱에서 콘솔 창이 깜빡이지 않게
+
 _SCRIPT = r"""
 param([string]$In, [string]$Out)
 $hwp = New-Object -ComObject HWPFrame.HwpObject
@@ -47,7 +49,7 @@ def available() -> bool:
 
 def _hwp_pids() -> set[int]:
     out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Hwp.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True,
-                         encoding="cp949", errors="replace").stdout
+                         encoding="cp949", errors="replace", creationflags=_NO_WINDOW).stdout
     return {int(line.split('","')[1]) for line in out.splitlines() if line.startswith('"Hwp.exe"')}
 
 
@@ -62,7 +64,7 @@ def convert(data: bytes, timeout: float = TIMEOUT) -> bytes:
             script.write_text(_SCRIPT, encoding="utf-8-sig")
             before = _hwp_pids()
             proc = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
-                                     "-In", str(src), "-Out", str(dst)], creationflags=0x08000000)
+                                     "-In", str(src), "-Out", str(dst)], creationflags=_NO_WINDOW)
             try:
                 deadline, last, stable = time.time() + timeout, -1, 0
                 while time.time() < deadline and proc.poll() is None:
@@ -76,7 +78,7 @@ def convert(data: bytes, timeout: float = TIMEOUT) -> bytes:
                 if proc.poll() is None:
                     proc.kill()
                 for pid in _hwp_pids() - before:
-                    subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+                    subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, creationflags=_NO_WINDOW)
             out = dst.read_bytes() if dst.exists() else b""
             if not out.startswith(b"PK"):
                 raise ConvertError("한글이 HWPX 를 저장하지 못했습니다(시간 초과 또는 문서 오류).")

@@ -1,6 +1,7 @@
 // 버전 비교: 같은 자료로 만든 두 버전을 나란히 놓고, 모델이나 사람의 수정에 따라 무엇이 달라졌는지 본다(인수인계서 · 업무매뉴얼)
 import { api } from "../api.js";
 import { showSource, sourceChips } from "../ai.js";
+import { featurePreview } from "../explain.js";
 import { setUrl } from "../nav.js";
 import { $, $$, esc, fmtDate, fmtNum, html, mount, pageChip, raw, stackBar, toast } from "../ui.js";
 
@@ -199,9 +200,9 @@ export async function render(main, { project, query }) {
     const openHref = doc === "manual" ? `/p/${pid}/manual` : `/p/${pid}/handover`;
     const pickBox = $("#vs-pick");
     if (list.length < 2) {
-      mount(pickBox, html`<div class="card empty"><div class="big">${list.length ? "버전이 하나뿐입니다" : `${DOCS[doc]} 버전이 아직 없습니다`}</div>
-        <p>다른 AI 를 골라 다시 만들면 버전이 쌓이고, 모델마다 결과가 어떻게 다른지 여기서 비교할 수 있습니다.</p>
-        <a class="btn primary" href="${openHref}">${DOCS[doc]}로 가기</a></div>`);
+      mount(pickBox, html`<div class="card empty empty-fx"><div class="lead-in"><div class="big">${list.length ? "버전이 하나뿐입니다" : `${DOCS[doc]} 버전이 아직 없습니다`}</div>
+        <p>다른 AI 를 골라 다시 만들거나 전임자가 고쳐 저장하면 버전이 쌓이고, 무엇이 바뀌었는지 여기서 나란히 봅니다.</p>
+        <div class="row"><a class="btn primary" href="${openHref}">${DOCS[doc]}로 가기</a></div></div>${featurePreview("versions")}</div>`);
       result = null;
       mount($("#vs-out"), "");
       return false;

@@ -3,6 +3,7 @@
 //    계산은 calendar_model.js(DOM 없음).
 import { api } from "../api.js";
 import { previewNotice, showSource, sourceChips } from "../ai.js";
+import { featurePreview } from "../explain.js";
 import { $, $$, drawer, html, icon, mount, pageChip } from "../ui.js";
 import { DOW, FILTERS, FLAG, REC, dateIn, dayIn, daysFrom, ddayLabel, entriesOf, isFlagged, isRepeat, matches, monthItems, nearbyMonth, parseToday, summarize } from "./calendar_model.js";
 
@@ -169,12 +170,14 @@ export async function render(main, { project, saved, keepView }) {
         <div>${pageChip("calendar")}<h1>업무 달력</h1>
           <p class="sub">인수인계서의 '시기별 할 일'을 달력으로 보여 줍니다. 기준: ${cal.basis || "인수인계서 없음"} · 일정을 누르면 원문 문장과 출처가 보입니다.</p></div>
         <div class="actions">
-          <a class="btn" href="/api/projects/${pid}/calendar.ics" title="Outlook·구글·네이버 달력으로 가져오기">${icon("calendar")}내 달력에 넣기(ICS)</a>
+          <a class="btn" href="/api/projects/${pid}/calendar.ics" title="Outlook·구글·네이버 달력으로 가져오기" data-result="일정이 든 .ics 파일을 내려받습니다 — 열면 내 달력에 일정이 들어갑니다">${icon("calendar")}내 달력에 넣기(ICS)</a>
           <a class="btn" href="/p/${pid}/handover" title="전임자가 일정을 고치는 곳입니다">전임자: 인수인계서에서 고치기</a>
           <button class="btn" id="cal-print">인쇄</button></div>
       </div>
       ${previewNotice(project)}
-      ${!total ? html`<div class="card empty"><div class="big">달력에 넣을 일정이 없습니다</div><a href="/p/${pid}/handover">인수인계서 초안</a>을 먼저 만드세요.</div>` : html`
+      ${!total ? html`<div class="card empty empty-fx"><div class="lead-in"><div class="big">달력에 넣을 일정이 없습니다</div>
+        <p>인수인계서의 '시기별 할 일'이 이 달력이 됩니다. 초안을 만들면 마감은 빨갛게, 반복 일정은 해마다 같은 달에 놓입니다.</p>
+        <div class="row"><a class="btn primary" href="/p/${pid}/handover">인수인계서 초안 만들러 가기</a></div></div>${featurePreview("calendar")}</div>` : html`
         ${bento()}
         <div class="cal-toolbar">
           ${view !== "list" ? html`<button class="nav-round" id="cal-prev" aria-label="이전" title="이전(←)">‹</button><button class="nav-round" id="cal-next" aria-label="다음" title="다음(→)">›</button>` : ""}

@@ -18,8 +18,8 @@ export async function render(main) {
         <p class="lead muted">전임자의 업무 폴더를 통째로 올리면 모든 항목에 출처가 붙은 인수인계서 초안이 나옵니다.
           전임자가 확인·승인하고, 후임자는 달력·질의응답·매뉴얼로 이어받습니다.</p>
         <div class="hero-actions">
-          <button class="btn primary lg" id="new-project">새 프로젝트</button>
-          <button class="btn lg on-tile" id="open-pkg">전임자에게 받은 파일 열기</button>
+          <button class="btn primary lg" id="new-project" data-result="이름을 정하는 창이 열리고, 만들면 업무 폴더를 올리는 [자료] 화면으로 갑니다">새 프로젝트</button>
+          <button class="btn lg on-tile" id="open-pkg" data-result="받은 .baton.zip 을 고르면 원본 · 인수인계서 · 질의응답이 든 프로젝트로 열립니다">전임자에게 받은 파일 열기</button>
           ${demo ? html`<a class="btn lg on-tile" href="/p/${demo.id}/handover">데모 인수인계서 보기</a>` : ""}
         </div>
       </div>

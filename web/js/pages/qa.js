@@ -2,6 +2,7 @@
 // 질문은 작업으로 돈다(background) — 다른 화면으로 옮겨도 답이 기록에 남고, 돌아오면 '답하는 중' 을 이어 보여 준다.
 import { api } from "../api.js";
 import { aiLock, aiOptions, aiSelect, answerBy, answerHtml, bindAiSelect, capabilities, previewNotice, searchSummary, showSource } from "../ai.js";
+import { featurePreview } from "../explain.js";
 import * as jobs from "../jobs.js";
 import { $, $$, dayLabel, docIcon, fmtDate, html, modal, mount, progressBar, toast, pageChip } from "../ui.js";
 
@@ -37,7 +38,7 @@ export async function render(main, { project, query }) {
             <div style="flex:1 1 200px;min-width:0;max-width:340px">${aiSelect("qa-ai", opts, "", "qa")}</div>
             <span class="tiny faint">Enter 로 묻기 · Shift+Enter 로 줄 바꿈</span>
             <span class="spacer"></span>
-            <button class="btn primary" id="qa-ask">묻기</button>
+            <button class="btn primary" id="qa-ask" data-result="자료에서 근거를 찾아 답하고, 답 문장마다 [E1] 같은 근거 번호가 붙습니다 — 누르면 원문">묻기</button>
           </div>
         </form>
       </div>
@@ -97,7 +98,8 @@ export async function render(main, { project, query }) {
       ? html`${more ? html`<button type="button" class="btn ghost sm qa-older" id="qa-older">이전 기록 더 보기</button>` : ""}
         ${items.map((a, i) => [a, i]).reverse().map(([a, i]) => dated(a, i))}${wait.map(waiting)}`
       : html`<div class="card qa-empty"><b>무엇이든 물어보세요</b><p class="small muted">전임자 자료와 인수인계서에서 근거를 찾아 답합니다. 자료에 없으면 없다고 답합니다.</p>
-          <div class="chips qa-examples">${examples.map((e) => html`<button type="button" class="chip" data-ex="${e}">${e}</button>`)}</div></div>`);
+          <div class="chips qa-examples">${examples.map((e) => html`<button type="button" class="chip" data-ex="${e}">${e}</button>`)}</div>
+          <div class="qa-empty-fx">${featurePreview("qa", { caption: false })}</div></div>`);
     $$("[data-ex]").forEach((b) => (b.onclick = () => { $("#qa-q").value = b.dataset.ex; ask(); }));
     const older = $("#qa-older");
     if (older) older.onclick = () => loadOlder(older);

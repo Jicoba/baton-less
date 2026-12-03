@@ -3,10 +3,11 @@ import { api } from "./api.js";
 import { capabilities } from "./ai.js";
 import { initAssistant } from "./assistant.js";
 import { initDesktop } from "./desktop.js";
+import { initExplain, screenShown, setScreen } from "./explain.js";
 import { startWatching } from "./jobs.js";
 import { NAV_EVENT, arriving, go, leaving, restoreScroll, setUrl } from "./nav.js";
 import { renderRail } from "./rail.js";
-import { $, closeDrawer, html, icon, mount, toast } from "./ui.js";
+import { $, closeDrawer, countUp, html, icon, mount, toast } from "./ui.js";
 import * as adminPage from "./pages/admin.js";
 import * as brainPage from "./pages/brain.js";
 import * as calendarPage from "./pages/calendar.js";
@@ -104,8 +105,11 @@ function writePref(key, value) {
 }
 
 function sideLink(href, label, k, on, extra = "") {
-  return html`<a class="side-link ${on ? "active" : ""}" href="${href}" aria-current="${on ? "page" : null}" title="${label}">${icon(ICON[k])}<span class="t">${label}</span>${extra}</a>`;
+  return html`<a class="side-link ${on ? "active" : ""}" href="${href}" data-k="${k}" aria-current="${on ? "page" : null}" title="${label}">${icon(ICON[k])}<span class="t">${label}</span>${extra}</a>`;
 }
+
+// 화면 안내의 키: 문서 보기·문서 비교는 메뉴로는 '자료'지만 안내는 따로
+const explainKey = (path, key) => (/\/doc\//.test(path) ? "viewer" : /\/compare\//.test(path) ? "compare" : key);
 
 function renderNav(path) {
   const route = ROUTES.find(([re]) => re.test(path));
@@ -139,6 +143,7 @@ function renderNav(path) {
   $("#top-search").classList.toggle("hidden", !p);
 
   applySide(key);
+  setScreen(explainKey(path, key));
   document.body.dataset.screen = key;  // 화면마다 도우미 단추 자리를 비켜 준다(style.css)
   const wantsRail = Boolean(p) && !NO_RAIL.has(key) && !/\/(doc|compare)\//.test(path);
   const railOn = wantsRail && readPref("baton.rail") !== "off";
@@ -224,6 +229,22 @@ function renderAiStrip(caps, aiOn) {
   };
 }
 
+// 새 화면이 들어올 때: 블록이 차례로 떠오르고(style.css 의 .main.enter) 숫자 칸은 0 에서 올라간다.
+// 화면이 데이터를 받아 조금 뒤에 채우는 칸도 같은 움직임을 받도록 잠깐 지켜본다
+let enterTimer = 0;
+let counter = null;
+function animateIn(main) {
+  main.classList.remove("enter");
+  void main.offsetWidth;  // 같은 화면을 다시 열어도 처음부터
+  main.classList.add("enter");
+  countUp(main);
+  counter?.disconnect();
+  counter = new MutationObserver((recs) => recs.forEach((r) => r.addedNodes.forEach((n) => { if (n.nodeType === 1) countUp(n); })));
+  counter.observe(main, { childList: true, subtree: true });
+  clearTimeout(enterTimer);
+  enterTimer = setTimeout(() => { main.classList.remove("enter"); counter?.disconnect(); counter = null; }, 1400);
+}
+
 // 메뉴를 빠르게 옮겨 다니면 앞 화면의 render 가 늦게 끝나 새 화면을 덮을 수 있다 — 차례 번호로 늦게 끝난 화면을 버린다
 let navSeq = 0;
 let shownSeq = 0;
@@ -243,13 +264,15 @@ async function route() {
     mount(main, html`<div class="empty">없는 화면입니다. <a href="/">처음으로</a></div>`);
     return;
   }
-  const [m, mod] = found;
+  const [m, mod, key] = found;
   const params = m.slice(1).map(Number);
   const pid = path.startsWith("/p/") ? params[0] : null;
+  document.body.classList.add("routing");  // 위쪽 바 아래의 가는 진행 줄(늦을 때만 보인다 — style.css)
   if (pid && currentProject?.id !== pid) currentProject = await loadProject(pid);
   if (seq !== navSeq) return;
   if (!pid) currentProject = null;
   if (pid && !currentProject) {
+    document.body.classList.remove("routing");
     mount(main, html`<div class="empty">프로젝트를 찾을 수 없습니다. <a href="/">프로젝트 목록</a></div>`);
     renderNav(path);
     return;
@@ -258,7 +281,15 @@ async function route() {
   if (!entry.saved) window.scrollTo(0, 0);  // 되살릴 자리가 있으면 그리고 나서 옮긴다(앞 화면이 위로 튀지 않게)
   // 새 화면이 늦게 그려지면(서버 응답 대기) 앞 화면을 흐리게 하고 '불러오는 중' 을 띄운다 — 새 화면이 main 을 채우는 순간 걷힌다
   const slow = setTimeout(() => main.classList.add("pending"), 200);
-  const settle = () => { clearTimeout(slow); watch.disconnect(); main.classList.remove("pending"); };
+  let entered = false;
+  const settle = () => {
+    clearTimeout(slow);
+    watch.disconnect();
+    main.classList.remove("pending");
+    if (seq !== navSeq) return;  // 더 새 화면이 진행 줄·들어오는 움직임을 맡는다
+    document.body.classList.remove("routing");
+    if (!entered) { entered = true; animateIn(main); }
+  };
   const watch = new MutationObserver(settle);
   watch.observe(main, { childList: true });
   try {
@@ -276,6 +307,7 @@ async function route() {
     cleanup = done;
     entry.drawn();
     if (entry.saved) restoreScroll(entry.saved.y, () => seq === navSeq);
+    screenShown(explainKey(path, key));  // 처음 여는 화면이면 화면 안내를 한 번 연다
   } catch (e) {
     settle();
     if (seq !== navSeq) return;
@@ -312,6 +344,7 @@ async function gate() {
 
 async function start() {
   initDesktop();  // 앱 창(Baton-less.exe)이면 제목 줄 밝기·닫기 확인·내려받기 알림을 잇는다
+  initExplain();  // 화면 안내 단추 · 메뉴 설명 카드 · 단추 말풍선
   $("#menu-btn").onclick = () => {
     const open = $("#side").classList.toggle("open");
     $("#side-back").classList.toggle("open", open);

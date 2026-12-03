@@ -1,5 +1,6 @@
 // ② 검색: 하이브리드(의미+키워드) · 의미(벡터) · 키워드, 형식·폴더 필터, 검색 연산자, 개인정보 가리기
 import { api } from "../api.js";
+import { featurePreview } from "../explain.js";
 import { openPreview } from "../preview.js";
 import { $, $$, docIcon, esc, fmtBadge, html, mount, raw, splitPath, toast, highlightTerms, pageChip } from "../ui.js";
 import { setUrl } from "../nav.js";
@@ -30,7 +31,7 @@ export async function render(main, { project, query }) {
     <div class="card" style="margin-bottom:16px">
       <form class="searchbar" id="search-form">
         <input class="input" id="q" type="search" placeholder="예: 강의실을 빌리는 일정은 언제까지 확정해야 하나" value="${state.q}" autocomplete="off" aria-label="검색어">
-        <button class="btn primary">검색</button>
+        <button class="btn primary" data-result="결과마다 파일 이름과 쪽 · 문단 · 셀 위치가 붙어 나오고, 누르면 원문의 그 자리로 갑니다">검색</button>
       </form>
       <div class="filters">
         <div class="tabs" id="mode-tabs">${MODES.map(([k, l]) => html`<button type="button" data-mode="${k}" class="${state.mode === k ? "on" : ""}">${l}</button>`)}</div>
@@ -62,7 +63,8 @@ export async function render(main, { project, query }) {
     const box = $("#results");
     $("#q-examples").classList.toggle("hidden", Boolean(state.q));
     if (!state.q.trim()) {
-      return mount(box, html`<div class="card empty">검색어를 넣거나 예시를 눌러 보세요.${done.length ? "" : " (먼저 자료를 올려야 합니다)"}</div>`);
+      return mount(box, html`<div class="card empty empty-fx"><div class="lead-in"><div class="big">무엇을 찾을까요?</div>
+        <p>검색어를 넣거나 위의 예시를 눌러 보세요.${done.length ? "" : " (먼저 자료를 올려야 합니다)"} 문장으로 물어도 뜻이 가까운 내용을 찾습니다.</p></div>${featurePreview("search")}</div>`);
     }
     sync();
     mount(box, html`<div class="card empty">찾는 중…</div>`);
