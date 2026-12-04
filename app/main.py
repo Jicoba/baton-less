@@ -190,15 +190,10 @@ app.include_router(api_router)
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
 
-@app.get("/guide", include_in_schema=False)
-def guide():
-    """사용 안내: 저장소 맨 위 파일(압축을 풀고 더블클릭해도 볼 수 있게 한 파일로 둔다)."""
-    return FileResponse(WEB_DIR.parent / "사용안내.html", headers={"Cache-Control": "no-cache"})
-
-
 @app.get("/", include_in_schema=False)
 @app.get("/brain", include_in_schema=False)
 @app.get("/settings", include_in_schema=False)
+@app.get("/guide", include_in_schema=False)  # 사용 안내: 실제 화면 위에서 따라 하는 안내(web/js/pages/guide.js · tour.js)
 @app.get("/admin", include_in_schema=False)  # 관리자 화면은 메뉴에 없다 — 운영자가 이 주소를 직접 넣어 들어온다(코드는 화면에서 묻는다)
 @app.get("/p/{rest:path}", include_in_schema=False)
 def index(rest: str = ""):

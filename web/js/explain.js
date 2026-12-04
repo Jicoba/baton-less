@@ -2,8 +2,10 @@
 //  - 위쪽 바 [화면 안내] → 안내 시트(설명 · 순서 · 결과 미리보기 · 받을 수 있는 것). 처음 여는 화면에서는 한 번 저절로 열린다(끌 수 있음)
 //  - 왼쪽 메뉴에 마우스를 올리면 그 기능의 한 줄 설명과 결과
 //  - 단추·링크의 title 설명은 앱 모양의 말풍선으로, data-result 가 있으면 '누르면 →' 결과 줄을 덧붙인다
+//  - 안내 시트의 [이 화면 따라 해 보기]는 그 화면의 따라 하기 장을 시작한다(tour.js 가 'baton:tour' 신호를 받는다)
 // 미리보기의 글은 모두 지어낸 예시다(실제 자료가 아님). 색은 토큰만 쓴다.
 import { capabilities } from "./ai.js";
+import { SCREEN_CHAPTER } from "./tours.js";
 import { $, docIcon, esc, html, icon, mount } from "./ui.js";
 
 const PREF_AUTO = "baton.explain.auto";
@@ -205,9 +207,10 @@ function sheetHtml(key, caps) {
     <ol class="fx-steps">${f.steps.map(([t, d], i) => html`<li style="--i:${i}"><span class="n">${i + 1}</span><div><b>${t}</b><span>${d}</span></div></li>`)}</ol>
     ${PREVIEWS[key] ? html`<h3 class="fx-h">하면 이렇게 나옵니다</h3>${featurePreview(key)}` : html`<p class="fx-result">${f.result}</p>`}
     ${f.outputs ? html`<h3 class="fx-h">받을 수 있는 것</h3><ul class="fx-outs">${f.outputs.map(([ic, t]) => html`<li>${icon(ic)}<span>${t}</span></li>`)}</ul>` : ""}
+    ${SCREEN_CHAPTER[key] ? html`<button type="button" class="btn primary fx-tour" id="fx-tour" data-result="이 화면의 중요한 곳을 차례로 비추며 무엇을 하는지 알려 줍니다(1분)">${icon("guide")}이 화면 따라 해 보기</button>` : ""}
     <div class="fx-foot">
       <label class="check tiny"><input type="checkbox" id="fx-auto" ${autoOn() ? "checked" : ""}> 처음 여는 화면마다 안내 보기</label>
-      <a class="small" href="/guide" target="_blank" rel="noopener">자세한 사용 안내 →</a>
+      <a class="small" href="/guide">사용 안내 →</a>
     </div>`;
 }
 
@@ -246,6 +249,9 @@ export async function openExplain(key = current) {
     mount(el, sheetHtml(key, caps));
     $("#fx-close", el).onclick = () => closeExplain();
     $("#fx-auto", el).onchange = (e) => setPref(PREF_AUTO, e.target.checked ? "on" : "off");
+    const tour = $("#fx-tour", el);
+    if (tour) tour.onclick = () => window.dispatchEvent(new CustomEvent("baton:tour", { detail: { chapter: SCREEN_CHAPTER[key] } }));
+    $("a[href='/guide']", el).addEventListener("click", () => closeExplain());
   };
   draw(null);
   document.body.append(el);
@@ -286,8 +292,9 @@ export function setScreen(key) {
 /** 화면을 다 그린 뒤: 처음 여는 화면이면 안내를 한 번 연다(끄면 단추에 점만 남는다) */
 export function screenShown(key) {
   const f = FEATURES[key];
-  if (!f || f.auto === false || !autoOn() || seenSet().has(key) || window.innerWidth < 560) return;
-  setTimeout(() => { if (current === key && !sheet && !document.querySelector(".modal-back")) openExplain(key); }, 650);
+  const touring = () => document.body.classList.contains("touring") || document.querySelector(".tour-pill");  // 따라 하기 중에는 겹쳐 열지 않는다
+  if (!f || f.auto === false || !autoOn() || seenSet().has(key) || window.innerWidth < 560 || touring()) return;
+  setTimeout(() => { if (current === key && !sheet && !document.querySelector(".modal-back") && !touring()) openExplain(key); }, 650);
 }
 
 // ── 왼쪽 메뉴 설명 카드 ──

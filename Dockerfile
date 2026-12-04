@@ -20,7 +20,7 @@ RUN uv sync --frozen --no-dev --no-install-project --no-install-package pgserver
 
 COPY app ./app
 COPY web ./web
-COPY config.yaml 사용안내.html ./
+COPY config.yaml ./
 COPY demo ./demo
 RUN uv sync --frozen --no-dev --no-install-package pgserver
 

@@ -1,7 +1,7 @@
 // 앱 창 — Microsoft Edge WebView2 로 Baton-less 화면을 브라우저 없이 띄운다(Windows 10·11 에 들어 있는 런타임).
 //
 //   이 앱의 주소(http://127.0.0.1:포트)만 창 안에서 연다. 다른 사이트 링크는 기본 브라우저로.
-//   새 창 링크(사용 안내 · 원본 PDF · 이 PC 의 LLM 서버 화면)는 앱의 작은 창으로 연다.
+//   새 창 링크(원본 PDF · 이 PC 의 LLM 서버 화면)는 앱의 작은 창으로 연다.
 //   내려받기는 [다른 이름으로 저장] 창으로 위치를 묻고, 저장하면 화면에 알린다.
 //   화면(web/js/desktop.js)과 메시지를 주고받는다: 밝기(제목 줄 색) · 닫기 확인(진행 중인 작업) · 다시 시작 · 저장한 파일 보기.
 //   창 구성 요소 파일(Microsoft.Web.WebView2.*.dll · WebView2Loader.dll)은 묶음의 shell\ 에 있다(Program.Resolve 가 불러옴).
@@ -241,7 +241,7 @@ class WebWindow : Form
     }
 }
 
-/// <summary>작은 창: 사용 안내 · 원본 PDF · 이 PC 의 LLM 서버 화면.</summary>
+/// <summary>작은 창: 원본 PDF · 이 PC 의 LLM 서버 화면.</summary>
 sealed class ChildWindow : WebWindow
 {
     public ChildWindow(Shell shell) : base(shell)

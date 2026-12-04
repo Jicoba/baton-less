@@ -20,7 +20,7 @@ DESKTOP = os.environ.get("BATON_DESKTOP") == "1"
 
 
 def _resource_root() -> Path:
-    """읽기만 하는 자료(config.yaml · web · demo · 사용안내.html)가 있는 곳: 저장소 루트, 실행 파일이면 그 묶음 안."""
+    """읽기만 하는 자료(config.yaml · web · demo)가 있는 곳: 저장소 루트, 실행 파일이면 그 묶음 안."""
     if FROZEN:
         return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)).resolve()
     return Path(__file__).resolve().parents[1]

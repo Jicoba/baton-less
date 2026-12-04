@@ -2,7 +2,7 @@
 # PyInstaller 묶음(폴더 하나: baton/baton.exe 와 그 옆의 라이브러리·자료). scripts/build_exe.py 가 부르고, 결과를 실행기에 붙여
 # 실행 파일 하나(Baton-less.exe)로 만든다. 직접: uv run --with pyinstaller pyinstaller packaging/baton.spec
 #
-# 읽기만 하는 자료(config.yaml · web · demo · 사용안내.html · llm-server)는 baton.exe 옆에 저장소와 같은 자리로 넣는다
+# 읽기만 하는 자료(config.yaml · web · demo · llm-server)는 baton.exe 옆에 저장소와 같은 자리로 넣는다
 # (app/settings.py 의 ROOT_DIR). 저장소에 올린 파일만 넣는다(git ls-files) — 개발 PC 의 다른 파일이 섞이지 않게.
 import ast
 import os
@@ -38,7 +38,7 @@ def server_imports() -> list[str]:
 
 import pgserver  # noqa: E402
 
-datas = as_data(tracked("config.yaml", "web", "demo", "사용안내.html", "LICENSE", "NOTICE",
+datas = as_data(tracked("config.yaml", "web", "demo", "LICENSE", "NOTICE",
                         "app/skills/builtin", "app/handover/lexicon.json",
                         "llm-server/server", "llm-server/web", "llm-server/catalog.yaml", "llm-server/.env.example"))
 datas.append((str(Path(pgserver.__file__).parent / "pginstall"), "pgserver/pginstall"))  # 내장 PostgreSQL 실행 파일 · pgvector

@@ -73,7 +73,7 @@ const PAGE_TYPES = {
   handover: ["book", "전임자", 2], questions: ["inbox", "전임자", 2],
   home: ["home", "후임자", 3], calendar: ["calendar", "후임자", 3], qa: ["chat", "후임자", 3], manual: ["guide", "후임자", 3],
   lab: ["lab", "도구", 6], versions: ["versions", "도구", 6], skills: ["pen", "도구", 6], admin: ["cpu", "운영", 6],
-  settings: ["gear", "설정", 6],
+  settings: ["gear", "설정", 6], guide: ["guide", "사용 안내", 5],
 };
 export function pageChip(key) {
   const [ic, label, tone] = PAGE_TYPES[key] || ["doc", "", 1];

@@ -55,7 +55,7 @@ def test_spec_bundles_files_the_app_reads():
     files = subprocess.run(["git", "ls-files", "app"], cwd=ROOT_DIR, capture_output=True, text=True, encoding="utf-8").stdout.splitlines()
     missing = [f for f in files if not f.endswith(".py") and not any(f == b or f.startswith(b + "/") for b in bundled)]
     assert not missing, f"packaging/baton.spec 의 tracked(...)에 더하세요: {missing}"
-    for need in ("config.yaml", "web", "demo", "사용안내.html", "llm-server/server", "llm-server/web", "llm-server/catalog.yaml"):
+    for need in ("config.yaml", "web", "demo", "llm-server/server", "llm-server/web", "llm-server/catalog.yaml"):
         assert need in bundled, need
     assert "pginstall" in spec
     assert 'contents_directory="."' in spec  # 풀었을 때 경로를 짧게(Windows 260자)

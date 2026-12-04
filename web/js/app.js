@@ -7,12 +7,14 @@ import { initExplain, screenShown, setScreen } from "./explain.js";
 import { startWatching } from "./jobs.js";
 import { NAV_EVENT, arriving, go, leaving, restoreScroll, setUrl } from "./nav.js";
 import { renderRail } from "./rail.js";
+import { initTour } from "./tour.js";
 import { $, closeDrawer, countUp, html, icon, mount, toast } from "./ui.js";
 import * as adminPage from "./pages/admin.js";
 import * as brainPage from "./pages/brain.js";
 import * as calendarPage from "./pages/calendar.js";
 import * as comparePage from "./pages/compare.js";
 import * as documentsPage from "./pages/documents.js";
+import * as guidePage from "./pages/guide.js";
 import * as handoverPage from "./pages/handover.js";
 import * as labPage from "./pages/lab.js";
 import * as manualPage from "./pages/manual.js";
@@ -47,6 +49,7 @@ const ROUTES = [
   [/^\/p\/(\d+)\/skills$/, skillsPage, "skills"],
   [/^\/brain$/, brainPage, "brain"],
   [/^\/settings$/, settingsPage, "settings"],
+  [/^\/guide$/, guidePage, "guide"],
   [/^\/admin$/, adminPage, "admin"],
 ];
 
@@ -57,7 +60,7 @@ function parseRoute() {
   return { path: location.pathname.replace(/\/+$/, "") || "/", query: new URLSearchParams(location.search) };
 }
 
-// 이 앱의 화면 주소인가 — 아니면(/api 내려받기·/guide) 브라우저가 그대로 연다
+// 이 앱의 화면 주소인가 — 아니면(/api 내려받기) 브라우저가 그대로 연다
 const isScreen = (path) => ROUTES.some(([re]) => re.test(path.replace(/\/+$/, "") || "/"));
 
 // 앱 안의 링크는 쪽 전체를 다시 받지 않고 화면만 바꾼다. 새 탭으로 열기(Ctrl·가운데 단추)와 내려받기는 브라우저에 맡긴다.
@@ -93,7 +96,7 @@ const GROUPS = [
   ["도구", [["/brain", "Brain", "brain"], ["/versions", "버전 비교", "versions"], ["/lab", "기능 시험실", "lab"], ["/skills", "작성 규칙", "skills"]]],
 ];
 const ICON = { projects: "folder", brain: "graph", documents: "doc", search: "search", pii: "shield", handover: "book", questions: "inbox", home: "home",
-  calendar: "calendar", qa: "chat", manual: "guide", versions: "versions", lab: "lab", skills: "pen", settings: "gear", admin: "cpu" };
+  calendar: "calendar", qa: "chat", manual: "guide", versions: "versions", lab: "lab", skills: "pen", settings: "gear", admin: "cpu", guide: "guide" };
 // 자체 오른쪽 영역이나 넓은 작업 면이 필요한 화면에는 정보 패널을 두지 않는다
 const NO_RAIL = new Set(["search", "handover", "calendar", "lab", "brain", "versions"]);
 
@@ -131,11 +134,11 @@ function renderNav(path) {
         })}</div>`)}` : ""}`);
   mount($("#side-util"), html`
     ${sideLink("/settings", "설정", "settings", key === "settings")}
-    <a class="side-link" href="/guide" target="_blank" rel="noopener" title="사용 안내">${icon("guide")}<span class="t">사용 안내</span></a>`);
+    ${sideLink("/guide", "사용 안내", "guide", key === "guide")}`);
 
   const here = p && GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
   // 브라우저 탭·방문 기록에서 화면을 구분할 수 있게: '화면 · 프로젝트 · Baton-less'
-  const page = here ? here[1] : { projects: "프로젝트", brain: "Brain", settings: "설정", admin: "관리자" }[key];
+  const page = here ? here[1] : { projects: "프로젝트", brain: "Brain", settings: "설정", admin: "관리자", guide: "사용 안내" }[key];
   document.title = [page, p?.name, "Baton-less"].filter(Boolean).join(" · ");
   mount($("#crumb"), p
     ? html`<a href="/p/${p.id}" title="${p.name}">${p.name}</a>${page ? html`<span class="sep">›</span><b>${page}</b>` : ""}`
@@ -345,6 +348,7 @@ async function gate() {
 async function start() {
   initDesktop();  // 앱 창(Baton-less.exe)이면 제목 줄 밝기·닫기 확인·내려받기 알림을 잇는다
   initExplain();  // 화면 안내 단추 · 메뉴 설명 카드 · 단추 말풍선
+  initTour();  // 따라 하기 안내(사용 안내 · 화면 안내에서 시작)
   $("#menu-btn").onclick = () => {
     const open = $("#side").classList.toggle("open");
     $("#side-back").classList.toggle("open", open);

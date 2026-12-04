@@ -8,7 +8,6 @@
 !/uv.lock
 !/.python-version
 !/README.md
-!/사용안내.html
 !/Dockerfile
 !/.dockerignore
 __pycache__/
