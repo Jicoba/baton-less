@@ -1,4 +1,4 @@
-"""사용 안내(/guide · 따라 하기): 안내가 부르는 단추 이름과 비추는 요소가 실제 화면에 있고, 앱이 같은 화면 틀로 연다."""
+"""사용 안내(tour.js · tours.js): 안내가 부르는 단추 이름과 비추는 요소가 실제 화면에 있고, [사용 안내]는 새 창 없이 지금 화면 위에서 열린다."""
 import re
 import shutil
 import subprocess
@@ -16,7 +16,7 @@ def _screens(*skip: str) -> str:
 
 
 def test_tour_content_shape():
-    """과정 · 장 · 단계 모양과 화면 주소(app.js 의 ROUTES)를 node 로 확인한다."""
+    """과정 · 장 · 단계 종류 · 화면 주소(app.js 의 ROUTES) · 모든 화면의 [이 화면 익히기]를 node 로 확인한다."""
     node = shutil.which("node")
     if not node:
         return
@@ -31,14 +31,14 @@ def test_buttons_named_in_tours_exist_on_screen():
     names = {n for s in strings for n in re.findall(r"\[([^\]]+)\]", s)}
     names = {n for n in names if not re.search(r"\d$", n) and not n.startswith("data-")}  # 선택자 [data-x='y'] 는 아래 시험에서
     assert len(names) > 25, names
-    screens = _screens("tours.js", "tour.js", "guide.js")
+    screens = _screens("tours.js", "tour.js")
     assert not sorted(n for n in names if n not in screens)
 
 
 def test_tour_targets_exist_on_screen():
     """비추는 요소(#id · .class · [data-x='y'])가 화면 코드에 있다 — 화면을 고쳐 이름이 바뀌면 여기서 알려 준다."""
     screens = _screens("tours.js", "tour.js")
-    sels = re.findall(r"(?:\bt|prep|leave): (\[[^\]]*\]|\"[^\"]*\")", TOURS)
+    sels = re.findall(r"(?:\bt|prep|leave): (\[[^\]]*\]|\"[^\"]*\")", TOURS) + re.findall(r'const HEAD = ("[^"]*")', TOURS)
     text = " ".join(sels)
     ids = set(re.findall(r"#([a-z][\w-]*)", text))
     classes = set(re.findall(r"\.([a-z][\w-]*)", text))
@@ -50,12 +50,17 @@ def test_tour_targets_exist_on_screen():
     assert not missing, missing
 
 
-def test_guide_is_an_app_screen(client):
-    """/guide 는 앱 화면(새로 고침 · 직접 입력도 된다). 폐쇄망에서도 바깥 주소를 부르지 않는다."""
-    r = client.get("/guide")
-    assert r.status_code == 200 and 'id="side-nav"' in r.text
-    page = (WEB / "js" / "pages" / "guide.js").read_text(encoding="utf-8")
-    assert "http://" not in page and "https://" not in page
-    assert "한/글 문서 파일(.hwp) 공개 문서를 참고" in page  # 도움말에 두는 참고 문구
-    app = (WEB / "js" / "app.js").read_text(encoding="utf-8")
-    assert 'sideLink("/guide"' in app and 'href="/guide" target' not in app  # 새 창이 아니라 앱 안에서
+def test_guide_opens_on_the_screen(client):
+    """[사용 안내]는 새 창도 따로 떨어진 화면도 아니고, 지금 화면 위에 고르는 카드를 띄운다(data-open-guide).
+    폐쇄망에서도 바깥 주소를 부르지 않고, 도움말에는 한/글 공개 문서 참고 문구를 둔다."""
+    web_js = WEB / "js"
+    app = (web_js / "app.js").read_text(encoding="utf-8")
+    explain = (web_js / "explain.js").read_text(encoding="utf-8")
+    tour = (web_js / "tour.js").read_text(encoding="utf-8")
+    assert "data-open-guide" in app and "data-open-guide" in explain and "[data-open-guide]" in tour
+    for f in web_js.rglob("*.js"):
+        text = f.read_text(encoding="utf-8")
+        assert 'href="/guide"' not in text and '"/guide"' not in text, f.name  # 예전 사용 안내 주소로 보내지 않는다
+    assert client.get("/guide").status_code == 404
+    assert "http://" not in tour and "https://" not in tour
+    assert "한/글 문서 파일(.hwp) 공개 문서를 참고" in tour  # 도움말에 두는 참고 문구

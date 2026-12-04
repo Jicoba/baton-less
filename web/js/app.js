@@ -14,7 +14,6 @@ import * as brainPage from "./pages/brain.js";
 import * as calendarPage from "./pages/calendar.js";
 import * as comparePage from "./pages/compare.js";
 import * as documentsPage from "./pages/documents.js";
-import * as guidePage from "./pages/guide.js";
 import * as handoverPage from "./pages/handover.js";
 import * as labPage from "./pages/lab.js";
 import * as manualPage from "./pages/manual.js";
@@ -49,7 +48,6 @@ const ROUTES = [
   [/^\/p\/(\d+)\/skills$/, skillsPage, "skills"],
   [/^\/brain$/, brainPage, "brain"],
   [/^\/settings$/, settingsPage, "settings"],
-  [/^\/guide$/, guidePage, "guide"],
   [/^\/admin$/, adminPage, "admin"],
 ];
 
@@ -96,7 +94,7 @@ const GROUPS = [
   ["도구", [["/brain", "Brain", "brain"], ["/versions", "버전 비교", "versions"], ["/lab", "기능 시험실", "lab"], ["/skills", "작성 규칙", "skills"]]],
 ];
 const ICON = { projects: "folder", brain: "graph", documents: "doc", search: "search", pii: "shield", handover: "book", questions: "inbox", home: "home",
-  calendar: "calendar", qa: "chat", manual: "guide", versions: "versions", lab: "lab", skills: "pen", settings: "gear", admin: "cpu", guide: "guide" };
+  calendar: "calendar", qa: "chat", manual: "guide", versions: "versions", lab: "lab", skills: "pen", settings: "gear", admin: "cpu" };
 // 자체 오른쪽 영역이나 넓은 작업 면이 필요한 화면에는 정보 패널을 두지 않는다
 const NO_RAIL = new Set(["search", "handover", "calendar", "lab", "brain", "versions"]);
 
@@ -134,11 +132,11 @@ function renderNav(path) {
         })}</div>`)}` : ""}`);
   mount($("#side-util"), html`
     ${sideLink("/settings", "설정", "settings", key === "settings")}
-    ${sideLink("/guide", "사용 안내", "guide", key === "guide")}`);
+    <button type="button" class="side-link" data-open-guide title="지금 화면 위에서 한 곳씩 비추며 설명합니다">${icon("guide")}<span class="t">사용 안내</span></button>`);
 
   const here = p && GROUPS.flatMap(([, items]) => items).find(([, , k]) => k === key);
   // 브라우저 탭·방문 기록에서 화면을 구분할 수 있게: '화면 · 프로젝트 · Baton-less'
-  const page = here ? here[1] : { projects: "프로젝트", brain: "Brain", settings: "설정", admin: "관리자", guide: "사용 안내" }[key];
+  const page = here ? here[1] : { projects: "프로젝트", brain: "Brain", settings: "설정", admin: "관리자" }[key];
   document.title = [page, p?.name, "Baton-less"].filter(Boolean).join(" · ");
   mount($("#crumb"), p
     ? html`<a href="/p/${p.id}" title="${p.name}">${p.name}</a>${page ? html`<span class="sep">›</span><b>${page}</b>` : ""}`

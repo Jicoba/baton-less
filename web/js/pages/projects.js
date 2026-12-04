@@ -104,8 +104,7 @@ function roles() {
       ${steps(["받은 파일(.baton.zip)을 열거나, 같은 PC 면 프로젝트를 엽니다", "[후임자 홈]에서 기한 지난 일과 30일 안 할 일을 봅니다", "[내 달력에 넣기]·[연락망(엑셀)]을 받아 둡니다",
         "모르는 것은 [질의응답]으로 찾고, 없으면 전임자에게 묻습니다", "섹션을 읽고 인수 확인을 마친 뒤 완료 보고를 올립니다"])}
       <div class="row" style="gap:8px"><button class="btn" id="role-open">받은 파일 열기</button>
-        <button class="btn" data-guide-role="taker" data-result="데모 프로젝트의 후임자 홈 · 달력 · 질의응답을 차례로 비추며 한 단계씩 보여 줍니다">${icon("guide")}따라 하기</button>
-        <a class="small" href="/guide">사용 안내 →</a></div></div>
+        <button class="btn" data-guide-role="taker" data-result="데모 프로젝트의 후임자 홈 · 달력 · 질의응답을 차례로 비추며 한 단계씩 보여 줍니다">${icon("guide")}따라 하기</button></div></div>
   </section>`;
 }
 

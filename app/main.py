@@ -1,6 +1,7 @@
 """웹 앱 조립: API(/api) + 화면(web/, 빌드 없이 쓰는 HTML·JS·CSS)."""
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
 import os
@@ -8,7 +9,7 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -186,16 +187,46 @@ def ai_required(request: Request, exc: AIRequired):
     return JSONResponse({"detail": str(exc), "code": "ai_required", "feature": exc.feature}, status_code=409)
 
 
+def _web_version() -> str:
+    """화면 파일(web/) 내용의 지문 — 앱을 고치면 바뀐다."""
+    h = hashlib.sha256()
+    for f in sorted(WEB_DIR.rglob("*")):
+        if f.is_file():
+            h.update(f.relative_to(WEB_DIR).as_posix().encode())
+            h.update(f.read_bytes())
+    return h.hexdigest()[:10]
+
+
+WEB_VERSION = _web_version()
+
+
+class WebFiles(StaticFiles):
+    """화면 파일(/static/…): 쓸 때마다 바뀌었는지 묻게 하고(no-cache — 같으면 304 로 짧게 끝난다), 주소 앞의 판 표시
+    (/static/~판/…)는 떼고 찾는다. Cache-Control 이 없으면 브라우저 · 앱 창이 스스로 '아직 새것'이라 보고 묻지도 않은 채
+    예전에 받아 둔 화면 파일을 쓴다 — 앱을 새 판으로 바꿔도 옛 화면이 보인다. index.html 은 판 표시를 붙여 부르므로
+    판이 바뀌면 주소부터 달라 예전 캐시가 끼어들 수 없다(화면 모듈의 ./상대 주소도 그 판 아래로 이어진다)."""
+
+    def file_response(self, *args, **kwargs):
+        resp = super().file_response(*args, **kwargs)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+    async def get_response(self, path: str, scope):
+        if path.startswith("~"):
+            path = path.replace(os.sep, "/").partition("/")[2]  # Windows 에서는 경로가 \ 로 온다
+        return await super().get_response(path, scope)
+
+
 app.include_router(api_router)
-app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+app.mount("/static", WebFiles(directory=WEB_DIR), name="static")
 
 
 @app.get("/", include_in_schema=False)
 @app.get("/brain", include_in_schema=False)
 @app.get("/settings", include_in_schema=False)
-@app.get("/guide", include_in_schema=False)  # 사용 안내: 실제 화면 위에서 따라 하는 안내(web/js/pages/guide.js · tour.js)
 @app.get("/admin", include_in_schema=False)  # 관리자 화면은 메뉴에 없다 — 운영자가 이 주소를 직접 넣어 들어온다(코드는 화면에서 묻는다)
 @app.get("/p/{rest:path}", include_in_schema=False)
 def index(rest: str = ""):
     """화면 주소는 모두 같은 한 쪽짜리 앱을 내준다. 어떤 화면을 그릴지는 web/js/app.js 가 주소를 보고 정한다(새로 고침·직접 입력도 된다)."""
-    return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+    page = (WEB_DIR / "index.html").read_text(encoding="utf-8").replace('"/static/', f'"/static/~{WEB_VERSION}/')
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})

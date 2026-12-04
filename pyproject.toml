@@ -1,6 +1,6 @@
 [project]
 name = "baton-less"
-version = "0.2.0"
+version = "0.2.1"
 description = "공공기관 업무 인수인계 도우미 — 자료 폴더 투입·추출·벡터 검색·개인정보 비식별화·문서 비교·내보내기"
 readme = "README.md"
 license = "Apache-2.0"

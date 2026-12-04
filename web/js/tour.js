@@ -1,26 +1,30 @@
-// 따라 하기 안내: 실제 화면 위에 '여기를 보세요' 빛을 비추고, 카드로 한 단계씩 설명하며 화면을 옮겨 다닌다(내용은 tours.js).
-//  - 장 하나 = 화면 하나의 몇 단계. 과정(전임자 · 후임자 · 둘러보기)은 장을 차례로 잇고, 장이 끝나면 다음 장을 권한다
-//  - 'do: click' 단계는 사람이 강조한 곳을 직접 누르면 넘어간다(그동안 그곳만 누를 수 있다). 나머지 단계는 화면을 누르지 못하게 막아
+// 사용 안내: 실제 화면 위에 '여기를 보세요' 빛을 비추고, 설명 카드로 한 곳씩 짚어 준다(내용은 tours.js).
+//  - [사용 안내](왼쪽 아래)를 누르면 지금 화면 위에 고르는 카드가 뜬다: 이 화면 익히기 · 전임자 과정 · 후임자 과정 · 앱 화면 틀
+//  - 이 화면 익히기: 지금 화면에 머물며 화면 구성 → 내용 → 기능 순서로 한 곳씩(처음이면 앱 화면 틀부터)
+//  - 과정: 장마다 그 화면으로 옮겨 가며 잇고, 장이 끝나면 다음 장을 권한다
+//  - 'do: click' 단계는 비춘 곳을 직접 눌러야 넘어간다(그동안 그곳만 누를 수 있다). 나머지 단계는 화면을 누르지 못하게 막아
 //    연습 중에 자료가 바뀌지 않는다
-//  - 사람이 다른 화면으로 옮기면 멈추고 왼쪽 아래 알약으로 '이어서'를 권한다. 마친 장은 이 브라우저에 기억한다(사용 안내 화면에 표시)
+//  - 사람이 다른 화면으로 옮기면 멈추고 아래 알약으로 '이어서'를 권한다. 마친 장은 이 브라우저에 기억한다
 //  - 움직임 줄이기 설정이면 미끄러지는 움직임 없이 바로 옮긴다
 import { api } from "./api.js";
-import { closeExplain, featurePreview } from "./explain.js";
+import { FEATURES, closeExplain, currentScreen, featurePreview } from "./explain.js";
 import { NAV_EVENT, go } from "./nav.js";
-import { ROLES, chapterById, chaptersOf } from "./tours.js";
+import { FRAME, KINDS, ROLES, SCREEN_TOUR, chapterById, chaptersOf, screenSteps } from "./tours.js";
 import { $, closeDrawer, esc, html, icon, mount, raw, toast } from "./ui.js";
 
-export const GUIDE_EVENT = "baton:guide";  // 마친 장이 바뀌면(사용 안내 화면이 다시 그린다)
-export const TOUR_EVENT = "baton:tour";    // 다른 모듈이 장을 시작해 달라고 할 때 { chapter, role, pid }
+export const TOUR_EVENT = "baton:tour";  // 다른 모듈이 안내를 시작해 달라고 할 때 { screen } 또는 { role, chapter, pid }
 
 const DONE_KEY = "baton.guide.done";
 const RUN_KEY = "baton.guide.run";
-const PID_KEY = "baton.guide.pid";
+const HWP_NOTE = "본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.";
 
 const pref = (store, k) => { try { return store.getItem(k); } catch { return null; } };
 const setPref = (store, k, v) => { try { if (v === null) store.removeItem(k); else store.setItem(k, v); } catch { /* 기억 못 해도 안내는 그대로 */ } };
 const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const screenName = (key) => (key === FRAME ? "앱 화면 틀" : FEATURES[key]?.name || "");
+const screenWhat = (key) => (key === FRAME ? "앱 화면 틀" : `${screenName(key)} 화면`);
+const stepsOf = (ids) => ids.reduce((n, id) => n + (chapterById(id)?.steps.length || 0), 0);
 
 // ── 마친 장 ──
 export function doneSet() {
@@ -31,37 +35,34 @@ function markDone(id) {
   if (s.has(id)) return;
   s.add(id);
   setPref(localStorage, DONE_KEY, [...s].join(","));
-  window.dispatchEvent(new Event(GUIDE_EVENT));
-}
-export function resetProgress() {
-  setPref(localStorage, DONE_KEY, null);
-  window.dispatchEvent(new Event(GUIDE_EVENT));
 }
 /** 과정에서 아직 마치지 않은 첫 장(다 마쳤으면 첫 장) */
-export function nextChapterOf(role) {
+function nextChapterOf(role) {
   const done = doneSet();
   const list = chaptersOf(role);
   return (list.find((c) => !done.has(c.id)) || list[0])?.id;
 }
 
-// ── 연습할 프로젝트: 고른 것 → 지금 연 프로젝트 → 데모 → 맨 앞 ──
-export const chosenPid = () => Number(pref(localStorage, PID_KEY)) || null;
-export const choosePid = (pid) => setPref(localStorage, PID_KEY, pid ? String(pid) : null);
-async function practicePid(want) {
+// ── 연습할 프로젝트: 과정은 데모(합성 자료)부터, 화면 익히기는 지금 연 프로젝트부터 ──
+async function practicePid({ want = null, preferDemo = false } = {}) {
   const here = Number(location.pathname.match(/^\/p\/(\d+)/)?.[1]) || null;
   let list = [];
   try { list = await api.get("/projects"); } catch { /* 목록을 못 읽으면 지금 프로젝트로 */ }
-  const ok = (id) => id && list.some((p) => p.id === id);
-  for (const id of [want, here, chosenPid()]) if (ok(id)) return id;
-  return (list.find((p) => p.is_demo) || list[0])?.id || here || null;
+  const has = (id) => id && list.some((p) => p.id === id);
+  const demo = list.find((p) => p.is_demo && p.handover) || list.find((p) => p.is_demo);
+  if (has(want)) return want;
+  if (preferDemo && demo) return demo.id;
+  if (has(here)) return here;
+  return (demo || list[0])?.id || here || null;
 }
 const needsPid = (ch) => JSON.stringify(ch).includes("{pid}");
 
 // ── 상태 ──
-let run = null;      // { ids, ci, si, pid, chain, role, dir }
+let run = null;      // { mode: "screen"|"course", ids, ci, si, pid, role, screen, home, dir }
 let ui = null;       // { veil, spot, card }
+let menu = false;    // 고르는 카드가 떠 있는지
 let pill = null;
-let target = null;   // 지금 강조한 요소
+let target = null;   // 지금 비춘 요소
 let targetSel = [];  // 다시 찾을 때(화면이 다시 그려 요소가 바뀐 경우)
 let lastRect = null;
 let frame = 0;
@@ -69,40 +70,63 @@ let seq = 0;         // 단계를 바꿀 때마다 — 늦게 끝난 앞 단계�
 let navByTour = false;
 let clickOff = null;
 
-export const tourActive = () => Boolean(run);
 const chapter = () => chapterById(run.ids[run.ci]);
 const fill = (s) => String(s).replaceAll("{pid}", run?.pid ?? "");
-const saveRun = () => setPref(sessionStorage, RUN_KEY, run ? JSON.stringify({ ...run, paused: Boolean(pill) }) : null);
+const saveRun = () => setPref(sessionStorage, RUN_KEY, run ? JSON.stringify(run) : null);
+// 이 단계가 있어야 할 화면: 화면 익히기는 시작한 화면, 과정은 장의 화면
+const pathOf = (ch, step) => (run.mode === "screen" ? run.home : fill(step?.route || ch.route));
+const position = () => ({ n: stepsOf(run.ids.slice(0, run.ci)) + run.si + 1, total: stepsOf(run.ids) });
 
-/**
- * 안내를 시작한다. role 만 주면 그 과정의 아직 마치지 않은 장부터 끝까지, chapter 를 주면 그 장부터(chain 이면 과정 끝까지).
- */
-export async function startTour({ role = "", chapter: chId = "", pid = null, chain = true } = {}) {
+/** 과정(전임자 · 후임자): role 만 주면 아직 마치지 않은 장부터, chapter 를 주면 그 장부터 과정 끝까지 화면을 옮겨 가며 */
+export async function startTour({ role = "", chapter: chId = "", pid = null } = {}) {
   const first = chapterById(chId) || chapterById(nextChapterOf(role || "giver"));
-  if (!first) return;
-  const ids = chain ? chaptersOf(first.role).map((c) => c.id) : [first.id];
-  const usePid = await practicePid(pid);
+  if (!first?.role) return;
+  const ids = chaptersOf(first.role).map((c) => c.id);
+  const usePid = await practicePid({ want: pid, preferDemo: true });
   if (!usePid && ids.some((id) => needsPid(chapterById(id)))) {
     toast("연습할 프로젝트가 없습니다 — [새 프로젝트]로 하나 만든 뒤 다시 시작하세요.", true);
     return;
   }
-  endTour({ quiet: true });
+  begin({ mode: "course", ids, ci: ids.indexOf(first.id), si: 0, pid: usePid, role: first.role, screen: "", home: "", dir: 1 });
+}
+
+/** 이 화면 익히기: 지금 화면에 머물며 화면 구성 → 내용 → 기능 순서로(처음이면 앱 화면 틀부터). screen 이 FRAME 이면 앱 틀만 */
+export async function startScreen(screen = currentScreen()) {
+  const ids = screen === FRAME ? [FRAME] : [...(doneSet().has(FRAME) ? [] : [FRAME]), ...(SCREEN_TOUR[screen] || [])];
+  if (!ids.length || (screen !== FRAME && !SCREEN_TOUR[screen])) return;
+  const usePid = await practicePid();
+  begin({ mode: "screen", ids, ci: 0, si: 0, pid: usePid, role: "", screen, home: location.pathname, dir: 1 });
+}
+
+function begin(state) {
+  stopRun();
+  menu = false;
   closeExplain();
-  run = { ids, ci: Math.max(0, ids.indexOf(first.id)), si: 0, pid: usePid, chain, role: first.role, dir: 1 };
+  run = state;
   document.body.classList.add("touring");
   build();
   show();
 }
 
-export function endTour({ quiet = false } = {}) {
-  const was = run;
+// 하던 안내를 멈추되 그리기 틀은 남긴다(곧바로 다른 안내나 고르는 카드가 그 틀을 쓴다)
+function stopRun() {
   run = null;
   seq++;
-  cancelAnimationFrame(frame);
   clickOff?.();
   clickOff = null;
   target = null;
+  targetSel = [];
   lastRect = null;
+  pill?.remove();
+  pill = null;
+  saveRun();
+}
+
+export function endTour({ quiet = false } = {}) {
+  const was = run;
+  stopRun();
+  menu = false;
+  cancelAnimationFrame(frame);
   document.body.classList.remove("touring");
   if (ui) {
     const { veil, spot, card } = ui;
@@ -113,10 +137,7 @@ export function endTour({ quiet = false } = {}) {
       setTimeout(() => [veil, spot, card].forEach((el) => el.remove()), 220);
     }
   }
-  pill?.remove();
-  pill = null;
-  saveRun();
-  if (was && !quiet) toast("따라 하기를 마쳤습니다 — 왼쪽 아래 [사용 안내]에서 언제든 이어서 할 수 있습니다.");
+  if (was && !quiet) toast("안내를 마쳤습니다 — 왼쪽 아래 [사용 안내]에서 언제든 다시 볼 수 있습니다.");
 }
 
 // ── 그리기 틀: 막는 막(누를 수 있는 구멍) · 빛 · 카드 ──
@@ -132,9 +153,10 @@ function build() {
   card.setAttribute("role", "dialog");
   card.setAttribute("aria-live", "polite");
   card.setAttribute("aria-labelledby", "tour-title");
-  // 막을 누르면 카드를 살짝 흔들어 알린다(뒤의 서랍·패널이 '바깥을 눌렀다'며 닫히지 않게 여기서 멈춘다)
+  // 막을 누르면: 고르는 카드는 닫고, 안내 중이면 카드를 살짝 흔들어 알린다(뒤의 서랍 · 패널이 '바깥을 눌렀다'며 닫히지 않게 여기서 멈춘다)
   veil.addEventListener("click", (e) => {
     e.stopPropagation();
+    if (menu && !run) return endTour({ quiet: true });
     card.classList.remove("nudge");
     void card.offsetWidth;
     card.classList.add("nudge");
@@ -150,13 +172,15 @@ function loop() {
   cancelAnimationFrame(frame);
   const tick = () => {
     if (!ui) return;
-    if (target && !target.isConnected) target = findNow(targetSel) || null;
-    const r = target ? visibleRect(target) : null;
-    const key = r ? `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}` : "";
-    const size = `${window.innerWidth}x${window.innerHeight}`;
-    if (key !== lastRect?.key || size !== lastRect?.size) {
-      lastRect = { key, size };
-      place(r);
+    if (run) {
+      if (target && !target.isConnected) target = findNow(targetSel) || null;
+      const r = target ? visibleRect(target) : null;
+      const key = r ? `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}` : "";
+      const size = `${window.innerWidth}x${window.innerHeight}`;
+      if (key !== lastRect?.key || size !== lastRect?.size) {
+        lastRect = { key, size };
+        place(r);
+      }
     }
     frame = requestAnimationFrame(tick);
   };
@@ -193,7 +217,7 @@ async function find(sels, ms, mine) {
   }
 }
 
-// 화면이 다 그려졌는지: 주소가 맞고, 불러오는 중 표시·뼈대가 걷혔는지
+// 화면이 다 그려졌는지: 주소가 맞고, 불러오는 중 표시 · 뼈대가 걷혔는지
 async function settled(path, mine) {
   const until = Date.now() + 9000;
   while (Date.now() < until && mine === seq) {
@@ -213,7 +237,7 @@ async function show() {
   saveRun();
   clickOff?.();
   clickOff = null;
-  const path = fill(step.route || ch.route);
+  const path = pathOf(ch, step);
   ui.card.classList.add("busy");  // 찾는 동안 두 번 누르지 않게(옅은 표시는 조금 뒤에 — 바로 찾으면 깜빡이지 않는다)
   if (location.pathname !== path) {
     navByTour = true;
@@ -245,7 +269,7 @@ async function show() {
   if (el && step.do === "click") waitClick(el, mine);
 }
 
-// 강조할 곳이 화면 안에 들어오게(큰 덩어리는 위쪽부터)
+// 비출 곳이 화면 안에 들어오게(큰 덩어리는 위쪽부터)
 async function reveal(el, mine) {
   const r = el.getBoundingClientRect();
   const topbar = $("#topbar")?.getBoundingClientRect().bottom || 0;
@@ -283,12 +307,21 @@ function move(dir) {
     run.si = chapter().steps.length - 1;
     return show();
   }
-  if (si >= ch.steps.length) return chapterDone();
+  if (si >= ch.steps.length) {
+    // 화면 익히기는 장 사이에 멈추지 않고 이어 간다(한 화면의 안내이므로)
+    if (run.mode === "screen" && run.ci < run.ids.length - 1) {
+      markDone(ch.id);
+      run.ci += 1;
+      run.si = 0;
+      return show();
+    }
+    return chapterDone();
+  }
   run.si = si;
   show();
 }
 
-// ── 장을 마치면: 다음 장을 권하거나 과정 끝 ──
+// ── 마치면: 과정은 다음 장을 권하고, 화면 익히기는 끝을 알린다 ──
 function chapterDone() {
   const ch = chapter();
   markDone(ch.id);
@@ -299,27 +332,30 @@ function chapterDone() {
   targetSel = [];
   lastRect = null;
   ui.veil.classList.remove("open");
-  const nextId = run.ids[run.ci + 1];
-  const nextCh = nextId && chapterById(nextId);
+  const course = run.mode === "course";
+  const nextCh = course && chapterById(run.ids[run.ci + 1]);
   const role = ROLES.find((r) => r.id === ch.role);
-  const all = chaptersOf(ch.role);
+  const all = course ? chaptersOf(ch.role) : [];
   const doneN = all.filter((c) => doneSet().has(c.id)).length;
-  const finished = !nextCh;
+  const title = !course ? `${screenWhat(run.screen)}을 다 익혔습니다` : nextCh ? `'${ch.title}' 마침` : `${role?.name || ""} 과정을 모두 마쳤습니다`;
+  const body = !course ? "다른 화면에서도 [사용 안내] → 이 화면 익히기로 같은 안내를 봅니다."
+    : nextCh ? html`다음은 <b>${nextCh.title}</b> — ${screenName(nextCh.screen)} 화면으로 옮겨 갑니다.`
+      : "실제 업무 폴더로 같은 순서를 해 보세요. 화면마다 [사용 안내]에서 다시 볼 수 있습니다.";
   mount(ui.card, html`
-    <div class="tour-bar"><i style="width:${Math.round((doneN / all.length) * 100)}%"></i></div>
+    <div class="tour-bar"><i style="width:${course ? Math.round((doneN / all.length) * 100) : 100}%"></i></div>
     <div class="tour-done">
       <svg class="tour-tick" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="23"/><path d="m15 27 7 7 15-16"/></svg>
       <div class="tour-burst" aria-hidden="true">${Array.from({ length: 8 }, (_, i) => html`<i style="--k:${i}"></i>`)}</div>
-      <span class="tour-kicker">${role?.who || ""} · ${doneN}/${all.length} 마침</span>
-      <h2 id="tour-title">${finished && run.chain ? `${role?.name || ""} 과정을 모두 마쳤습니다` : `'${ch.title}' 마침`}</h2>
-      ${nextCh ? html`<p class="tour-body">다음은 <b>${nextCh.title}</b> — ${nextCh.learn}.</p>`
-        : html`<p class="tour-body">${run.chain ? "실제 업무 폴더로 같은 순서를 해 보세요. 화면마다 위쪽의 [화면 안내]에서 다시 볼 수 있습니다." : "다른 화면의 안내와 전체 과정은 [사용 안내]에 있습니다."}</p>`}
+      ${course ? html`<span class="tour-kicker">${role?.who || ""} 과정 · ${doneN}/${all.length} 마침</span>` : ""}
+      <h2 id="tour-title">${title}</h2>
+      <p class="tour-body">${typeof body === "string" ? fmt(body) : body}</p>
     </div>
     <div class="tour-foot">
-      <button type="button" class="btn sm ghost" data-tour="${nextCh ? "end" : "close"}">${nextCh ? "여기서 그만" : "닫기"}</button>
+      ${nextCh ? html`<button type="button" class="btn sm ghost" data-tour="end">여기서 그만</button>`
+        : html`<button type="button" class="btn sm ghost" data-tour="menu">${icon("guide")}사용 안내</button>`}
       <span class="spacer"></span>
       ${nextCh ? html`<button type="button" class="btn sm primary" data-tour="chapter">다음 장으로 ${icon("check")}</button>`
-        : html`<a class="btn sm primary" href="/guide" data-tour="guide">사용 안내로</a>`}
+        : html`<button type="button" class="btn sm primary" data-tour="close">마치기</button>`}
     </div>`);
   ui.card.className = "tour-card center celebrate";
   bindCard();
@@ -334,21 +370,26 @@ function fmt(text) {
 }
 
 function drawCard(ch, step, hasTarget) {
+  const kind = KINDS[step.k] || KINDS.content;
+  const course = run.mode === "course";
+  const { n, total } = position();
   const role = ROLES.find((r) => r.id === ch.role);
-  const all = chaptersOf(ch.role);
-  const chNo = all.indexOf(ch) + 1;
-  const total = run.ids.length > 1 ? run.ids.reduce((n, id) => n + chapterById(id).steps.length, 0) : ch.steps.length;
-  const before = run.ids.slice(0, run.ci).reduce((n, id) => n + chapterById(id).steps.length, 0);
-  const pct = Math.round(((before + run.si + 1) / total) * 100);
-  const last = run.si === ch.steps.length - 1;
+  const where = course ? `${role?.who || ""} · ${chaptersOf(ch.role).indexOf(ch) + 1}장 ${ch.title}`
+    : `${screenName(run.screen)}${run.ids.length > 1 && ch.title !== screenName(run.screen) ? ` · ${ch.title}` : ""}`;
+  // 점: 과정은 장 안의 단계, 화면 익히기는 전체(많으면 숫자만)
+  const dots = course ? ch.steps.map((_, i) => (i < run.si ? "on" : i === run.si ? "now" : "")) : total <= 10 ? Array.from({ length: total }, (_, i) => (i < n - 1 ? "on" : i === n - 1 ? "now" : "")) : null;
+  const lastHere = course ? run.si === ch.steps.length - 1 : n === total;
   const first = run.ci === 0 && run.si === 0;
+  const clickStep = step.do === "click" && hasTarget;
   const hint = !hasTarget && step.t ? html`<p class="tour-note">${icon("spark")}<span>지금 화면에는 이 부분이 보이지 않습니다 — 자료나 진행 단계에 따라 나타납니다.</span></p>` : "";
+  ui.spot.dataset.n = String(n);
   mount(ui.card, html`
-    <div class="tour-bar"><i style="width:${pct}%"></i></div>
+    <div class="tour-bar"><i style="width:${Math.round((n / total) * 100)}%"></i></div>
     <div class="tour-head">
-      <span class="tour-role tone-${role?.tone || 1}">${icon(role?.icon || "spark")}${role?.who || ""}</span>
-      <span class="tour-ch">${chNo}장 · ${ch.title}</span>
-      <button type="button" class="close-btn tour-x" data-tour="end" aria-label="따라 하기 끝내기" title="끝내기(Esc)">✕</button>
+      <span class="tour-kind tone-${kind.tone}">${icon(kind.icon)}${kind.name}</span>
+      <span class="tour-ch" title="${where}">${where}</span>
+      <span class="tour-count">${n}<i>/</i>${total}</span>
+      <button type="button" class="close-btn tour-x" data-tour="end" aria-label="안내 끝내기" title="끝내기(Esc)">✕</button>
     </div>
     <h2 id="tour-title" class="tour-title">${step.title}</h2>
     <p class="tour-body">${fmt(step.body)}</p>
@@ -357,12 +398,12 @@ function drawCard(ch, step, hasTarget) {
     ${step.preview && (!hasTarget || window.innerHeight > 760) ? featurePreview(step.preview, { caption: false }) : ""}
     ${step.note ? html`<p class="tour-note">${icon("check")}<span>${fmt(step.note)}</span></p>` : ""}
     ${hint}
-    ${step.do === "click" && hasTarget ? html`<div class="tour-do"><span class="tour-tap" aria-hidden="true"></span>빛나는 곳을 직접 눌러 보세요</div>` : ""}
+    ${clickStep ? html`<div class="tour-do"><span class="tour-tap" aria-hidden="true"></span>빛나는 곳을 직접 눌러 보세요</div>` : ""}
     <div class="tour-foot">
-      <span class="tour-dots" aria-label="${run.si + 1} / ${ch.steps.length} 단계">${ch.steps.map((_, i) => html`<i class="${i < run.si ? "on" : i === run.si ? "now" : ""}"></i>`)}</span>
+      ${dots ? html`<span class="tour-dots" aria-hidden="true">${dots.map((c) => html`<i class="${c}"></i>`)}</span>` : html`<span class="tour-keys tiny">← → 로 넘기기</span>`}
       <span class="spacer"></span>
       ${first ? "" : html`<button type="button" class="btn sm ghost" data-tour="prev">이전</button>`}
-      <button type="button" class="btn sm ${step.do === "click" && hasTarget ? "" : "primary"}" data-tour="next">${step.do === "click" && hasTarget ? "건너뛰기" : last ? "이 장 마치기" : "다음"}</button>
+      <button type="button" class="btn sm ${clickStep ? "" : "primary"}" data-tour="next">${clickStep ? "건너뛰기" : lastHere ? (course ? "이 장 마치기" : "마치기") : "다음"}</button>
     </div>`);
   ui.card.className = `tour-card ${hasTarget ? "" : "center"}`;
   void ui.card.offsetWidth;
@@ -373,19 +414,83 @@ function drawCard(ch, step, hasTarget) {
 
 function bindCard() {
   ui.card.querySelectorAll("[data-tour]").forEach((b) => {
-    b.onclick = (e) => {
+    b.onclick = () => {
       const act = b.dataset.tour;
       if (act === "next") move(1);
       else if (act === "prev") move(-1);
       else if (act === "end") endTour();
       else if (act === "close") endTour({ quiet: true });
       else if (act === "chapter") { run.ci += 1; run.si = 0; run.dir = 1; show(); }
-      else if (act === "guide") { e.preventDefault(); endTour({ quiet: true }); go("/guide"); }
+      else if (act === "menu") openGuide();
     };
   });
 }
 
-// ── 자리 잡기: 빛은 강조할 곳에, 카드는 그 옆의 빈 쪽에(좁은 화면이면 아래에 붙인다) ──
+// ── 고르는 카드: [사용 안내]를 누르면 지금 화면 위에 ──
+export function openGuide() {
+  stopRun();
+  closeExplain();
+  menu = true;
+  document.body.classList.add("touring");
+  build();
+  const { veil, spot, card } = ui;
+  spot.classList.add("hidden");
+  veil.classList.remove("open");
+  veil.classList.add("dim");
+  veil.style.clipPath = "";
+  const screen = currentScreen();
+  const done = doneSet();
+  const steps = screenSteps(screen);
+  const frameNew = !done.has(FRAME);
+  const frameN = chapterById(FRAME).steps.length;
+  const courseRow = (r) => {
+    const list = chaptersOf(r.id);
+    const doneN = list.filter((c) => done.has(c.id)).length;
+    const next = chapterById(nextChapterOf(r.id));
+    const label = !doneN ? "처음부터" : doneN === list.length ? "다시 보기" : `이어서 · ${next.title}`;
+    return html`<button type="button" class="gm-opt" data-go="${r.id}">
+      <span class="gm-ico tone-${r.tone}">${icon(r.icon)}</span>
+      <span class="gm-t"><b>${r.name}(${r.who}) 과정</b><span>${r.lead}</span></span>
+      <span class="gm-side"><span class="gm-prog" aria-label="${doneN}/${list.length} 마침"><i style="width:${Math.round((doneN / list.length) * 100)}%"></i></span><span class="gm-go">${label}</span></span>
+    </button>`;
+  };
+  mount(card, html`
+    <div class="gm-head">
+      <span class="gm-mark">${icon("guide")}</span>
+      <div><h2 id="tour-title">사용 안내</h2><p>빛나는 곳을 하나씩 비추며 <b>화면 구성 → 내용 → 기능</b> 순서로 설명합니다. 언제든 Esc 로 멈춥니다.</p></div>
+      <button type="button" class="close-btn tour-x" data-go="close" aria-label="닫기">✕</button>
+    </div>
+    ${steps ? html`<button type="button" class="gm-opt gm-main" data-go="screen">
+      <span class="gm-ico tone-1">${icon("window")}</span>
+      <span class="gm-t"><b>이 화면 익히기 — ${screenName(screen)}</b>
+        <span>${steps + (frameNew ? frameN : 0)}단계${frameNew ? " · 처음이라 앱 화면 틀(메뉴 · 위쪽 바)부터" : ""}</span></span>
+      <span class="gm-side"><span class="gm-go">시작 →</span></span>
+    </button>` : ""}
+    <div class="gm-label">인수인계 과정 — 화면을 옮겨 가며 데모 프로젝트로</div>
+    ${ROLES.map(courseRow)}
+    <button type="button" class="gm-opt gm-small" data-go="frame">
+      <span class="gm-ico tone-6">${icon("window")}</span>
+      <span class="gm-t"><b>앱 화면 틀</b><span>왼쪽 메뉴 · 위쪽 바 · 현황 패널 · 도우미 · ${frameN}단계</span></span>
+    </button>
+    <div class="gm-foot">
+      ${done.size ? html`<button type="button" class="linkish tiny" data-go="reset">진행 기록 지우기</button>` : ""}
+      <span class="tiny faint">${HWP_NOTE}</span>
+    </div>`);
+  card.className = "tour-card center guide-menu enter";
+  card.querySelectorAll("[data-go]").forEach((b) => {
+    b.onclick = () => {
+      const g = b.dataset.go;
+      if (g === "close") endTour({ quiet: true });
+      else if (g === "screen") startScreen(screen);
+      else if (g === "frame") startScreen(FRAME);
+      else if (g === "reset") { setPref(localStorage, DONE_KEY, null); openGuide(); }
+      else startTour({ role: g });
+    };
+  });
+  card.querySelector(".gm-opt")?.focus({ preventScroll: true });
+}
+
+// ── 자리 잡기: 빛은 비출 곳에, 카드는 그 옆의 빈 쪽에(좁은 화면이면 아래나 위에 붙인다) ──
 function place(r) {
   if (!ui) return;
   const { veil, spot, card } = ui;
@@ -404,23 +509,26 @@ function place(r) {
   spot.style.transform = `translate(${r.left}px, ${r.top}px)`;
   spot.style.width = `${r.width}px`;
   spot.style.height = `${r.height}px`;
+  spot.classList.toggle("edge", r.top < 12 || r.left < 12);  // 번호 표시가 화면 밖으로 나가지 않게 안쪽에
   // 막의 구멍: 'do' 단계에서만 그곳을 누를 수 있다
   veil.style.clipPath = veil.classList.contains("open")
     ? `path(evenodd, "M0 0H${W}V${H}H0Z M${r.left} ${r.top}h${r.width}v${r.height}h${-r.width}Z")` : "";
   if (card.classList.contains("celebrate")) return;
   card.classList.remove("center");
-  if (W < 640) {  // 좁은 화면: 아래쪽 판(강조한 곳이 아래에 붙어 가려지면 위쪽 판)
+  if (W < 640) {  // 좁은 화면: 아래쪽 판(비춘 곳이 아래에 붙어 가려지면 위쪽 판)
     const below = H - (r.top + r.height), above = r.top;
     const up = r.top + r.height > H - card.scrollHeight - 8 && above > below;
     card.classList.remove("at-top", "at-bottom", "at-left", "at-right");
     card.classList.add(up ? "at-top" : "at-bottom", "docked");
     card.style.left = card.style.top = "";
-    card.style.maxHeight = `${Math.round(Math.max(180, Math.min(H * 0.58, (up ? above : below) - 16)))}px`;  // 넘치면 카드 안에서 굴린다
+    // 비춘 곳이 화면 대부분이면 카드가 조금 덮더라도 글이 읽힐 만큼은 준다. 넘치면 카드 안에서 굴린다
+    const room = Math.min(H * 0.58, (up ? above : below) - 16);
+    card.style.maxHeight = `${Math.round(Math.max(room, Math.min(card.scrollHeight, H * 0.45)))}px`;
     return;
   }
   card.classList.remove("docked");
   card.style.maxHeight = "";
-  const cw = card.offsetWidth, ch = card.offsetHeight, gap = 14, m = 12;
+  const cw = card.offsetWidth, ch = card.offsetHeight, gap = 16, m = 12;
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   const clampX = (x) => Math.max(m, Math.min(x, W - cw - m));
   const clampY = (y) => Math.max(m + 52, Math.min(y, H - ch - m));
@@ -436,7 +544,7 @@ function place(r) {
   if (pick) {
     [x, y] = pick[2]();
     card.classList.add(pick[0]);
-    // 꼬리: 카드 가장자리에서 강조한 곳을 가리킨다
+    // 꼬리: 카드 가장자리에서 비춘 곳을 가리킨다
     const ax = Math.max(18, Math.min(cw - 18, cx - x)), ay = Math.max(18, Math.min(ch - 18, cy - y));
     card.style.setProperty("--ax", `${ax}px`);
     card.style.setProperty("--ay", `${ay}px`);
@@ -460,15 +568,17 @@ function pause() {
   }
   cancelAnimationFrame(frame);
   target = null;
+  menu = false;
   document.body.classList.remove("touring");
   const ch = chapter();
+  const { n, total } = position();
   pill = document.createElement("div");
   pill.className = "tour-pill";
   pill.setAttribute("role", "status");
   mount(pill, html`<span class="tour-pill-ico">${icon("guide")}</span>
-    <span class="tour-pill-t"><b>따라 하기 멈춤</b><span>${ch.title} · ${run.si + 1}/${ch.steps.length}</span></span>
+    <span class="tour-pill-t"><b>안내 멈춤</b><span>${run.mode === "screen" ? screenWhat(run.screen) : ch.title} · ${n}/${total}</span></span>
     <button type="button" class="btn sm primary" data-pill="go">이어서</button>
-    <button type="button" class="close-btn" data-pill="end" aria-label="따라 하기 끝내기">✕</button>`);
+    <button type="button" class="close-btn" data-pill="end" aria-label="안내 끝내기">✕</button>`);
   pill.querySelector("[data-pill='go']").onclick = () => resume();
   pill.querySelector("[data-pill='end']").onclick = () => endTour();
   document.body.append(pill);
@@ -484,13 +594,17 @@ function resume() {
 }
 
 function onNav() {
+  if (menu && !run) return endTour({ quiet: true });  // 고르는 카드를 띄운 채 화면을 옮기면 닫는다
   if (!run || navByTour || pill) return;
   const ch = chapter();
-  const step = ch.steps[run.si];
-  if (location.pathname !== fill(step?.route || ch.route)) pause();
+  if (location.pathname !== pathOf(ch, ch.steps[run.si])) pause();
 }
 
 function onKey(e) {
+  if (menu && !run) {
+    if (e.key === "Escape") { e.preventDefault(); endTour({ quiet: true }); }
+    return;
+  }
   if (!run || pill) return;
   if (e.key === "Escape") {
     const panel = $("#as-panel");
@@ -504,19 +618,28 @@ function onKey(e) {
   if (e.key === "ArrowLeft") { e.preventDefault(); ui.card.querySelector("[data-tour='prev']")?.click(); }
 }
 
-/** 앱을 켤 때 한 번: 다른 모듈의 시작 요청 · 화면 옮김 · 키 · 새로 고침 전에 하던 안내 */
+/** 앱을 켤 때 한 번: [사용 안내] 단추(data-open-guide) · 다른 모듈의 시작 요청 · 화면 옮김 · 키 · 새로 고침 전에 하던 안내 */
 export function initTour() {
-  window.addEventListener(TOUR_EVENT, (e) => startTour({ chain: false, ...(e.detail || {}) }));
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest?.("[data-open-guide]");
+    if (!b) return;
+    e.preventDefault();
+    openGuide();
+  });
+  window.addEventListener(TOUR_EVENT, (e) => {
+    const d = e.detail || {};
+    if (d.screen) startScreen(d.screen);
+    else startTour(d);
+  });
   window.addEventListener(NAV_EVENT, onNav);
   window.addEventListener("popstate", onNav);
   document.addEventListener("keydown", onKey, true);
   // 화면을 새로 고쳤으면 하던 곳을 알약으로 남긴다(바로 덮지 않는다)
   try {
     const saved = JSON.parse(pref(sessionStorage, RUN_KEY) || "null");
-    if (saved?.ids?.every((id) => chapterById(id)) && chapterById(saved.ids[saved.ci])?.steps[saved.si]) {
+    if (saved?.mode && saved.ids?.every((id) => chapterById(id)) && chapterById(saved.ids[saved.ci])?.steps[saved.si]) {
       run = { ...saved, dir: 1 };
       pause();
     }
   } catch { setPref(sessionStorage, RUN_KEY, null); }
 }
-

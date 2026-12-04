@@ -5,7 +5,7 @@
 //  - 안내 시트의 [이 화면 따라 해 보기]는 그 화면의 따라 하기 장을 시작한다(tour.js 가 'baton:tour' 신호를 받는다)
 // 미리보기의 글은 모두 지어낸 예시다(실제 자료가 아님). 색은 토큰만 쓴다.
 import { capabilities } from "./ai.js";
-import { SCREEN_CHAPTER } from "./tours.js";
+import { SCREEN_TOUR, screenSteps } from "./tours.js";
 import { $, docIcon, esc, html, icon, mount } from "./ui.js";
 
 const PREF_AUTO = "baton.explain.auto";
@@ -207,10 +207,10 @@ function sheetHtml(key, caps) {
     <ol class="fx-steps">${f.steps.map(([t, d], i) => html`<li style="--i:${i}"><span class="n">${i + 1}</span><div><b>${t}</b><span>${d}</span></div></li>`)}</ol>
     ${PREVIEWS[key] ? html`<h3 class="fx-h">하면 이렇게 나옵니다</h3>${featurePreview(key)}` : html`<p class="fx-result">${f.result}</p>`}
     ${f.outputs ? html`<h3 class="fx-h">받을 수 있는 것</h3><ul class="fx-outs">${f.outputs.map(([ic, t]) => html`<li>${icon(ic)}<span>${t}</span></li>`)}</ul>` : ""}
-    ${SCREEN_CHAPTER[key] ? html`<button type="button" class="btn primary fx-tour" id="fx-tour" data-result="이 화면의 중요한 곳을 차례로 비추며 무엇을 하는지 알려 줍니다(1분)">${icon("guide")}이 화면 따라 해 보기</button>` : ""}
+    ${SCREEN_TOUR[key] ? html`<button type="button" class="btn primary fx-tour" id="fx-tour" data-result="화면 구성 → 내용 → 기능 순서로 한 곳씩 비추며 설명합니다">${icon("guide")}이 화면 하나씩 익히기 · ${screenSteps(key)}단계</button>` : ""}
     <div class="fx-foot">
       <label class="check tiny"><input type="checkbox" id="fx-auto" ${autoOn() ? "checked" : ""}> 처음 여는 화면마다 안내 보기</label>
-      <a class="small" href="/guide">사용 안내 →</a>
+      <button type="button" class="linkish small" data-open-guide>사용 안내 →</button>
     </div>`;
 }
 
@@ -250,8 +250,7 @@ export async function openExplain(key = current) {
     $("#fx-close", el).onclick = () => closeExplain();
     $("#fx-auto", el).onchange = (e) => setPref(PREF_AUTO, e.target.checked ? "on" : "off");
     const tour = $("#fx-tour", el);
-    if (tour) tour.onclick = () => window.dispatchEvent(new CustomEvent("baton:tour", { detail: { chapter: SCREEN_CHAPTER[key] } }));
-    $("a[href='/guide']", el).addEventListener("click", () => closeExplain());
+    if (tour) tour.onclick = () => window.dispatchEvent(new CustomEvent("baton:tour", { detail: { screen: key } }));  // tour.js 가 듣는다(서로 부르지 않게)
   };
   draw(null);
   document.body.append(el);
@@ -281,6 +280,9 @@ function updateButton() {
   b.classList.toggle("fresh", Boolean(f) && !seenSet().has(current));
   if (f) b.setAttribute("aria-label", `${f.name} 화면 안내`);
 }
+
+/** 지금 화면의 안내 키(문서 보기 · 문서 비교는 '자료'와 따로) — 사용 안내가 [이 화면 익히기]에 쓴다 */
+export const currentScreen = () => current;
 
 /** 화면을 옮길 때: 안내 단추를 그 화면에 맞추고, 다른 화면의 안내는 닫는다 */
 export function setScreen(key) {

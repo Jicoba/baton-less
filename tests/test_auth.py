@@ -64,7 +64,7 @@ def test_admin_screen_opens_only_by_address(anon):
     shell = (web / "app.js").read_text(encoding="utf-8")
     assert 'sideLink("/admin"' not in shell and 'href="/admin' not in shell
     assert "관리자" not in (web / "pages" / "settings.js").read_text(encoding="utf-8")
-    for guide in ("tours.js", "pages/guide.js"):  # 사용 안내 · 따라 하기에도 관리자 화면을 알리지 않는다
+    for guide in ("tours.js", "tour.js"):  # 사용 안내에도 관리자 화면을 알리지 않는다
         assert "관리자" not in (web / guide).read_text(encoding="utf-8"), guide
 
 

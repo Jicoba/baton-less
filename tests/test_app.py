@@ -3,6 +3,7 @@
 client·project 픽스처는 conftest.py 에 있다.
 """
 import io
+import re
 import zipfile
 from pathlib import Path
 
@@ -176,9 +177,22 @@ def test_screen_addresses_open_the_app(client):
     """화면 주소를 직접 넣거나 새로 고쳐도 앱이 열리고, 화면이 아닌 주소는 404 다."""
     for path in ("/", "/brain", "/settings", "/admin", "/p/1", "/p/1/handover", "/p/1/doc/3?seg=2", "/p/1/compare/2/3"):
         r = client.get(path)
-        assert r.status_code == 200 and 'src="/static/js/app.js"' in r.text, path
+        assert r.status_code == 200 and re.search(r'src="/static/~[0-9a-f]{10}/js/app\.js"', r.text), path
     assert client.get("/없는주소").status_code == 404
     assert client.get("/api/없는주소").status_code == 404
+
+
+def test_screen_files_are_never_served_stale(client):
+    """화면 파일은 쓸 때마다 바뀌었는지 묻게 하고(no-cache), index.html 은 판 표시가 붙은 주소로 부른다 —
+    앱을 새 판으로 바꾼 뒤 브라우저 · 앱 창이 예전에 받아 둔 화면 파일을 그대로 쓰지 않게."""
+    page = client.get("/").text
+    ver = re.search(r'src="/static/(~[0-9a-f]{10})/js/app\.js"', page).group(1)
+    assert '"/static/js/' not in page and '"/static/css/' not in page
+    for url in (f"/static/{ver}/js/app.js", f"/static/{ver}/css/style.css", "/static/js/app.js"):
+        r = client.get(url)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", url
+    assert client.get(f"/static/{ver}/js/app.js").content == client.get("/static/js/app.js").content
+    assert client.get(f"/static/{ver}/../main.py").status_code == 404  # 화면 폴더 밖은 열지 않는다
 
 
 def test_links_use_real_paths():
